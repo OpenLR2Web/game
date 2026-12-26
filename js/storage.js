@@ -417,8 +417,9 @@
       return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
         (a === 100 && b >= 64 && b <= 127) ||
         (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-        (a === 192 && b === 168) || (a === 192 && b === 0) ||
-        (a === 198 && (b === 18 || b === 19)));
+        (a === 192 && (b === 0 || b === 168 || (b === 88 && octets[2] === 99))) ||
+        (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+        (a === 203 && b === 0 && octets[2] === 113));
     }
     // IPv6 literals are intentionally excluded from proxy routing. DNS names
     // and public IPv4 addresses remain available for ordinary public metadata.
@@ -427,19 +428,19 @@
 
   function hasSecretQuery(url) {
     for (const key of url.searchParams.keys()) {
-      if (/(?:token|secret|password|passwd|auth|credential|session|jwt|signature|api[_-]?key|access[_-]?key)/i.test(key)) return true;
+      if (/(?:token|secret|password|passwd|auth|credential|session|jwt|signature|(?:^|[_-])sig(?:$|[_-])|api[_-]?key|access[_-]?key)/i.test(key)) return true;
     }
     return false;
   }
 
   function hasSecretPath(url) {
-    return /(?:^|\/)(?:token|secret|password|passwd|auth|credential|session|jwt|api[_-]?key)(?:\/|$)/i.test(url.pathname);
+    return /(?:^|\/)(?:token|secret|password|passwd|auth|credential|session|jwt|signature|sig|api[_-]?key|access[_-]?key)(?:\/|$)/i.test(url.pathname);
   }
 
   function eligiblePublicUrl(value) {
     let url;
     try { url = new URL(String(value || '')); } catch (_) { return null; }
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password ||
+    if (url.protocol !== 'https:' || url.username || url.password ||
         url.hash || !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
     if (/\.(?:bms|bme|pms|wav|ogg|mp3|flac|zip|7z|rar|exe|dll)(?:$|\/)/i.test(url.pathname)) return null;
     return url;
@@ -448,7 +449,7 @@
   function eligibleUserDownloadUrl(value) {
     let url;
     try { url = new URL(String(value || '')); } catch (_) { return null; }
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password ||
+    if (url.protocol !== 'https:' || url.username || url.password ||
         url.hash || !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
     if (/\.(?:bms|bme|bml|pms|bmson|wav|ogg|mp3|flac|m4a|aac|exe|dll|so|dylib)(?:$|\/)/i.test(url.pathname)) return null;
     return url;
@@ -472,6 +473,26 @@
     return template;
   }
 
+  function safeRedirectEndpoint(value) {
+    let url;
+    try { url = new URL(String(value || '')); } catch (_) { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
+        !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
+    return url;
+  }
+
+  function rejectUnsafeRedirect(res, requestUrl, targetCheck, localBackendProxy) {
+    if (!res || !res.redirected) return;
+    let finalUrl;
+    try { finalUrl = new URL(res.url || ''); } catch (_) { finalUrl = null; }
+    const safeLocalBackend = localBackendProxy && finalUrl && finalUrl.origin === location.origin;
+    if (safeLocalBackend) return;
+    if (finalUrl && targetCheck(finalUrl.href)) return;
+    const err = new Error('Redirect target must remain on a public HTTPS URL without credentials, secrets, or private hosts.');
+    err.code = 'UNSAFE_REDIRECT';
+    throw err;
+  }
+
   function getCorsProxyTemplate() {
     return validateCorsProxyTemplate(localStorage.getItem(CORS_PROXY_KEY) || '');
   }
@@ -485,7 +506,7 @@
 
   function requestError(error, url, viaProxy, proxyKind) {
     const wrapped = new Error((viaProxy ? proxyKind + ' request failed' : 'Direct cross-origin/network request failed') +
-      ' for ' + url.origin + url.pathname + '. The browser cannot reliably distinguish a CORS block or network failure from a redirect blocked by this request; check the source/proxy URL, redirect behavior, and CORS response headers.');
+      ' for ' + url.origin + url.pathname + '. The browser cannot reliably distinguish a CORS block, network failure, or redirect policy failure; check the source/proxy URL and CORS response headers for every redirect target.');
     wrapped.code = 'CORS_OR_NETWORK';
     wrapped.cause = error;
     return wrapped;
@@ -500,6 +521,11 @@
       throw err;
     }
     const target = eligiblePublicUrl(url);
+    if (!target) {
+      const err = new Error('Metadata URL must be a public HTTPS URL without credentials, secrets, fragments, private hosts, or audio/archive files.');
+      err.code = 'INELIGIBLE_URL';
+      throw err;
+    }
     const template = getCorsProxyTemplate();
     const customProxy = !!(template && target);
     const localBackendProxy = !!(!customProxy && S.backendAvailable && target);
@@ -512,12 +538,15 @@
       res = await fetch(requestUrl, {
         credentials: 'omit',
         mode: 'cors',
-        redirect: 'error',
+        redirect: 'follow',
         referrerPolicy: 'no-referrer',
       });
     } catch (e) {
       throw requestError(e, target || parsed, viaProxy, customProxy ? 'Configured proxy' : 'Optional local backend proxy');
     }
+    rejectUnsafeRedirect(res, requestUrl,
+      customProxy || localBackendProxy ? safeRedirectEndpoint : eligiblePublicUrl,
+      localBackendProxy);
     if (!res.ok) {
       const route = customProxy ? 'configured proxy' : localBackendProxy ? 'optional local backend proxy' : 'source';
       const err = new Error('HTTP ' + res.status + ' from ' + route + ' for ' + ((target && target.origin + target.pathname) || 'requested URL'));
@@ -547,12 +576,14 @@
     let res;
     try {
       res = await fetch(requestUrl, {
-        credentials: 'omit', mode: 'cors', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+        credentials: 'omit', mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer', signal,
       });
     } catch (e) {
       if (signal && signal.aborted) { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err; }
       throw requestError(e, target, viaProxy, 'Configured proxy');
     }
+    rejectUnsafeRedirect(res, requestUrl,
+      viaProxy ? safeRedirectEndpoint : eligibleUserDownloadUrl, false);
     if (!res.ok) {
       const err = new Error('HTTP ' + res.status + ' from ' + (viaProxy ? 'configured proxy' : 'source') + ' for ' + target.origin + target.pathname);
       err.code = 'HTTP_ERROR'; err.status = res.status; throw err;
@@ -646,7 +677,7 @@
     const input = String(url || '');
     if (/^https?:\/\//i.test(input)) return await fetchPublicText(input);
     try {
-      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer' });
+      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'follow', referrerPolicy: 'no-referrer' });
       if (!res.ok) {
         const err = new Error('HTTP ' + res.status + ' for local URL');
         err.code = 'HTTP_ERROR';
@@ -1004,7 +1035,7 @@
     const opts = options || {};
     if (onProgress) onProgress({ phase: 'download', done: 0, total: 0, bytes: 0, name: 'Connecting to archive.org...' });
     let buf;
-    if (S.backendAvailable) {
+    if (S.backendAvailable && !getCorsProxyTemplate()) {
       // Keep the existing optional local backend route when it is available.
       buf = await fetchWithProgress(LR2_ASSET_URL, { signal: opts.signal }, function (received, total, phase) {
         if (onProgress) onProgress({ phase: 'download', done: received, total: total, bytes: received, name: '' });

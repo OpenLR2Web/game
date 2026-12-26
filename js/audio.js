@@ -365,6 +365,23 @@
 
     // Helpers for the browser UI.
     resume() { unlockAudio(); },
+    // Read-only runtime evidence used by the native WebGL smoke runner. It
+    // exposes timing and metadata only, never audio samples or file contents.
+    inspectState() {
+      return {
+        state: audio.ctx ? audio.ctx.state : 'none',
+        buffers: Array.from(audio.buffers, ([id, buffer]) => ({
+          id, durationMs: buffer.duration * 1000, sampleRate: buffer.sampleRate,
+          channels: buffer.numberOfChannels,
+        })),
+        voices: Array.from(audio.voices.values(), voice => ({
+          id: voice.id, bufferId: voice.bufferId, groupId: voice.groupId,
+          group: (audio.groups.get(voice.groupId) || {}).name || '',
+          active: !!voice.active, loop: !!voice.loop, durationMs: voice.duration * 1000,
+          positionMs: bridge.voicePositionMs(voice.id), playbackRate: voice.playbackRate,
+        })),
+      };
+    },
     get state() { return audio.ctx ? audio.ctx.state : 'none'; },
     get context() { return audio.ctx; },
   };

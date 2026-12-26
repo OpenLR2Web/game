@@ -136,7 +136,11 @@
     dl.id = 'boot-download';
     dl.textContent = 'Download + install from archive.org (54 MB)';
     const backendOk = globalThis.LR2Storage.backendAvailable;
-    dl.title = backendOk
+    let configuredProxy = false;
+    try { configuredProxy = !!globalThis.LR2Storage.getCorsProxyTemplate(); } catch (e) {}
+    dl.title = configuredProxy
+      ? 'Download the preset LR2 archive through the saved public-file proxy.'
+      : backendOk
       ? 'Download the preset LR2 archive using the optional local download backend.'
       : 'Download the preset LR2 archive directly in this browser, or through the saved public-file proxy.';
     row.appendChild(dl);
@@ -156,7 +160,7 @@
     const note = document.createElement('div');
     note.className = 'note';
     note.id = 'boot-download-reason';
-    if (!backendOk) {
+    if (!backendOk || configuredProxy) {
       note.textContent =
         'This button uses the preset archive.org URL and downloads it in your browser. It uses the saved public-file proxy when enabled, otherwise direct access. ' +
         'Browsers may block the request unless the source or proxy allows CORS. You can also import an authorized local ZIP or individual LR2files; these local paths do not need a proxy.';
