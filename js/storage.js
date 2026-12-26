@@ -485,7 +485,7 @@
 
   function requestError(error, url, viaProxy, proxyKind) {
     const wrapped = new Error((viaProxy ? proxyKind + ' request failed' : 'Direct cross-origin/network request failed') +
-      ' for ' + url.origin + url.pathname + '. The browser cannot distinguish a CORS block from a network failure; check the source/proxy URL and CORS response headers.');
+      ' for ' + url.origin + url.pathname + '. The browser cannot reliably distinguish a CORS block or network failure from a redirect blocked by this request; check the source/proxy URL, redirect behavior, and CORS response headers.');
     wrapped.code = 'CORS_OR_NETWORK';
     wrapped.cause = error;
     return wrapped;
@@ -1000,16 +1000,27 @@
     return res;
   }
 
-  async function downloadAndInstallLr2Assets(onProgress) {
-    if (!S.backendAvailable) {
-      const err = new Error('AUTOMATIC_DOWNLOAD_UNAVAILABLE');
-      err.code = 'NO_BACKEND';
-      throw err;
-    }
+  async function downloadAndInstallLr2Assets(onProgress, options) {
+    const opts = options || {};
     if (onProgress) onProgress({ phase: 'download', done: 0, total: 0, bytes: 0, name: 'Connecting to archive.org...' });
-    const buf = await fetchWithProgress(LR2_ASSET_URL, {}, function (received, total, phase) {
-      if (onProgress) onProgress({ phase: 'download', done: received, total: total, bytes: received, name: '' });
-    });
+    let buf;
+    if (S.backendAvailable) {
+      // Keep the existing optional local backend route when it is available.
+      buf = await fetchWithProgress(LR2_ASSET_URL, { signal: opts.signal }, function (received, total, phase) {
+        if (onProgress) onProgress({ phase: 'download', done: received, total: total, bytes: received, name: '' });
+      });
+    } else {
+      // Static hosting uses the exact same validated, opt-in public-file transport
+      // as the explicit URL action, with the preset archive URL and a 128 MiB cap.
+      const file = await downloadPublicFile(LR2_ASSET_URL, {
+        signal: opts.signal,
+        maxBytes: 128 * 1024 * 1024,
+        onProgress: function (p) {
+          if (onProgress) onProgress({ phase: 'download', done: p.received, total: p.total, bytes: p.received, name: '' });
+        },
+      });
+      buf = file.buffer;
+    }
     if (onProgress) onProgress({ phase: 'verify', done: 1, total: 1, bytes: buf.byteLength, name: 'Validating archive...' });
     return await installLr2AssetsFromZip(buf, onProgress);
   }

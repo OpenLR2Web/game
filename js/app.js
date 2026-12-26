@@ -136,11 +136,15 @@
     dl.id = 'boot-download';
     dl.textContent = 'Download + install from archive.org (54 MB)';
     const backendOk = globalThis.LR2Storage.backendAvailable;
-    if (!backendOk) {
-      dl.disabled = true;
-      dl.title = 'Unavailable on this static GitHub Pages site: the optional local download backend is not running.';
-    }
+    dl.title = backendOk
+      ? 'Download the preset LR2 archive using the optional local download backend.'
+      : 'Download the preset LR2 archive directly in this browser, or through the saved public-file proxy.';
     row.appendChild(dl);
+    const cancelDownload = document.createElement('button');
+    cancelDownload.className = 'lr2btn';
+    cancelDownload.textContent = 'Cancel download';
+    cancelDownload.hidden = true;
+    row.appendChild(cancelDownload);
 
     const imp = document.createElement('button');
     imp.className = 'lr2btn';
@@ -154,18 +158,16 @@
     note.id = 'boot-download-reason';
     if (!backendOk) {
       note.textContent =
-        'Unavailable: this button needs the optional local download backend, which is not running on this static GitHub Pages site. ' +
-        'A custom CORS proxy does not enable this fixed archive.org button. The separate URL field below can use the saved proxy for a public ZIP only after you enter its URL and click download. ' +
-        'Use “Import LR2_100201.zip manually...” to install a locally obtained archive, or import individual LR2files with “Import files”. ' +
-        'Local import and START OPENLR2 do not require a CORS proxy.';
+        'This button uses the preset archive.org URL and downloads it in your browser. It uses the saved public-file proxy when enabled, otherwise direct access. ' +
+        'Browsers may block the request unless the source or proxy allows CORS. You can also import an authorized local ZIP or individual LR2files; these local paths do not need a proxy.';
     } else {
-      note.textContent = 'This fixed download uses the optional local download backend; asset files are stored in this browser (IndexedDB). A separate user-entered public ZIP URL can use the custom proxy when explicitly started.';
+      note.textContent = 'This fixed download uses the optional local download backend. Asset files are stored in this browser (IndexedDB).';
     }
-    if (!backendOk) dl.setAttribute('aria-describedby', note.id);
+    dl.setAttribute('aria-describedby', note.id);
     bootBody.appendChild(note);
 
     const remoteHead = document.createElement('p');
-    remoteHead.textContent = 'Or download an authorized public ZIP from a URL you enter. This uses the configured public-file proxy when enabled, otherwise direct browser access; it never uses the fixed archive.org button above.';
+    remoteHead.textContent = 'Or download another authorized public ZIP from a URL you enter. This uses the same configured public-file proxy when enabled, otherwise direct browser access.';
     bootBody.appendChild(remoteHead);
     const remoteRow = document.createElement('div'); remoteRow.className = 'row';
     const remoteUrl = document.createElement('input'); remoteUrl.type = 'url'; remoteUrl.id = 'boot-zip-url';
@@ -268,24 +270,24 @@
         finish();
       } catch (e) {
         console.error(e);
-        dl.disabled = !globalThis.LR2Storage.backendAvailable;
+        dl.disabled = false;
         imp.disabled = false;
-        if (e && e.code === 'NO_BACKEND') {
-          err.textContent = 'Automatic download needs the optional local download backend. Use manual ZIP import instead.';
-        } else {
-          err.textContent = 'Installation failed: ' + (e && e.message ? e.message : String(e));
-        }
+        err.textContent = 'Installation failed: ' + (e && e.message ? e.message : String(e));
         renderBootInstaller('', '');
         const newErr = $('boot-error');
         if (newErr) newErr.textContent = 'Installation failed: ' + (e && e.message ? e.message : String(e));
       }
     };
 
+    let presetAbort = null;
+    cancelDownload.addEventListener('click', function () { if (presetAbort) presetAbort.abort(); });
     dl.addEventListener('click', function () {
       runInstall(async function () {
-        const res = await globalThis.LR2Storage.downloadAndInstallLr2Assets(upd);
+        presetAbort = new AbortController();
+        cancelDownload.hidden = false;
+        const res = await globalThis.LR2Storage.downloadAndInstallLr2Assets(upd, { signal: presetAbort.signal });
         setStatus('LR2 assets installed (' + res.files + ' files)');
-      });
+      }).finally(function () { presetAbort = null; cancelDownload.hidden = true; });
     });
     imp.addEventListener('click', function () {
       showFilePicker('.zip,application/zip', async function (file) {
