@@ -450,7 +450,7 @@
     if (!template) return '';
     if (template.length > 2048) throw new Error('Proxy template must be at most 2048 characters.');
     if ((template.match(/\{url\}/g) || []).length !== 1 || /[{}]/.test(template.replace('{url}', ''))) {
-      throw new Error('Proxy template must contain exactly one literal {url} placeholder.');
+      throw new Error('Proxy template must contain exactly one literal {url} placeholder (for example, https://proxy.example/fetch?url={url}). A plain proxy URL or ?url= without {url} cannot be activated.');
     }
     if (/[\u0000-\u0020\u007f]/.test(template)) throw new Error('Proxy template cannot contain whitespace or control characters.');
     let parsed;

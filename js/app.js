@@ -138,7 +138,7 @@
     const backendOk = globalThis.LR2Storage.backendAvailable;
     if (!backendOk) {
       dl.disabled = true;
-      dl.title = 'Requires the optional local download backend (node web/backend/server.mjs)';
+      dl.title = 'Unavailable on this static GitHub Pages site: the optional local download backend is not running.';
     }
     row.appendChild(dl);
 
@@ -151,15 +151,17 @@
 
     const note = document.createElement('div');
     note.className = 'note';
+    note.id = 'boot-download-reason';
     if (!backendOk) {
-      const base = window.location.origin;
       note.textContent =
-        'Automatic download is unavailable: the Internet Archive does not send CORS headers for browsers. ' +
-        'Run the bundled lightweight download proxy (node web/backend/server.mjs) and open ' + base + ', ' +
-        'or download LR2_100201.zip yourself and use "Import LR2_100201.zip manually...".';
+        'Unavailable: this button needs the optional local download backend, which is not running on this static GitHub Pages site. ' +
+        'The custom CORS proxy setting is only for public table metadata; it cannot enable archive or song downloads. ' +
+        'Use “Import LR2_100201.zip manually...” to install a locally obtained archive, or import individual LR2files with “Import files”. ' +
+        'Local import and START OPENLR2 do not require a CORS proxy.';
     } else {
-      note.textContent = 'Download uses the local proxy backend; asset files are stored in this browser (IndexedDB).';
+      note.textContent = 'Download uses the optional local download backend; asset files are stored in this browser (IndexedDB). The custom CORS proxy setting is for public table metadata only.';
     }
+    if (!backendOk) dl.setAttribute('aria-describedby', note.id);
     bootBody.appendChild(note);
 
     const progress = document.createElement('div');
