@@ -164,6 +164,54 @@
     if (!backendOk) dl.setAttribute('aria-describedby', note.id);
     bootBody.appendChild(note);
 
+    const remoteHead = document.createElement('p');
+    remoteHead.textContent = 'Or download an authorized public ZIP from a URL you enter. This uses the configured public-file proxy when enabled, otherwise direct browser access; it never uses the fixed archive.org button above.';
+    bootBody.appendChild(remoteHead);
+    const remoteRow = document.createElement('div'); remoteRow.className = 'row';
+    const remoteUrl = document.createElement('input'); remoteUrl.type = 'url'; remoteUrl.id = 'boot-zip-url';
+    remoteUrl.placeholder = 'https://files.example/path/assets.zip';
+    remoteUrl.setAttribute('aria-label', 'Authorized public LR2 ZIP URL');
+    const remoteButton = document.createElement('button'); remoteButton.className = 'lr2btn';
+    remoteButton.id = 'boot-download-url'; remoteButton.textContent = 'Download and install ZIP from URL';
+    const cancelRemote = document.createElement('button'); cancelRemote.className = 'lr2btn';
+    cancelRemote.textContent = 'Cancel'; cancelRemote.hidden = true;
+    remoteRow.append(remoteUrl, remoteButton, cancelRemote); bootBody.appendChild(remoteRow);
+    const remoteStatus = document.createElement('div'); remoteStatus.className = 'note';
+    remoteStatus.textContent = 'Direct public HTTP(S) requests are used by default. Save an HTTPS proxy template in Settings to opt in. Maximum download size: 128 MiB. ZIP import is stored locally in this browser.';
+    bootBody.appendChild(remoteStatus);
+    let remoteAbort = null;
+    cancelRemote.addEventListener('click', function () { if (remoteAbort) remoteAbort.abort(); });
+    remoteButton.addEventListener('click', async function () {
+      remoteButton.disabled = true;
+      cancelRemote.hidden = false;
+      remoteStatus.className = 'progress-label'; remoteStatus.textContent = 'Starting user-requested ZIP download...';
+      remoteAbort = new AbortController();
+      try {
+        const file = await globalThis.LR2Storage.downloadPublicFile(remoteUrl.value, {
+          signal: remoteAbort.signal,
+          maxBytes: 128 * 1024 * 1024,
+          onProgress: function (p) {
+            remoteStatus.textContent = 'Downloading ' + formatBytes(p.received) +
+              (p.total ? ' / ' + formatBytes(p.total) : '') + (p.viaProxy ? ' through configured proxy...' : ' directly...');
+          },
+        });
+        if (!/\.zip$/i.test(file.filename)) throw new Error('The URL must point to a .zip file. Use Import files for other public files.');
+        upd({ phase: 'verify', name: 'Validating ' + file.filename + ' ...' });
+        const res = await globalThis.LR2Storage.installLr2AssetsFromZip(file.buffer, upd);
+        setStatus('LR2 assets installed from user-selected URL (' + res.files + ' files)');
+        remoteStatus.className = 'note'; remoteStatus.textContent = 'ZIP imported successfully. The native engine can now be started; no CORS proxy is needed for launch.';
+        finish();
+      } catch (e) {
+        remoteStatus.className = 'error';
+        remoteStatus.textContent = (e && e.code === 'CANCELLED' ? 'Download cancelled. ' : 'Download/import failed: ') +
+          (e && e.message ? e.message : String(e));
+      } finally {
+        remoteAbort = null;
+        cancelRemote.hidden = true;
+        remoteButton.disabled = false;
+      }
+    });
+
     const progress = document.createElement('div');
     progress.className = 'progress hidden';
     progress.id = 'boot-progress';
@@ -585,6 +633,10 @@
         '  <button class="lr2btn" id="files-archive">Import archive (.zip / .7z)...</button>' +
         '  <button class="lr2btn" id="files-folder">Import folder...</button>' +
         '</div>' +
+        '<div class="row"><input type="url" id="files-download-url" placeholder="https://files.example/path/package.zip" aria-label="Public file URL">' +
+        '<button class="lr2btn" id="files-download-start">Download public file to destination</button>' +
+        '<button class="lr2btn" id="files-download-cancel" hidden>Cancel</button></div>' +
+        '<div class="note">Enter a public HTTP(S) URL and start the request yourself. Direct access is the default; the saved HTTPS proxy template is used only when enabled in Settings. Maximum size: 256 MiB. Archives are extracted into the destination; other files are saved there.</div>' +
         '<div class="progress hidden" id="files-progress"><div class="bar"></div></div>' +
         '<div class="progress-label" id="files-label"></div>' +
         '<div class="error" id="files-error"></div>' +
@@ -595,6 +647,9 @@
       const label = el.querySelector('#files-label');
       const err = el.querySelector('#files-error');
       const destInput = el.querySelector('#files-dest');
+      const downloadUrl = el.querySelector('#files-download-url');
+      const downloadStart = el.querySelector('#files-download-start');
+      const downloadCancel = el.querySelector('#files-download-cancel');
       destInput.value = defaultDestination || 'LR2files/Theme';
       const normalizeDest = function (v) {
         const s = String(v || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -615,6 +670,47 @@
           label.textContent = p.name;
         }
       };
+
+      let downloadController = null;
+      downloadCancel.addEventListener('click', function () { if (downloadController) downloadController.abort(); });
+      downloadStart.addEventListener('click', async function () {
+        const dest = normalizeDest(destInput.value);
+        if (!dest) { err.textContent = 'Invalid destination folder.'; return; }
+        err.textContent = '';
+        downloadStart.disabled = true;
+        downloadCancel.hidden = false;
+        downloadController = new AbortController();
+        try {
+          const downloaded = await globalThis.LR2Storage.downloadPublicFile(downloadUrl.value, {
+            signal: downloadController.signal,
+            maxBytes: 256 * 1024 * 1024,
+            onProgress: function (p) {
+              progress.classList.remove('hidden');
+              label.textContent = 'Downloading ' + formatBytes(p.received) +
+                (p.total ? ' / ' + formatBytes(p.total) : '') + (p.viaProxy ? ' through configured proxy...' : ' directly...');
+            },
+          });
+          const archive = /\.(?:zip|7z|rar)$/i.test(downloaded.filename);
+          if (archive) {
+            label.textContent = 'Downloaded ' + downloaded.filename + '; extracting...';
+            const res = await globalThis.LR2Storage.extractArchive(downloaded.buffer, downloaded.filename, { destDir: dest, onProgress: upd });
+            await globalThis.LR2Storage.persist();
+            label.textContent = 'Downloaded and installed ' + res.files + ' files into ' + dest;
+          } else {
+            globalThis.LR2Storage.writeFileAtomic(dest + '/' + downloaded.filename, new Uint8Array(downloaded.buffer));
+            await globalThis.LR2Storage.persist();
+            label.textContent = 'Downloaded ' + downloaded.filename + ' into ' + dest + ' (' + formatBytes(downloaded.bytes) + ')';
+          }
+          setStatus('Downloaded public file into ' + dest);
+        } catch (e) {
+          err.textContent = (e && e.code === 'CANCELLED' ? 'Download cancelled. ' : 'Download/import failed: ') +
+            (e && e.message ? e.message : String(e));
+        } finally {
+          downloadController = null;
+          downloadCancel.hidden = true;
+          downloadStart.disabled = false;
+        }
+      });
 
       el.querySelector('#files-archive').addEventListener('click', function () {
         showFilePicker('.zip,.7z,.rar', async function (file) {

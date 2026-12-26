@@ -445,6 +445,15 @@
     return url;
   }
 
+  function eligibleUserDownloadUrl(value) {
+    let url;
+    try { url = new URL(String(value || '')); } catch (_) { return null; }
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password ||
+        url.hash || !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
+    if (/\.(?:bms|bme|bml|pms|bmson|wav|ogg|mp3|flac|m4a|aac|exe|dll|so|dylib)(?:$|\/)/i.test(url.pathname)) return null;
+    return url;
+  }
+
   function validateCorsProxyTemplate(value) {
     const template = String(value == null ? '' : value).trim();
     if (!template) return '';
@@ -517,6 +526,82 @@
       throw err;
     }
     return await res.text();
+  }
+
+  async function downloadPublicFile(value, options) {
+    const opts = options || {};
+    const target = eligibleUserDownloadUrl(value);
+    if (!target) {
+      const err = new Error('Enter a public HTTP(S) file URL without credentials, secret parameters, local/private hosts, or chart/audio/executable file extensions.');
+      err.code = 'INELIGIBLE_URL';
+      throw err;
+    }
+    const signal = opts.signal;
+    const maxBytes = Math.max(1, Math.min(Number(opts.maxBytes) || 256 * 1024 * 1024, 256 * 1024 * 1024));
+    if (signal && signal.aborted) {
+      const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err;
+    }
+    const template = getCorsProxyTemplate();
+    const viaProxy = !!template;
+    const requestUrl = viaProxy ? template.replace('{url}', encodeURIComponent(target.href)) : target.href;
+    let res;
+    try {
+      res = await fetch(requestUrl, {
+        credentials: 'omit', mode: 'cors', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+      });
+    } catch (e) {
+      if (signal && signal.aborted) { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err; }
+      throw requestError(e, target, viaProxy, 'Configured proxy');
+    }
+    if (!res.ok) {
+      const err = new Error('HTTP ' + res.status + ' from ' + (viaProxy ? 'configured proxy' : 'source') + ' for ' + target.origin + target.pathname);
+      err.code = 'HTTP_ERROR'; err.status = res.status; throw err;
+    }
+    const declared = Number(res.headers && res.headers.get('Content-Length')) || 0;
+    if (declared > maxBytes) {
+      try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (_) {}
+      const err = new Error('Download exceeds the ' + maxBytes + ' byte size limit.'); err.code = 'TOO_LARGE'; throw err;
+    }
+    const abortPromise = signal ? new Promise(function (_, reject) {
+      signal.addEventListener('abort', function () { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; reject(err); }, { once: true });
+    }) : null;
+    const raceAbort = promise => abortPromise ? Promise.race([promise, abortPromise]) : promise;
+    let buffer;
+    try {
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const part = await raceAbort(reader.read());
+          if (part.done) break;
+          const chunk = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+          total += chunk.byteLength;
+          if (total > maxBytes) {
+            try { await reader.cancel(); } catch (_) {}
+            const err = new Error('Download exceeds the ' + maxBytes + ' byte size limit.'); err.code = 'TOO_LARGE'; throw err;
+          }
+          chunks.push(chunk);
+          if (opts.onProgress) opts.onProgress({ received: total, total: declared, phase: 'download', viaProxy });
+        }
+        buffer = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.byteLength; }
+      } else {
+        const data = await raceAbort(res.arrayBuffer());
+        if (data.byteLength > maxBytes) { const err = new Error('Download exceeds the ' + maxBytes + ' byte size limit.'); err.code = 'TOO_LARGE'; throw err; }
+        buffer = new Uint8Array(data);
+        if (opts.onProgress) opts.onProgress({ received: buffer.byteLength, total: declared || buffer.byteLength, phase: 'download', viaProxy });
+      }
+    } catch (e) {
+      if (signal && signal.aborted) { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err; }
+      throw e;
+    }
+    let filename = target.pathname.slice(target.pathname.lastIndexOf('/') + 1);
+    try { filename = decodeURIComponent(filename); } catch (_) {}
+    filename = sanitizeArchivePath(filename) || 'download.bin';
+    if (filename.includes('/')) filename = filename.slice(filename.lastIndexOf('/') + 1);
+    return { buffer: buffer.buffer, filename, bytes: buffer.byteLength, viaProxy };
   }
 
   async function fetchWithProgress(url, opts, onProgress) {
@@ -1176,6 +1261,7 @@
     fetchWithProgress,
     fetchText,
     fetchBinary,
+    downloadPublicFile,
     parseZip,
     extractZip,
     extract7z,
