@@ -129,6 +129,7 @@
   function applyValues(configXml, openXml, values) {
     let main = String(configXml || '<config>\n</config>\n');
     let open = String(openXml || '<config>\n</config>\n');
+    if (!readTag(main, 'player', 'id', '')) main = writeTag(main, 'player', 'id', 'player');
     const minimum = Number(clampField(fields.main.find(f => f.tag === 'hsmin'), values['play.hsmin']));
     const maximum = Number(clampField(fields.main.find(f => f.tag === 'hsmax'), values['play.hsmax']));
     if (minimum > maximum) throw new Error('Minimum hi speed must not exceed maximum hi speed.');

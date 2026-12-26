@@ -410,6 +410,9 @@
       updateTopbar();
       canvas.focus();
       const ret = state.Module.callMain([]);
+      if (typeof ret === 'number' && ret !== 0) {
+        throw new Error('Native startup failed (' + ret + '). Back up your files and check Config/config.xml and Database/Score. See the console for details.');
+      }
       if (ret && typeof ret.then === 'function') {
         ret.then(function () {
           setStatus('OpenLR2 engine stopped');
