@@ -22,6 +22,9 @@
 #include <utility>
 
 #include <DxLib.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 extern "C" {
 #include <sqlite3.h>
 }
@@ -1644,6 +1647,9 @@ int main(int argc, char** argv) {
 				if (gs.config.system.screenmode == 0) {
 					ErrorLogAdd("アイコン化が終わるまで待ちます\n");
 					while (ProcessMessage() == 0) {
+#ifdef __EMSCRIPTEN__
+						break; // web port: never block the main loop waiting for window restore
+#endif // __EMSCRIPTEN__
 #ifdef _WIN32
 						if (IsIconic(GetMainWindowHandle()) == 0) break;
 #endif // _WIN32

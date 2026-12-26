@@ -20,6 +20,10 @@
 #include "En_dxlibstub.h"
 #endif // _WIN32
 
+#ifdef __EMSCRIPTEN__
+extern "C" void web_await_next_frame(void);
+#endif
+
 struct glb_dbgame {
 	struct sqlite3 * pSql;
 	struct game * pGame;
@@ -1872,6 +1876,12 @@ static void ThreadProc_LoadPreview(game *g) {
 		return;
 	}
 
+#ifdef __EMSCRIPTEN__
+	// Web port: yield to the browser before the (potentially long) synchronous
+	// parse/load so the current frame can present and input stays responsive.
+	web_await_next_frame();
+#endif
+
 	meta = g->sSelect.metaSelected;
 
 	g->gameplay.bmsResourceLoaded = 0;
@@ -1887,6 +1897,9 @@ static void ThreadProc_LoadPreview(game *g) {
 
 	g->gameplay.isPreviewLoad = 1;
 	ParseBmsFile(&g->gameplay, g->gameplay.previewBMSfilepath, &g->audio, &g->config, &meta, 0, 0);
+#ifdef __EMSCRIPTEN__
+	web_await_next_frame();
+#endif
 	if (g->gameplay.flag_closingPhase == 0 && g->procSelecter == SCENE_SELECT && g->gameplay.previewStatus == 1) {
 		LoadBmsResource(&g->gameplay, g->gameplay.previewBMSfilepath, &g->audio, &g->config, &meta, 0, g->skstruct.flag_flip, 1, false);
 	}
@@ -2068,8 +2081,13 @@ void SongSelectReloadIrRankings(game& g)
 					return;
 				}
 			}
+#ifdef __EMSCRIPTEN__
+			// Web port: LR2IR is not reachable from the browser build.
+			g.net.IRstatus = 0;
+#else
 			g.net.IRstatus = 1;
 			g.net.hHandle = std::jthread(ThreadProc_RankingAutoUpdate, &g);
+#endif
 			SetObjectStrings_SongSelect(&g);
 			return;
 		}
@@ -2156,9 +2174,23 @@ int ProcS_Select(game *g_) {
 	g.sSelect.levelsOfSong[4] = cur.difficultyLevel[4];
 
 	if (cur.isBanner && g.skstruct.reloadbanner == 1 && g.procSelecter == SCENE_SELECT) {
+#ifdef __EMSCRIPTEN__
+		// Web port: load the banner synchronously (no worker threads).
+		auto result = MyLoadImage(cur.filepath.getDirectory(), cur.banner);
+		int sihandle = result.second;
+		if (sihandle == -1) {
+			g.sSelect.bmsList[g.sSelect.cur_song].isBanner = false;
+		} else {
+			int rc = ReCreateGraphFromSoftImage(sihandle, g.skstruct.GrHandle[GRHTYPE_BANNER]);
+			if (rc == -1)
+				g.sSelect.bmsList[g.sSelect.cur_song].isBanner = false;
+			DeleteSoftImage(sihandle);
+		}
+#else
 		g.hThreadBanner.push_back(std::async(std::launch::async, MyLoadImage,
 					cur.filepath.getDirectory(),
 					cur.banner));
+#endif
 	}
 	SongSelectReloadIrRankings(g);
 	return 1;
@@ -2714,7 +2746,15 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 						(g->sSelect).unk4fc4[2] = 0;
 					}
 					else {
+#ifdef __EMSCRIPTEN__
+						// Web port: in the browser, all files live in a virtual filesystem
+						// and can change while the engine runs (asset install, table folders,
+						// song downloads). Reload the opened folder for every autoreload
+						// mode except "off".
+						if (g->config.jukebox.autoreload >= 1) {
+#else
 						if (g->config.jukebox.autoreload == 1) {
+#endif
 							g->sSelect.reloadType = 1;
 						}
 						g->sSelect.queryCount = 2;
@@ -3057,7 +3097,7 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 		}
 	}
 
-	if(g->config.select.isPreview){
+	if (g->config.select.isPreview) {
 		if (GetTimeLapse(11, &g->timer1) >= 500.0 && g->gameplay.previewStatus == 0 &&
 				g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 5 &&
 				g->sSelect.bmsList[g->sSelect.cur_song].courseStageCount == 0 &&
@@ -3069,7 +3109,16 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 			g->gameplay.previewStatus = 1;
 			g->gameplay.previewBMShash = g->sSelect.bmsList[g->sSelect.cur_song].hash;
 			g->gameplay.previewBMSfilepath = g->sSelect.bmsList[g->sSelect.cur_song].filepath;
+#ifdef __EMSCRIPTEN__
+			// Web port: load the preview on the main thread (no worker threads),
+			// yielding to the browser between its heavy steps so it cannot block
+			// the UI or gameplay for the whole duration. True background-thread
+			// execution would require Emscripten pthreads (SharedArrayBuffer +
+			// COOP/COEP) which are not enabled in this build.
+			ThreadProc_LoadPreview(g);
+#else
 			g->gameplay.hThreadPreview = std::async(std::launch::async, ThreadProc_LoadPreview, g);
+#endif
 		}
 		else if (g->gameplay.previewStatus) {
 			if (g->gameplay.previewBMShash.isDiff(g->sSelect.bmsList[g->sSelect.cur_song].hash)) {

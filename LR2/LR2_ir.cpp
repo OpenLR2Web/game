@@ -15,6 +15,13 @@
 
 #include <DxLib.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+EM_JS(int, web_open_url, (const char* u), {
+	try { window.open(UTF8ToString(u), '_blank', 'noopener'); return 1; } catch (e) { return 0; }
+});
+#endif
+
 #ifdef _WIN32
 #pragma comment(lib, "ws2_32.lib")
 #include <shellapi.h>
@@ -727,6 +734,8 @@ int OpenUrl(const Url& url) {
 #ifdef _WIN32
 	// > It can be cast only to an INT_PTR and compared to either 32 or the following error codes below.
 	return reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url.value.c_str(), nullptr, nullptr, 1)) > 32 ? 1 : 0;
+#elif defined(__EMSCRIPTEN__)
+	return web_open_url(url.value.c_str());
 #else
 	char argv0[] = "xdg-open";
 	std::string argv1 = url.value;
@@ -1021,11 +1030,19 @@ int NETWORK::MakeIRsendScoreThread(std::string ghostString) {
 	if (hHandle.joinable()) {
 		hHandle.join();
 	}
+#ifdef __EMSCRIPTEN__
+	// Web port: no background threads / no LR2IR network access.
+	(void)ghostString;
+	this->waitForHandle = false;
+	this->IRstatus = 0;
+	return 0;
+#else
 	this->waitForHandle = false;
 	this->rankingData.Init();
 	this->IRstatus = 1;
 	this->hHandle = std::jthread(ThreadProc_IRsendScore, this, ghostString);
 	return 0;
+#endif
 }
 
 

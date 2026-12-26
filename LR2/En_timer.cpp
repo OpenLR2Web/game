@@ -11,11 +11,20 @@ bool flagHighPerformanceTimer;
 
 #else
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+static DWORD timeGetTime()
+{
+	// Web port: monotonic high-resolution clock (performance.now()).
+	return static_cast<DWORD>(emscripten_get_now());
+}
+#else
 static DWORD timeGetTime()
 {
 	return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
 		.count();
 }
+#endif // __EMSCRIPTEN__
 static void timeBeginPeriod(int /*unused*/) {}
 static void timeEndPeriod(int /*unused*/) {}
 

@@ -7,6 +7,8 @@
 
 #include "Scenes.h"
 
+#include <algorithm> // web port: explicit include (libc++ does not pull it transitively)
+
 void ReactInput(game *g) {
 
 	GetTimeWrap();

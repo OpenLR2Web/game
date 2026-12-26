@@ -1,0 +1,196 @@
+/* OpenLR2 Web shell. Minimal LR2-style chrome: flat dark panels, 1px bevels,
+   compact controls. The game itself renders inside <canvas> with the original
+   LR2 skins; this stylesheet only styles the browser shell and panels. */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #d8e2ec;
+  font-family: "MS Gothic", "Meiryo", "Hiragino Kaku Gothic Pro", "Noto Sans JP", monospace, sans-serif;
+  font-size: 12px;
+}
+#shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+#topbar {
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #10161f;
+  border-bottom: 1px solid #3a4d66;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#topbar .brand {
+  color: #7fd4ff;
+  font-weight: bold;
+  letter-spacing: 0.5px;
+  margin-right: 6px;
+  text-shadow: 1px 1px 0 #000;
+}
+#topbar button, .lr2btn {
+  background: #1a2432;
+  color: #cfe2f5;
+  border: 1px solid #46607e;
+  border-top-color: #6f8fb3;
+  border-left-color: #6f8fb3;
+  border-radius: 0;
+  padding: 2px 8px;
+  height: 22px;
+  line-height: 16px;
+  font: inherit;
+  cursor: pointer;
+}
+#topbar button:hover, .lr2btn:hover { background: #263a54; color: #fff; }
+#topbar button:active, .lr2btn:active { border-top-color: #2b3e56; border-left-color: #2b3e56; background: #121a26; }
+#topbar button:disabled, .lr2btn:disabled { color: #5d6c7c; border-color: #2c3948; cursor: default; background: #121820; }
+#topbar .spacer { flex: 1 1 auto; }
+#status {
+  color: #8fb5d6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 34vw;
+}
+#stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #000;
+  overflow: hidden;
+}
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  outline: none;
+  image-rendering: pixelated;
+}
+.hidden { display: none !important; }
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.78);
+  z-index: 10;
+}
+.panel {
+  background: #0e141d;
+  border: 1px solid #4f6c8c;
+  box-shadow: 2px 2px 0 #000;
+  padding: 12px 14px;
+  max-width: 560px;
+  width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  color: #d8e2ec;
+}
+.panel.wide { max-width: 860px; }
+.panel h1, .panel h2, .panel h3 {
+  margin: 0 0 8px 0;
+  font-weight: bold;
+  color: #8fd9ff;
+  text-shadow: 1px 1px 0 #000;
+}
+.panel h1 { font-size: 18px; letter-spacing: 1px; }
+.panel h2 { font-size: 14px; border-bottom: 1px solid #33485f; padding-bottom: 3px; }
+.panel h3 { font-size: 12px; color: #b9d9f2; }
+.panel p { margin: 4px 0 8px 0; line-height: 1.45; }
+.panel .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.panel input[type="text"], .panel input[type="url"], .panel select, .panel textarea {
+  background: #060a10;
+  color: #e6f1fb;
+  border: 1px solid #3f5670;
+  border-radius: 0;
+  padding: 3px 5px;
+  font: inherit;
+  min-width: 0;
+}
+.panel input[type="text"], .panel input[type="url"] { flex: 1 1 220px; }
+.panel textarea { width: 100%; height: 70px; resize: vertical; }
+.panel label { color: #b9d9f2; }
+.panel .note { color: #8ca3b8; font-size: 11px; line-height: 1.45; }
+.panel .error { color: #ff9a7a; }
+.panel .ok { color: #8dffa8; }
+.panel .warn { color: #ffd67a; }
+.lr2table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.lr2table th, .lr2table td {
+  border: 1px solid #2d4157;
+  padding: 2px 5px;
+  text-align: left;
+  vertical-align: top;
+}
+.lr2table th { background: #182536; color: #9fd0f7; font-weight: bold; }
+.lr2table tr:nth-child(even) td { background: #101926; }
+.lr2table td.num { text-align: right; }
+.lr2table tr.missing td { color: #ffb38f; }
+.lr2table tr.installed td { color: #a9d8b5; }
+.lr2table tr.selected td { background: #213a55; }
+.progress {
+  height: 12px;
+  background: #05090e;
+  border: 1px solid #3f5670;
+  margin: 6px 0;
+  position: relative;
+  overflow: hidden;
+}
+.progress > .bar {
+  height: 100%;
+  width: 0%;
+  background: #3e8ec4;
+  border-right: 1px solid #8fd9ff;
+}
+.progress-label {
+  color: #a8c6e0;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid #3a4d66; margin-bottom: 8px; }
+.tabs button {
+  background: #121b27;
+  color: #9ab7d2;
+  border: 1px solid #33485f;
+  border-bottom: none;
+  padding: 3px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.tabs button.active { background: #1f334b; color: #eaf6ff; border-color: #5b86b4; }
+.list { border: 1px solid #2d4157; max-height: 260px; overflow: auto; background: #080d14; }
+.list .item {
+  padding: 3px 6px;
+  border-bottom: 1px solid #162232;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.list .item:hover { background: #172839; }
+.list .item.active { background: #23405f; color: #fff; }
+.scrollbox { max-height: 55vh; overflow: auto; }
+.kv { display: flex; gap: 8px; margin: 2px 0; }
+.kv .k { color: #8ca3b8; min-width: 96px; }
+#boot .panel { width: 520px; }
+#boot .title-logo {
+  font-size: 26px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #e9f7ff;
+  text-shadow: 2px 2px 0 #1b4a72, 4px 4px 0 #000;
+  margin-bottom: 4px;
+}
+#boot .sub { color: #7fb6de; margin-bottom: 12px; }

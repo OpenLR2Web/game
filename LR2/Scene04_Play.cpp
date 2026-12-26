@@ -1835,6 +1835,105 @@ void ProcGameThread(game *g) {
 	g->gameplay.flag_threadExist = 0;
 }
 
+#ifdef __EMSCRIPTEN__
+// Web port: single-threaded cooperative replacement for ProcGameThread.
+// The browser platform layer calls web_engine_coop_step() from ProcessMessage().
+static game* g_webThreadGame = nullptr;
+static int g_webThreadStage = 0;
+
+extern "C" void web_engine_coop_step(void) {
+	game* g = g_webThreadGame;
+	if (!g) return;
+	auto finish = [&]() {
+		g->gameplay.flag_threadExist = 0;
+		g_webThreadGame = nullptr;
+		g_webThreadStage = 0;
+	};
+	switch (g_webThreadStage) {
+	case 0:
+		if (g->procPhase == 0) {
+			if (g->gameplay.flag_closingPhase) finish();
+			return;
+		}
+		if (g->gameplay.flag_closingPhase) { finish(); return; }
+		g_webThreadStage = 1;
+		return;
+	case 1:
+		if (g->gameplay.flag_closingPhase) { finish(); return; }
+		if (g->gameplay.flag_retry == 0 && g->config.system.isablebmsthread == 0) {
+			g->gameplay.bmsResourceLoaded = 0;
+			g->gameplay.flag_closingPhase = 0;
+			LoadBmsResource(&g->gameplay, g->sSelect.metaSelected.filepath, &g->audio, &g->config, &g->sSelect.metaSelected, g->skstruct.flag_BGA, g->skstruct.flag_flip, 0, false);
+		}
+		g->gameplay.bmsResourceLoaded = 1;
+		g_webThreadStage = 2;
+		return;
+	case 2:
+		if (g->gameplay.flag_closingPhase) { finish(); return; }
+		if (GetTimeLapse(0, &g->timer1) < g->skstruct.loadstart + g->skstruct.loadend) return;
+		SetTimeLapse(40, &g->timer1);
+		g_webThreadStage = 3;
+		return;
+	case 3:
+		if (g->gameplay.flag_closingPhase) { finish(); return; }
+		if (GetTimeLapse(40, &g->timer1) < g->skstruct.playstart
+			|| g->KeyInput.inputID[2] || g->KeyInput.inputID[3] || g->KeyInput.inputID[4] || g->KeyInput.inputID[5] || g->KeyInput.inputID[6] || g->KeyInput.inputID[7] || g->KeyInput.inputID[8] || g->KeyInput.inputID[9] || g->KeyInput.inputID[11]
+			|| g->KeyInput.p1_buttonInput[12] || g->KeyInput.p1_buttonInput[13] || g->KeyInput.p2_buttonInput[12] || g->KeyInput.p2_buttonInput[13]) {
+			ReactInput(g);
+			return;
+		}
+		SetTimeLapse(41, &g->timer1);
+		SetTimeLapse(142, &g->timer1);
+		g->timer1.GAPtick = 0;
+		g->timer1.GAPclock = 0;
+		g->timer1.maxGAP = 0;
+		g->timer1.avgGAP = 0;
+		g->timer1.GAPcount = 0;
+		g->timer1.avgOnlyGAP = 0;
+		if (g->is_recordmode) {
+			g->rec.RefreshCurFrame();
+		}
+		if (g->rec.recMode == 2) {
+			ErrorLogFmtAdd("リプレイ録画なので、あらかじめBGMのみmixします\n");
+			for (int i = 0; i < g->gameplay.bmsobj.count; i++) {
+				double len = 0;
+				if (g->gameplay.bmsobj.notes[i].op == 1 || (10 <= g->gameplay.bmsobj.notes[i].op && g->gameplay.bmsobj.notes[i].op < 30)) {
+					if (i + 1 < g->gameplay.bmsobj.count) {
+						double endtime = g->gameplay.keysound[(int)g->gameplay.bmsobj.notes[i].val].length;
+						if ((int)endtime < 0) endtime += 4294967296.0;
+						endtime += g->gameplay.bmsobj.notes[i].realTiming;
+						for (int j = i + 1; j < g->gameplay.bmsobj.count; j++) {
+							if (endtime <= g->gameplay.bmsobj.notes[j].realTiming) break;
+							if (g->gameplay.bmsobj.notes[j].op == 1) {
+								if ((int)g->gameplay.bmsobj.notes[i].val == (int)g->gameplay.bmsobj.notes[j].val) {
+									len = g->gameplay.bmsobj.notes[j].realTiming - g->gameplay.bmsobj.notes[i].realTiming;
+									if (len == 0) len = -1.0;
+									break;
+								}
+							}
+						}
+					}
+					RecordSound(&g->audio, &g->gameplay.keysound[(int)g->gameplay.bmsobj.notes[i].val], g->gameplay.bmsobj.notes[i].realTiming, len);
+				}
+			}
+		}
+		{
+			int gauge = g->gameplay.player[PLAYER_1].gaugeType;
+			if (gauge == 1 || gauge == 2 || gauge == 4 || gauge == 5) SetTimeLapse(44, &g->timer1);
+			gauge = g->gameplay.player[PLAYER_2].gaugeType;
+			if (gauge == 1 || gauge == 2 || gauge == 4 || gauge == 5) SetTimeLapse(45, &g->timer1);
+		}
+		GetTimeWrap();
+		if (g->gameplay.replay.status == 2) {
+			InitInputStructure2(&g->KeyInput);
+		}
+		g->gameplay.flag_gameinput = 1;
+		finish();
+		return;
+	}
+}
+#endif
+
 int ProcB_Play(game* g, sqlite3* sql) {
 	if (g->gameplay.courseType == 0 || g->gameplay.courseType == 2) {
 		SONGDATA sd;
@@ -2257,7 +2356,15 @@ int ProcS_Play(game *g, sqlite3* sql) {
 	}
 
 	SetObjectString(1, g->gameplay.targetScore.name, g->txtStruct.objectStr);
+#ifdef __EMSCRIPTEN__
+	// Web port: run ProcGameThread cooperatively on the main thread.
+	g->gameplay.flag_threadExist = 1;
+	g->gameplay.flag_closingPhase = 0;
+	g_webThreadGame = g;
+	g_webThreadStage = 0;
+#else
 	std::jthread(ProcGameThread, g).detach(); // removed SetThreadPriority(hG, -1);
+#endif
 	return 1;
 }
 

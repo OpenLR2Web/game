@@ -399,3 +399,8 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# OpenLR2 Web build and verification scratch output
+build-web/
+tmp-shots/
+tmp-test/

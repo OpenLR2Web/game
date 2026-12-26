@@ -394,6 +394,10 @@ int InitSkin(skstruct *sk, int /*unused*/, char font) {
 	DeleteGraph(sk->GrHandle[GRHTYPE_WHITE]);
 	sk->GrHandle[GRHTYPE_WHITE] = LoadGraph(fs::make_preferred("LR2files/Config/white.bmp").data());
 	sk->reloadbanner = 0;
+#ifdef __EMSCRIPTEN__
+	// Web port: always reload banners (sync load is fine, no worker threads).
+	sk->reloadbanner = 1;
+#endif
 	for (int i = 0; i < 10; i++) {
 		InitSRC(&sk->src_BAR_RANK[i]);
 		InitDST(&sk->dst_BAR_RANK[i]);

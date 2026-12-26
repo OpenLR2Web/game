@@ -20,6 +20,46 @@
 #include <shellapi.h>
 #endif // _WIN32
 
+#ifdef __EMSCRIPTEN__
+#include <cctype>
+#include <sys/stat.h>
+#include "web_fs.h"
+
+namespace {
+// Browser port helpers: the Linux branch of the song library scanner is a stub
+// (Windows FindFirstFileW code only). These helpers provide the equivalent
+// std::filesystem scan for the Emscripten build.
+std::string WebNormPath(const std::string& s) {
+	std::string out = s;
+	for (auto& c : out) {
+		if (c == '\\') c = '/';
+	}
+	return out;
+}
+std::string WebBaseName(const std::string& p) {
+	const size_t sep = p.find_last_of('/');
+	return sep == std::string::npos ? p : p.substr(sep + 1);
+}
+std::vector<std::string> WebSortedDirEntries(const std::string& dir) {
+	std::vector<std::string> names;
+	std::error_code ec;
+	std::filesystem::directory_iterator it(dir, ec);
+	if (ec) return names;
+	for (const auto& e : it) names.push_back(e.path().filename().string());
+	std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
+		size_t n = std::min(a.size(), b.size());
+		for (size_t i = 0; i < n; i++) {
+			int ca = std::tolower(static_cast<unsigned char>(a[i]));
+			int cb = std::tolower(static_cast<unsigned char>(b[i]));
+			if (ca != cb) return ca < cb;
+		}
+		return a.size() < b.size();
+	});
+	return names;
+}
+} // namespace
+#endif // __EMSCRIPTEN__
+
 int EnabledInsane;
 
 namespace {
@@ -1439,6 +1479,79 @@ int SearchSongsFromPath(CSTR root, sqlite3 *sql, CSTR path) {
 			return count;
 		}
 	}
+#elif defined(__EMSCRIPTEN__)
+	int now = GetNowUnixtime();
+	int count = 0;
+
+	ErrorLogFmtAdd("曲の検索を行います。パス%s\n", root.body);
+	ErrorLogTabAdd();
+	std::string rootDir = WebNormPath(root.body ? root.body : "");
+	while (rootDir.size() > 1 && rootDir.back() == '/') rootDir.pop_back();
+	if (!rootDir.empty() && rootDir.back() != '/') rootDir.push_back('/');
+	std::string logicalPath = WebNormPath(path.body ? path.body : "");
+	if (!logicalPath.empty() && logicalPath.back() != '/') logicalPath.push_back('/');
+	CSTR parentCrcCstr(logicalPath.c_str());
+	const CSTR parentCrcValue = AssignCRC32(parentCrcCstr);
+
+	ShowNowLoading(CSTR(rootDir.c_str()));
+	const auto entries = WebSortedDirEntries(rootDir);
+	BMSMETA meta;
+	char str[2048];
+	for (const auto& name : entries) {
+		const std::string childPath = rootDir + name;
+		struct stat st;
+		if (stat(childPath.c_str(), &st) != 0) continue;
+		const int filetime = static_cast<int>(st.st_mtime);
+		if (!S_ISDIR(st.st_mode)) {
+			if (IsBmsFile(name.c_str())) {
+				if (!g_fullSongPass || !g_songHashes.contains(MakePathKey(CSTR(childPath.c_str())))) {
+					ErrorLogFmtAdd("曲を発見しました。　パス:%s\n", childPath.c_str());
+					ParseBMSMETA(&meta, CSTR(childPath.c_str()), 1);
+					LoadBMSMETAFromDB(&meta, sql);
+					sqlite3_snprintf(2048, str, "INSERT INTO song (hash,title,subtitle,genre,artist,subartist,level,date,path,folder,stagefile,banner,backbmp,parent,maxbpm,minbpm,random,longnote,judge,mode,bga,difficulty,favorite,type,txt,karinotes,adddate,exlevel) VALUES('%q','%q','%q','%q','%q','%q',%d,%d,'%q','%q','%q','%q','%q','%q',%d,%d,%d,%d,%d,%d,%d,%d,0,0,%d,%d,%d,%d)",
+						meta.hash.body, meta.title.body, meta.subtitle.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.selLevel, filetime, childPath.c_str(), AssignCRC32(meta.folderpath).body, meta.stagefilepath.body, meta.bannerpath.body, meta.backBMPpath.body, AssignCRC32(meta.parentfolderpath).body, meta.maxbpm, meta.minbpm, meta.random, meta.longnote, meta.judge, meta.keymode, meta.bga, meta.difficulty, (int)meta.hasTxt, meta.notecount, now, meta.exlevel);
+					SQL_Run(str, sql);
+					if (g_fullSongPass) g_processedSongPaths.insert(MakePathKey(CSTR(childPath.c_str())));
+				}
+				count++;
+			}
+			else if (IsLR2Folder(name.c_str())) {
+				ErrorLogFmtAdd("カスタムフォルダを発見しました。　パス:%s\n", childPath.c_str());
+				ParseBMSMETA(&meta, CSTR(childPath.c_str()), 1);
+				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , 2 , '%q' , %d) ",
+					childPath.c_str(), meta.title.body, parentCrcValue.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.bannerpath.body, now);
+				SQL_Run(str, sql);
+				count++;
+			}
+		}
+		else {
+			const std::string dirPath = childPath + "/";
+			ErrorLogFmtAdd("フォルダを発見しました。　パス:%s\n", dirPath.c_str());
+			ShowNowLoading(CSTR(dirPath.c_str()));
+			const std::string folderinfo = dirPath + "folderinfo.txt";
+			if (web::FileExists(folderinfo)) {
+				ErrorLogAdd("ついでにフォルダインフォを発見しました\n");
+				ParseBMSMETA(&meta, CSTR(folderinfo.c_str()), 0);
+				if (meta.judge != 2) meta.judge = 1;
+				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , %d , '%q' , %d) ",
+					dirPath.c_str(), meta.title.body, parentCrcValue.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now);
+				if (SQL_Run(str, sql) == 0) {
+					ErrorLogAdd("再帰検索を行います。\n");
+					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
+				}
+			}
+			else {
+				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , date , type , adddate) VALUES('%q','%q','%q',%d , 1 , %d )",
+					dirPath.c_str(), name.c_str(), parentCrcValue.body, filetime, now);
+				if (SQL_Run(str, sql) == 0) {
+					ErrorLogAdd("再帰検索を行います。\n");
+					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
+				}
+			}
+		}
+	}
+	ErrorLogTabSub();
+	return count;
 #else
 	// FIXME(linux): stub
 	return {};
@@ -1483,7 +1596,13 @@ int ReloadSongsByQuery(CSTR query, sqlite3 *sql, CONFIG_JUKEBOX *jb, ReloadProgr
 		else if (showFolderPassProgress || showSongPassProgress) {
 			ProcessMessage();
 		}
+#ifdef __EMSCRIPTEN__
+		// Web port: library rows use forward-slash paths that start with
+		// "LR2files"; process those rows during folder reload.
+		if (str.left(8).isSame("LR2files")) {
+#else
 		if (!str.left(8).isSame("LR2files")) {
+#endif
 			const bool is_bms_file = IsBmsFile(str);
 			const bool is_lr2folder = IsLR2Folder(str);
 
@@ -2070,6 +2189,66 @@ int GetFolderDataFromPath(CSTR path, sqlite3 *sql) {
 		}
 	}
 	FindClose(hFindFile);
+	ErrorLogFmtAdd("ルートの読み込みを終了しました。\n");
+	ErrorLogTabSub();
+	return 1;
+#elif defined(__EMSCRIPTEN__)
+	char str[1024];
+
+	ErrorLogFmtAdd("ルートの読み込みを行います。パス%s\n", path.body);
+	ErrorLogTabAdd();
+	BMSMETA meta;
+	std::string searchPath = WebNormPath(path.body ? path.body : "");
+	while (searchPath.size() > 1 && searchPath.back() == '/') searchPath.pop_back();
+	struct stat st;
+	if (searchPath.empty() || stat(searchPath.c_str(), &st) != 0) {
+		ErrorLogFmtAdd("フォルダもしくはファイルが見つかりません。\n");
+		ErrorLogTabSub();
+		return -1;
+	}
+	const int filetime = static_cast<int>(st.st_mtime);
+	const int now = GetNowUnixtime();
+	const std::string baseName = WebBaseName(searchPath);
+	if (!S_ISDIR(st.st_mode) && IsLR2Folder(searchPath.c_str())) {
+		ErrorLogFmtAdd("カスタムフォルダです。\n");
+		ParseBMSMETA(&meta, CSTR(searchPath.c_str()), 0);
+		meta.judge = 2;
+		if (meta.tag.isSame("__NEWSONG__")) meta.judge = 3;
+		else if (meta.tag.isSame("__RIVAL__")) meta.judge = 4;
+		else if (meta.tag.isSame("__EXPERT__") || meta.tag.isSame("__NONSTOP__") || meta.tag.isSame("__GRADE__")) meta.judge = 6;
+		sqlite3_snprintf(1024, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , %d , '%q' , %d) ",
+			searchPath.c_str(), meta.title.body, AssignCRC32("ROOT").body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now);
+		SQL_Run(str, sql);
+	}
+	else if (S_ISDIR(st.st_mode)) {
+		const std::string dirPath = searchPath + "/";
+		const std::string folderinfo = dirPath + "folderinfo.txt";
+		if (web::FileExists(folderinfo)) {
+			ErrorLogFmtAdd("フォルダインフォのある通常フォルダです。\n");
+			ParseBMSMETA(&meta, CSTR(folderinfo.c_str()), 0);
+			if (meta.judge != 2) meta.judge = 1;
+			sqlite3_snprintf(1024, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , %d , '%q' , %d) ",
+				dirPath.c_str(), meta.title.body, AssignCRC32("ROOT").body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now);
+			if (SQL_Run(str, sql) == 0) {
+				ErrorLogFmtAdd("新規登録なので検索を行います。\n");
+				SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
+			}
+		}
+		else {
+			ErrorLogFmtAdd("通常フォルダです。\n");
+			sqlite3_snprintf(1024, str, "INSERT INTO folder (path , title , parent , date , type , adddate) VALUES('%q','%q','%q',%d , 1 , %d )",
+				dirPath.c_str(), baseName.c_str(), AssignCRC32("ROOT").body, filetime, now);
+			if (SQL_Run(str, sql) == 0) {
+				ErrorLogFmtAdd("新規登録なので検索を行います。\n");
+				SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
+			}
+		}
+	}
+	else {
+		ErrorLogFmtAdd("フォルダもしくはファイルが見つかりません。\n");
+		ErrorLogTabSub();
+		return -1;
+	}
 	ErrorLogFmtAdd("ルートの読み込みを終了しました。\n");
 	ErrorLogTabSub();
 	return 1;

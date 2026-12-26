@@ -1,6 +1,7 @@
 #pragma once
 
-#ifndef _WIN32
+// Emscripten build: the real browser platform layer implements these APIs.
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <DxLib.h>
 
 #include <cstddef>

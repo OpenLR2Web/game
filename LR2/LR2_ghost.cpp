@@ -1,6 +1,8 @@
 ﻿#include "LR2_ghost.h"
 #include "structure.h"
 
+#include <format> // web port: explicit include (libc++ does not pull it transitively)
+
 int PLAYSCORE::InitJudgeQueue(void){
 	// TODO: replace this->judge_queue with std::vector, then remove this function
 	this->name.fillzero();

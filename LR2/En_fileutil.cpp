@@ -18,6 +18,68 @@
 #include <filesystem>
 #endif // _WIN32
 
+#ifdef __EMSCRIPTEN__
+#include <system_error>
+#include <vector>
+#include "web_fs.h"
+
+namespace {
+// Case-insensitive '*' / '?' wildcard matching used by the browser build.
+// Windows FindFirstFile is case-insensitive; the Emscripten filesystem is not.
+bool WebGlobMatch(const std::string& pat, const std::string& str) {
+	size_t p = 0, s = 0, star = std::string::npos, mark = 0;
+	while (s < str.size()) {
+		if (p < pat.size() && (pat[p] == '?' || std::tolower((unsigned char)pat[p]) == std::tolower((unsigned char)str[s]))) {
+			++p;
+			++s;
+		}
+		else if (p < pat.size() && pat[p] == '*') {
+			star = p++;
+			mark = s;
+		}
+		else if (star != std::string::npos) {
+			p = star + 1;
+			s = ++mark;
+		}
+		else {
+			return false;
+		}
+	}
+	while (p < pat.size() && pat[p] == '*') ++p;
+	return p == pat.size();
+}
+
+std::string WebNormalizeSlashes(std::string s) {
+	for (auto& c : s) {
+		if (c == '\\') c = '/';
+	}
+	return s;
+}
+
+void WebSplitDirPattern(const std::string& path, std::string& dir, std::string& pat) {
+	const size_t sep = path.find_last_of("/\\");
+	if (sep == std::string::npos) {
+		dir.clear();
+		pat = path;
+	}
+	else {
+		dir = path.substr(0, sep);
+		pat = path.substr(sep + 1);
+	}
+}
+
+std::vector<std::filesystem::directory_entry> WebListDir(const std::string& dir) {
+	std::vector<std::filesystem::directory_entry> entries;
+	std::error_code ec;
+	const std::string target = dir.empty() ? std::string(".") : dir;
+	std::filesystem::directory_iterator it(target, ec);
+	if (ec) return entries;
+	for (const auto& e : it) entries.push_back(e);
+	return entries;
+}
+} // namespace
+#endif // __EMSCRIPTEN__
+
 #ifdef _WIN32
 
 static std::string convert(std::string_view str, int from, int to) {
@@ -324,6 +386,27 @@ CSTR GetRandomFileOnDir(CSTR path, char fOnlyName) {
 		}
 	}
 	return CSTR("ERROR");
+#elif defined(__EMSCRIPTEN__)
+	const std::string p = WebNormalizeSlashes(path.body ? path.body : "");
+	std::string dir, pat;
+	WebSplitDirPattern(p, dir, pat);
+	std::vector<std::string> matches;
+	for (const auto& e : WebListDir(dir)) {
+		std::error_code ec;
+		if (!e.is_directory(ec)) continue;
+		const std::string name = e.path().filename().string();
+		if (WebGlobMatch(pat, name)) matches.push_back(name);
+	}
+	if (matches.empty()) return CSTR("ERROR");
+	std::sort(matches.begin(), matches.end());
+	const std::string& chosen = matches[GetRand(static_cast<int>(matches.size()) - 1)];
+	if (fOnlyName) return CSTR(chosen.c_str());
+	std::string out = dir;
+	if (!out.empty()) out.push_back('/');
+	out += chosen;
+	const size_t star = pat.find('*');
+	if (star != std::string::npos) out += pat.substr(star + 1);
+	return CSTR(out.c_str());
 #else
 	// FIXME(linux): stub
 	return CSTR("ERROR");
@@ -495,6 +578,19 @@ bool IsFileExist(CSTR path) {
 	if (hFindFile == INVALID_HANDLE_VALUE) return false;
 	FindClose(hFindFile);
 	return true;
+#elif defined(__EMSCRIPTEN__)
+	{
+		const std::string p = WebNormalizeSlashes(path.body ? path.body : "");
+		if (p.find_first_of("*?") != std::string::npos) {
+			std::string dir, pat;
+			WebSplitDirPattern(p, dir, pat);
+			for (const auto& e : WebListDir(dir)) {
+				if (WebGlobMatch(pat, e.path().filename().string())) return true;
+			}
+			return false;
+		}
+		return web::FileExists(p);
+	}
 #else
 	// FIXME(linux): wildcard support
 	return std::filesystem::exists(path.body);
@@ -976,6 +1072,27 @@ CSTR GetRandomFile(CSTR path, char fOnlyName) {
 		path.nullAtPos(path.findStrPos("."));
 	}
 	return path;
+#elif defined(__EMSCRIPTEN__)
+	const std::string p = WebNormalizeSlashes(path.body ? path.body : "");
+	std::string dir, pat;
+	WebSplitDirPattern(p, dir, pat);
+	std::vector<std::string> matches;
+	for (const auto& e : WebListDir(dir)) {
+		const std::string name = e.path().filename().string();
+		if (WebGlobMatch(pat, name)) matches.push_back(name);
+	}
+	if (matches.empty()) return CSTR("ERROR");
+	std::sort(matches.begin(), matches.end());
+	const std::string& chosen = matches[GetRand(static_cast<int>(matches.size()) - 1)];
+	if (fOnlyName) {
+		const size_t dot = chosen.find('.');
+		if (dot == std::string::npos) return CSTR(chosen.c_str());
+		return CSTR(chosen.substr(0, dot).c_str());
+	}
+	std::string out = dir;
+	if (!out.empty()) out.push_back('/');
+	out += chosen;
+	return CSTR(out.c_str());
 #else
 	// FIXME(linux): stub
 	return path;

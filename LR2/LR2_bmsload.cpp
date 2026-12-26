@@ -670,8 +670,6 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 	}
 
 	std::vector<unsigned int> keysoundLoadQueue;
-	std::vector<std::jthread> keysoundsLoadWorkers;
-	std::atomic<unsigned int> keysoundsLoaded = 0;
 	std::atomic<bool> keysoundsLoadAbort = false;
 	keysoundLoadQueue.reserve(SLOTS);
 	for (int i = 0; i < SLOTS; i++) {
@@ -679,6 +677,20 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 			keysoundLoadQueue.push_back(i);
 		}
 	}
+#ifdef __EMSCRIPTEN__
+	// Web port: decode/load keysounds sequentially on the main thread (no worker threads).
+	for (unsigned int i : keysoundLoadQueue) {
+		LoadSound(aud, &gp->keysound[i], gp->keysound_filename[i], false);
+		if (gp->keysound[i].length > 60000 && gp->keysound[i].load) gp->flag_longsound = 1;
+		gp->loadObject_loaded++;
+		if (gp->flag_closingPhase || (gp->previewStatus != 1 && noVideo)) {
+			keysoundsLoadAbort = true;
+			break;
+		}
+	}
+#else
+	std::vector<std::jthread> keysoundsLoadWorkers;
+	std::atomic<unsigned int> keysoundsLoaded = 0;
 	const auto workerCount = std::max(2u, cfg->system.coreCount / 2);
 	keysoundsLoadWorkers.reserve(workerCount);
 	for (auto _ : std::views::iota(0u, workerCount + 1)) {
@@ -698,6 +710,7 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 		});
 	}
 	keysoundsLoadWorkers.clear(); // join all
+#endif
 	if (keysoundsLoadAbort) return 1;
 
 	gp->flag_0note = 1;
