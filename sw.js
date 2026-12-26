@@ -1,6 +1,6 @@
 // OpenLR2 Web service worker: static app-shell caching for offline play.
 // Bump CACHE_NAME together with version.json when app files change.
-const CACHE_NAME = 'openlr2-web-1.0.30';
+const CACHE_NAME = 'openlr2-web-1.0.31';
 const ASSETS = [
   './',
   'index.html',

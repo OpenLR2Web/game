@@ -155,11 +155,11 @@
     if (!backendOk) {
       note.textContent =
         'Unavailable: this button needs the optional local download backend, which is not running on this static GitHub Pages site. ' +
-        'The custom CORS proxy setting is only for public table metadata; it cannot enable archive or song downloads. ' +
+        'A custom CORS proxy does not enable this fixed archive.org button. The separate URL field below can use the saved proxy for a public ZIP only after you enter its URL and click download. ' +
         'Use “Import LR2_100201.zip manually...” to install a locally obtained archive, or import individual LR2files with “Import files”. ' +
         'Local import and START OPENLR2 do not require a CORS proxy.';
     } else {
-      note.textContent = 'Download uses the optional local download backend; asset files are stored in this browser (IndexedDB). The custom CORS proxy setting is for public table metadata only.';
+      note.textContent = 'This fixed download uses the optional local download backend; asset files are stored in this browser (IndexedDB). A separate user-entered public ZIP URL can use the custom proxy when explicitly started.';
     }
     if (!backendOk) dl.setAttribute('aria-describedby', note.id);
     bootBody.appendChild(note);

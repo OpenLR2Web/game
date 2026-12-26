@@ -248,7 +248,7 @@
       const irHead = document.createElement('h3'); irHead.textContent = 'Local ranking display'; el.appendChild(irHead);
       inputRow(el, customIr.label, makeControl(customIr, current[customIr.section + '.' + customIr.tag] || ''));
 
-      const corsHead = document.createElement('h3'); corsHead.textContent = 'Optional CORS proxy for public metadata'; el.appendChild(corsHead);
+      const corsHead = document.createElement('h3'); corsHead.textContent = 'Optional CORS proxy for public metadata and explicit downloads'; el.appendChild(corsHead);
       const corsField = document.createElement('input'); corsField.type = 'url'; corsField.maxLength = 2048;
       corsField.placeholder = 'https://proxy.example/fetch?url={url}'; corsField.value = proxyTemplate;
       inputRow(el, 'Custom proxy URL template (leave blank/off)', corsField);
@@ -256,7 +256,7 @@
       corsExample.textContent = 'Paste a URL template with the literal {url} placeholder, such as https://proxy.example/fetch?url={url}. If a proxy gives you a plain endpoint or a URL ending in ?url=, add {url} where its target URL belongs. Save proxy preference to activate it; after reload the saved template is shown here. An invalid edit is not saved.';
       corsExample.id = 'cors-template-help'; el.appendChild(corsExample);
       const corsNote = document.createElement('div'); corsNote.className = 'note';
-      corsNote.textContent = 'Use an HTTPS URL with exactly one literal {url} placeholder; OpenLR2 URL-encodes the public target once. A saved template opts in for eligible public table and metadata text requests only, including table HTML/JSON and metadata JSON. It does not enable the archive.org LR2 asset download or song downloads. Package downloads, imported files, private/local destinations, credential URLs, secret query/path parameters, cookies, and request headers are never sent to this custom proxy. With this setting blank, browser requests are direct by default; the separately user-started local backend keeps its existing metadata route. Ineligible URLs are never routed through this custom proxy. HTTP errors are reported separately from browser CORS/network failures. This setting does not bypass network or environment access restrictions. Browsers may block cross-origin requests. A reputable site-scoped CORS extension may help with trusted sources, but disabling CORS broadly is risky: restrict it to this app and necessary origins, disable it after use, and never enable it globally or on logged-in sites. Prefer a trusted user-configured proxy or a source that already sends correct CORS headers.';
+      corsNote.textContent = 'Use an HTTPS URL with exactly one literal {url} placeholder; OpenLR2 URL-encodes the public target once. A saved template opts in for eligible public table and metadata text requests and for explicit public-file downloads that you start from a URL field in the boot ZIP installer or Import files. It does not enable the fixed archive.org button, which still requires the optional local backend. Local file imports do not use this proxy. Private/local destinations, credential URLs, secret query/path parameters, cookies, and request headers are never sent to this custom proxy; chart/audio/executable file extensions are rejected by the public-file action. Downloads have a 128 or 256 MiB size cap and can be cancelled. With this setting blank, browser requests are direct by default. HTTP errors are reported separately from browser CORS/network failures. This setting does not bypass network or environment access restrictions. Browsers may block cross-origin requests. A reputable site-scoped CORS extension may help with trusted sources, but disabling CORS broadly is risky: restrict it to this app and necessary origins, disable it after use, and never enable it globally or on logged-in sites. Prefer a trusted user-configured proxy or a source that already sends correct CORS headers.';
       corsNote.id = 'cors-template-scope'; el.appendChild(corsNote);
       const corsStatus = document.createElement('div'); corsStatus.className = proxySettingError ? 'error' : 'note';
       corsStatus.id = 'cors-template-status'; corsStatus.setAttribute('role', 'status'); corsStatus.setAttribute('aria-live', 'polite');
@@ -264,7 +264,7 @@
       corsStatus.textContent = proxySettingError
         ? 'Saved proxy setting is invalid: ' + proxySettingError
         : proxyTemplate
-          ? 'Custom proxy is saved and enabled for eligible public metadata requests.'
+          ? 'Custom proxy is saved and enabled for eligible metadata and explicitly started public-file requests.'
           : 'Custom proxy is off; browser requests use direct access by default.';
       if (proxySettingError) corsField.setAttribute('aria-invalid', 'true');
       el.appendChild(corsStatus);
@@ -277,7 +277,7 @@
           corsField.value = storage.getCorsProxyTemplate();
           corsField.removeAttribute('aria-invalid');
           corsStatus.className = 'note';
-          corsStatus.textContent = corsField.value ? 'Custom proxy saved and enabled for eligible public metadata requests.' : 'Custom proxy cleared; requests use direct browser access.';
+          corsStatus.textContent = corsField.value ? 'Custom proxy saved and enabled for eligible metadata and explicitly started public-file requests.' : 'Custom proxy cleared; requests use direct browser access.';
         } catch (e) {
           corsField.setAttribute('aria-invalid', 'true');
           corsStatus.className = 'error';
