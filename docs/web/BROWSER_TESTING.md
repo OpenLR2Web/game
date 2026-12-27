@@ -57,13 +57,13 @@ not included in the browser entry point.
 
 ## CI scope
 
-The branch-scoped GitHub Actions job builds with Emscripten 7.0.5 and runs the
-deterministic Node/Python suite. It uploads build/test logs on every run. The
-actual native gameplay smoke is intentionally a local opt-in until a synthetic
+The branch-scoped GitHub Actions job builds with Emscripten 7.0.5, runs the
+deterministic Node suite, and opens the actual launcher in sandboxed Chromium
+to assert a live WebGL2 canvas. It uploads build, browser, and test diagnostics
+on every run. The full native gameplay smoke is local opt-in until a synthetic
 geometry fixture generator can provide a valid native LR2 skin set; CI does
-not download or embed protected charts, music, or skin packages. Once a
-generated fixture is checked in, add `tools/test_browser.sh` to CI and upload
-its `browser-smoke-results` directory as diagnostics.
+not download or embed protected charts, music, or skin packages. Once that
+fixture generator exists, add `tools/test_browser.sh` to CI.
 
 ## Extending for difficulty-table retrieval
 

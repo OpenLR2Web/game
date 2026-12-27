@@ -35,6 +35,10 @@ jobs:
         run: |
           set -o pipefail
           node --test tools/test_web_*.mjs 2>&1 | tee "$RUNNER_TEMP/node-tests.log"
+      - name: Run sandboxed Chromium launcher smoke
+        run: |
+          set -o pipefail
+          python tools/test_browser_launcher.py --out "$RUNNER_TEMP/browser-launcher-results" 2>&1 | tee "$RUNNER_TEMP/browser-launcher.log"
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -45,6 +49,8 @@ jobs:
             ${{ runner.temp }}/openlr2-build/
             ${{ runner.temp }}/build.log
             ${{ runner.temp }}/node-tests.log
+            ${{ runner.temp }}/browser-launcher.log
+            ${{ runner.temp }}/browser-launcher-results/
             web/site/openlr2.js
             web/site/openlr2.wasm
             web/site/openlr2.data
