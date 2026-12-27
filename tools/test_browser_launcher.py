@@ -4,15 +4,28 @@ import argparse
 import json
 import shutil
 import threading
+from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from functools import partial
 
 from playwright.sync_api import sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "web/site"
+
+
+class StaticHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.split("?", 1)[0] == "/api/health":
+            body = b'{"openlr2Proxy":false}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
 
 
 def main():
@@ -23,7 +36,7 @@ def main():
     report = {"pass": False, "stage": "server"}
     errors = []
     server = ThreadingHTTPServer(
-        ("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=SITE)
+        ("127.0.0.1", 0), partial(StaticHandler, directory=SITE)
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
