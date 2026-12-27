@@ -21,7 +21,7 @@ def skin(kind, title):
     # Native parser's #INFORMATION fields: type,title,maker,thumbnail,flags,w,h.
     return (f"#INFORMATION,{kind},{title},OpenLR2 test fixture,,0,640,480\n"
             "#RESOLUTION,640,480\n"
-            "#IMAGE,geometry.bmp\n"
+            "#IMAGE,LR2files/Theme/BrowserFixture/geometry.bmp\n"
             "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0\n"
             "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0,0,0,0,0,0,0\n").encode("ascii")
 
