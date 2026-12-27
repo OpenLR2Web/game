@@ -70,7 +70,7 @@ def main():
                     page.wait_for_function(
                         "expected => /<preview>\\s*" + value + "\\s*<\\/preview>/i.test("
                         "new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml')))",
-                        value,
+                        arg=value,
                         timeout=10000,
                     )
                     page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for()
