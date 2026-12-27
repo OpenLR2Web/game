@@ -15,6 +15,7 @@ the results directory.
 - Emscripten SDK **7.0.5** (`emcmake`, `emcc` on `PATH`, or an environment file
   at `/tmp/emsdk/emsdk_env.sh`)
 - CMake 3.29+, Ninja, Node.js 20+, and Python 3.11+
+- Host `ffmpeg` executable for generated PCM regression fixtures
 - Python packages: `playwright`, `Pillow`, and `numpy`; a sandbox capable of
   launching Chromium with WebGL2. The runner explicitly requests
   `chromium_sandbox=True`; it never adds `--no-sandbox`.
