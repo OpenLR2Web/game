@@ -571,8 +571,12 @@
       const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err;
     }
     const template = getCorsProxyTemplate();
-    const viaProxy = !!template;
-    const requestUrl = viaProxy ? template.replace('{url}', encodeURIComponent(target.href)) : target.href;
+    const customProxy = !!template;
+    const localBackendProxy = !!(!customProxy && S.backendAvailable);
+    const viaProxy = customProxy || localBackendProxy;
+    const requestUrl = customProxy
+      ? template.replace('{url}', encodeURIComponent(target.href))
+      : localBackendProxy ? proxyUrl(target.href) : target.href;
     let res;
     try {
       res = await fetch(requestUrl, {
@@ -580,12 +584,13 @@
       });
     } catch (e) {
       if (signal && signal.aborted) { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err; }
-      throw requestError(e, target, viaProxy, 'Configured proxy');
+      throw requestError(e, target, viaProxy, customProxy ? 'Configured proxy' : 'Optional local backend proxy');
     }
     rejectUnsafeRedirect(res, requestUrl,
-      viaProxy ? safeRedirectEndpoint : eligibleUserDownloadUrl, false);
+      viaProxy ? safeRedirectEndpoint : eligibleUserDownloadUrl, localBackendProxy);
     if (!res.ok) {
-      const err = new Error('HTTP ' + res.status + ' from ' + (viaProxy ? 'configured proxy' : 'source') + ' for ' + target.origin + target.pathname);
+      const route = customProxy ? 'configured proxy' : localBackendProxy ? 'optional local backend proxy' : 'source';
+      const err = new Error('HTTP ' + res.status + ' from ' + route + ' for ' + target.origin + target.pathname);
       err.code = 'HTTP_ERROR'; err.status = res.status; throw err;
     }
     const declared = Number(res.headers && res.headers.get('Content-Length')) || 0;
