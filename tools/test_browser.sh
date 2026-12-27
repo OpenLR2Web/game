@@ -8,13 +8,10 @@ OUT="${2:-$ROOT/browser-smoke-results}"
 EMSDK_ENV="${EMSDK_ENV:-${EMSDK:+$EMSDK/emsdk_env.sh}}"
 EMSDK_ENV="${EMSDK_ENV:-/tmp/emsdk/emsdk_env.sh}"
 
-if [[ -z "$FIXTURE" || ! -f "$FIXTURE" ]]; then
-  echo "usage: $0 /path/to/synthetic-lr2-fixture.zip [results-directory]" >&2
-  echo "The ZIP must contain only generated geometry, silent audio, and synthetic charts." >&2
-  exit 2
-fi
+if [[ -z "$FIXTURE" ]]; then FIXTURE="$OUT/synthetic-lr2-fixture.zip"; fi
 
 mkdir -p "$OUT"
+python3 tools/generate_browser_fixture.py "$FIXTURE" | tee "$OUT/fixture.log"
 if [[ -f "$EMSDK_ENV" ]]; then
   # shellcheck disable=SC1090
   source "$EMSDK_ENV"
@@ -43,6 +40,7 @@ echo "[2/4] Node regression suite"
 mapfile -t tests < <(find tools -maxdepth 1 -type f \
   \( -name 'test_web_*.mjs' -o -name 'test_*table*.mjs' \) -print | sort)
 node --test "${tests[@]}" 2>&1 | tee "$OUT/node-tests.log"
+python3 tools/test_preview_fixture.py 2>&1 | tee "$OUT/preview-fixture-tests.log"
 echo "[3/4] sandboxed Chromium/WebGL2 launcher smoke"
 python3 tools/test_browser_launcher.py --out "$OUT/launcher" 2>&1 | tee "$OUT/launcher.log"
 echo "[4/4] actual sandboxed Chromium/WebGL2 native smoke"

@@ -1,6 +1,7 @@
 # Reproducible browser testing
 
-The supported browser entry point is `tools/test_browser.sh`. It rebuilds the
+The supported browser entry point is `tools/test_browser.sh`. It generates the
+original deterministic geometry/silence fixture ZIP, then rebuilds the
 native WebAssembly app through the repository's existing `tools/build_web.sh`,
 run of `tools/test_web_*.mjs` and `tools/test_*table*.mjs`, then serves
 `web/site` locally and drives it in Chromium with WebGL2.
@@ -26,21 +27,21 @@ reloads without an Apply action.
   archive or copy stock music/skins into the fixture. The existing native smoke
   inserts its two silent charts itself.
 
-Example after installing the documented tools and preparing the fixture:
+Example after installing the documented tools:
 
 ```sh
 EMSDK_ENV="$HOME/emsdk/emsdk_env.sh" \
-  tools/test_browser.sh ./synthetic-lr2-fixture.zip ./browser-smoke-results
+  tools/test_browser.sh "" ./browser-smoke-results
 ```
 
-The fixture must include native `select.csv`, `keyconfig_def.xml`, and
-`LR2files/Sound/lr2/decide.wav`, plus the geometry skin/theme and silent
+`tools/generate_browser_fixture.py` authors native LR2 geometry skin CSVs,
+flat color BMP geometry, `keyconfig_def.xml`, `LR2files/Sound/lr2/decide.wav`,
+and silent
 `LR2files/Bgm/LR2 ver sta/select.wav`,
 `LR2files/Bgm/LR2 ver sta/decide.wav`, and
 `LR2files/Sound/lr2.lr2ss` entries expected by the native smoke. The script
-checks ZIP integrity and that a native select skin exists, then lets the
-application validate the remaining paths. Its fixture archive is input data;
-the test runner does not download assets.
+under `LR2files/Theme/BrowserFixture`. The script checks ZIP integrity and
+then lets the application validate the paths. It does not download assets.
 
 `tools/smoke_web.py` can also be run directly for focused profiles. It captures
 `result.json`, console logs, and screenshots on failure. `--play 5` and
@@ -53,20 +54,15 @@ node --test tools/test_web_*.mjs
 python3 tools/test_preview_fixture.py
 ```
 
-`tools/test_preview_fixture.py` remains a separate utility check. Its isolated
-Pages fixture currently has v1.0.50 cache/version anchors while this source
-branch is v1.0.52, so that one helper test fails against this checkout and is
-not included in the browser entry point.
+`tools/test_preview_fixture.py` runs in the same one-command pipeline and checks
+the isolated Pages fixture using the v1.0.52 source version.
 
 ## CI scope
 
-The branch-scoped Ubuntu 22.04 GitHub Actions job builds with Emscripten 7.0.5, runs the
-deterministic Node suite, and opens the actual launcher in sandboxed Chromium
-to assert a live WebGL2 canvas. It uploads build, browser, and test diagnostics
-on every run. The full native gameplay smoke is local opt-in until a synthetic
-geometry fixture generator can provide a valid native LR2 skin set; CI does
-not download or embed protected charts, music, or skin packages. Once that
-fixture generator exists, add `tools/test_browser.sh` to CI.
+The branch-scoped Ubuntu 22.04 GitHub Actions job runs this complete pipeline,
+including synthetic ZIP generation, clean Emscripten 7.0.5 build, Node and
+preview utility regressions, sandboxed Chromium WebGL2, and native gameplay.
+It uploads build, browser, logs, and screenshots on every run.
 
 ## Extending for difficulty-table retrieval
 

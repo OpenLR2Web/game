@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Build a deterministic, original LR2 geometry/audio fixture for browser CI."""
+import argparse
+import io
+import wave
+import zipfile
+from pathlib import Path
+
+
+def wav_silence(seconds=0.2, rate=22050):
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(b"\0\0" * int(seconds * rate))
+    return stream.getvalue()
+
+
+def skin(kind, title):
+    # Native parser's #INFORMATION fields: type,title,maker,thumbnail,flags,w,h.
+    return (f"#INFORMATION,{kind},{title},OpenLR2 test fixture,,0,640,480\n"
+            "#RESOLUTION,640,480\n"
+            "#IMAGE,geometry.bmp\n"
+            "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0\n"
+            "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0,0,0,0,0,0,0\n").encode("ascii")
+
+
+def bmp_geometry():
+    # 2x2 uncompressed 24-bit BMP: four authored flat-color quadrants.
+    # BMP rows are bottom-up and padded to four-byte boundaries.
+    import struct
+    pixels = bytes((48, 40, 32, 48, 40, 32,  # dark slate
+                    24, 20, 16, 24, 20, 16,  # warm charcoal
+                    40, 72, 96, 40, 72, 96,  # muted blue
+                    28, 52, 68, 28, 52, 68))
+    offset, size = 54, 54 + len(pixels)
+    return (b"BM" + struct.pack("<IHHI", size, 0, 0, offset) +
+            struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 24, 0, len(pixels), 2835, 2835, 0, 0) + pixels)
+
+
+def make_fixture(destination):
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    blank = wav_silence()
+    entries = {
+        "LR2files/Theme/BrowserFixture/geometry.bmp": bmp_geometry(),
+        "LR2files/Theme/BrowserFixture/select.lr2skin": skin(5, "Geometry Select"),
+        "LR2files/Theme/BrowserFixture/decide.lr2skin": skin(6, "Geometry Decide"),
+        "LR2files/Theme/BrowserFixture/result.lr2skin": skin(7, "Geometry Result"),
+        "LR2files/Theme/BrowserFixture/play_5.lr2skin": skin(0, "Geometry 5 Key"),
+        "LR2files/Theme/BrowserFixture/play_7.lr2skin": skin(0, "Geometry 7 Key"),
+        "LR2files/Config/keyconfig_def.xml": b"<?xml version=\"1.0\"?><KEYCONFIG/>\n",
+        "LR2files/Sound/lr2/decide.wav": blank,
+        "LR2files/Bgm/LR2 ver sta/select.wav": blank,
+        "LR2files/Bgm/LR2 ver sta/decide.wav": blank,
+        "LR2files/Sound/lr2.lr2ss": b"#INFORMATION,10,Geometry sound,,\n",
+        "LR2files/Config/browser-fixture.txt": b"Original generated flat geometry and silence only.\n",
+    }
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name, payload in sorted(entries.items()):
+            archive.writestr(name, payload)
+    return destination
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    print(make_fixture(parser.parse_args().output))

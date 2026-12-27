@@ -29,20 +29,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y ffmpeg
           python -m pip install cmake ninja playwright Pillow numpy
           python -m playwright install --with-deps chromium
-      - name: Build native web app
-        run: |
-          set -o pipefail
-          tools/build_web.sh "$RUNNER_TEMP/openlr2-build" "$EMSDK/emsdk_env.sh" 2>&1 | tee "$RUNNER_TEMP/build.log"
-      - name: Run Node regression suite
-        run: |
-          set -o pipefail
-          mapfile -t tests < <(find tools -maxdepth 1 -type f \
-            \( -name 'test_web_*.mjs' -o -name 'test_*table*.mjs' \) -print | sort)
-          node --test "${tests[@]}" 2>&1 | tee "$RUNNER_TEMP/node-tests.log"
-      - name: Run sandboxed Chromium launcher smoke
-        run: |
-          set -o pipefail
-          python tools/test_browser_launcher.py --out "$RUNNER_TEMP/browser-launcher-results" 2>&1 | tee "$RUNNER_TEMP/browser-launcher.log"
+      - name: Run reproducible native browser pipeline
+        run: tools/test_browser.sh "" "$RUNNER_TEMP/browser-smoke-results"
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -50,11 +38,7 @@ jobs:
           name: browser-build-baseline-v52
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/openlr2-build/
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/node-tests.log
-            ${{ runner.temp }}/browser-launcher.log
-            ${{ runner.temp }}/browser-launcher-results/
+            ${{ runner.temp }}/browser-smoke-results/
             web/site/openlr2.js
             web/site/openlr2.wasm
             web/site/openlr2.data
