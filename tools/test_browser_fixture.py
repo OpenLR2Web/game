@@ -24,6 +24,7 @@ class BrowserFixtureTests(unittest.TestCase):
             required = {
                 "LR2files/Theme/LR2/Select/select.csv",
                 "LR2files/Config/keyconfig_def.xml",
+                "LR2files/Config/keyconfig.xml",
                 "LR2files/Sound/lr2/decide.wav",
                 "LR2files/Bgm/LR2 ver sta/select.wav",
                 "LR2files/Bgm/LR2 ver sta/decide.wav",
@@ -35,6 +36,10 @@ class BrowserFixtureTests(unittest.TestCase):
             ).decode("ascii")
             self.assertIn("#SELECT,LR2files/Bgm/LR2 ver sta/select.wav", soundset)
             self.assertIn("#DECIDE,LR2files/Bgm/LR2 ver sta/decide.wav", soundset)
+            keyconfig = archive.read(
+                "BrowserFixtureAssets/LR2files/Config/keyconfig.xml"
+            ).decode("ascii")
+            self.assertIn("<key01><id>44</id></key01>", keyconfig)
 
 
 if __name__ == "__main__":
