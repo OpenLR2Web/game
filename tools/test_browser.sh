@@ -30,8 +30,8 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     if bad:
         raise SystemExit(f"invalid fixture ZIP member: {bad}")
     names = [name.lower() for name in archive.namelist()]
-    if not any(name.endswith("select.csv") for name in names):
-        raise SystemExit("fixture ZIP has no native select.csv skin")
+    if not any(name.endswith("select.lr2skin") for name in names):
+        raise SystemExit("fixture ZIP has no native select.lr2skin skin")
 PY
 
 echo "[1/4] clean Emscripten 7.0.5 web build"
