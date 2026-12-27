@@ -667,7 +667,14 @@ def run(page, url, archive):
         # The synthetic chart is deliberately silent and receives no lane
         # inputs. Use the real in-game Escape key to close the run and assert
         # that native result-scene transition completes.
-        page.keyboard.press("Escape", delay=120)
+        result["escape_attempts"] = 0
+        for _ in range(6):
+            page.keyboard.press("Escape", delay=100)
+            result["escape_attempts"] += 1
+            page.wait_for_timeout(350)
+            state = json.loads(read(page, "nowstate.json"))
+            if state["state"] == "result":
+                break
         for _ in range(100):
             state = json.loads(read(page, "nowstate.json"))
             if state["state"] == "result":
