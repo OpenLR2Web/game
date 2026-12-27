@@ -64,13 +64,12 @@ including synthetic ZIP generation, clean Emscripten 7.0.5 build, Node and
 preview utility regressions, sandboxed Chromium WebGL2, and native gameplay.
 It uploads build, browser, logs, and screenshots on every run.
 
-## Extending for difficulty-table retrieval
+## Difficulty-table Play coverage
 
-Keep the baseline flow independent from table network access. The feature
-smoke should generate a synthetic local table response and ZIP with a silent
-chart, select the missing entry in the native song wheel, verify Start is
-blocked until retrieval completes, then cover cancel and success/replay. Assert
-the requested response's exact MD5 and verify Preview Off → On → Off persists
-across immediate reload without Apply. Do not use a public chart URL or package
-as a fixture. Add those browser assertions only after the table feature is
-present on this branch or available for cherry-pick.
+On the feature branch the one-command runner detects
+`tools/test_native_table_download.mjs` and adds `--table-play`. The browser
+smoke intercepts the table catalog with two synthetic metadata records and
+serves generated ZIPs from loopback. It drives the native TABLES wheel through
+Cancel, a wrong-chart MD5 rejection, a matching silent BMS import, automatic
+native resume, and a browser reload that verifies the imported file and MD5.
+No chart package is requested from a public host.
