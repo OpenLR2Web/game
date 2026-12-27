@@ -6,7 +6,7 @@ native WebAssembly app through the repository's existing `tools/build_web.sh`,
 run of `tools/test_web_*.mjs` and `tools/test_*table*.mjs`, then serves
 `web/site` locally and drives it in Chromium with WebGL2.
 The smoke route includes a fresh launcher/import, native database scan and song
-wheel, preview stress, settings/menu persistence, 5-key gameplay, screenshot
+wheel, select-canvas sampling, settings persistence, 5-key gameplay, screenshot
 capture, reload, and corrupt-database rejection. A failure exits nonzero and
 writes stage, browser console, screenshots, build output, and a JSON summary to
 the results directory.
@@ -45,8 +45,8 @@ then lets the application validate the paths. It does not download assets.
 
 `tools/smoke_web.py` can also be run directly for focused profiles. It captures
 `result.json`, console logs, and screenshots on failure. `--play 5` and
-`--menu-tests` exercise native scenes. `--preview-stress` uses a generated
-silent BMS chart and checks actual Chromium canvas frames and preview
+`--menu-tests` exercise native scenes. `--preview-stress` adds a generated
+silent BMS preview and checks actual Chromium canvas frames and preview
 cancellation. Node-only checks remain available with:
 
 ```sh
