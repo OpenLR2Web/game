@@ -664,6 +664,10 @@ def run(page, url, archive):
         result["verified_mode"] = int(args.play)
         page.screenshot(path=args.out / "play.png")
         result["stage"] = "native result scene"
+        # The synthetic chart is deliberately silent and receives no lane
+        # inputs. Use the real in-game Escape key to close the run and assert
+        # that native result-scene transition completes.
+        page.keyboard.press("Escape", delay=120)
         for _ in range(100):
             state = json.loads(read(page, "nowstate.json"))
             if state["state"] == "result":
