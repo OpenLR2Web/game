@@ -170,6 +170,7 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.screenshot(path=out / "table-download-cancel-pending.png")
     page.locator("#lr2-native-table-download button").click()
     page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('cancelled')", timeout=10000)
+    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
     result["table_cancel_events"] = test_state()["events"]
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "cancelled table Play left song select")
 
@@ -178,6 +179,7 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.evaluate("__nativeTableTest.variant='mismatch'")
     page.keyboard.press("Enter", delay=180)
     page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('did not contain the selected chart MD5')", timeout=20000)
+    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
     result["table_mismatch_events"] = test_state()["events"]
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "hash mismatch did not return to song select")
 
