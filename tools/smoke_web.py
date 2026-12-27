@@ -350,6 +350,7 @@ def run(page, url, archive):
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
         chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 17))
+        chart_lines.append(f"#002{5 if mode == 5 else 9}:0001")
         chart = "\n".join(chart_lines) + "\n"
         page.evaluate(
             "([p,s])=>LR2Storage.writeFile(p,new TextEncoder().encode(s))",
