@@ -53,6 +53,7 @@ set(OPENLR2_PLATFORM_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/web_main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/dxlib_web.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/fmod_web.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/web_audio_fallback.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/web_fs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/dxa.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/src/iconv_cp932.cpp
@@ -107,7 +108,7 @@ target_link_options(openlr2 PRIVATE
     -sASYNCIFY_STACK_SIZE=262144
     -sFORCE_FILESYSTEM=1 -sMODULARIZE=1 -sINVOKE_RUN=0
     -sEXPORT_NAME=createOpenLR2
-    -sEXPORTED_RUNTIME_METHODS=FS,callMain,ccall,cwrap,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_web_present_frame,_web_utf8_to_cp932,_malloc,_free
+    -sEXPORTED_RUNTIME_METHODS=FS,callMain,ccall,cwrap,HEAPU8 -sEXPORTED_FUNCTIONS=_main,_web_present_frame,_web_utf8_to_cp932,_web_write_config_utf8,_malloc,_free
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=268435456
     -sSTACK_SIZE=33554432

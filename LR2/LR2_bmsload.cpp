@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <random>
 #include <ranges>
@@ -16,6 +17,13 @@
 #include <vector>
 
 #include <DxLib.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include "../web/platform/src/web_preview_schedule.h"
+extern "C" void web_await_next_frame(int presentCurrent);
+extern "C" unsigned int web_preview_input_serial(void);
+#endif
 
 // Converts into LR2's more generic internal representation
 //TOFIX: unintended result when isDSC && isPMS == true
@@ -304,15 +312,15 @@ static int channelConvert(int channel, bool isDSC, bool isPMS)
 
 int StopAllKeysound(game *g){
 	for (int i = 0; i < SLOTS; i++) {
-		StopSound(&g->audio, &g->gameplay.keysound[i]);
+		StopSound(&g->gameplay.keysound[i]);
 	}
 	return 1;
 }
 
 int InitKeysound(game *g){
 	for (int i = 0; i < SLOTS; i++) {
-		StopSound(&g->audio, &g->gameplay.keysound[i]);
-		ReleaseSound(&g->audio, &g->gameplay.keysound[i]);
+		StopSound(&g->gameplay.keysound[i]);
+		ReleaseSound(&g->gameplay.keysound[i]);
 	}
 	ErrorLogAdd("BMSの音を初期化しました\n");
 	return 1;
@@ -622,7 +630,6 @@ int InitGameplay(gameplay *gp, CONFIG_PLAY *cfg) {
 	gp->lanecoverDisplayP1 = 1;
 	gp->lanecoverDisplayP2 = 1;
 	gp->isForceEasy = 0;
-	gp->flag_threadDoingProcGame = 0;
 	gp->flag_gameinput = 0;
 	gp->flag_longsound = 0;
 	gp->flag_0note = 0;
@@ -666,11 +673,17 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 
 	// Unloading keysounds of previous song.
 	for (auto [keysound, filename] : std::views::zip(gp->keysound, gp->keysound_filename)) {
-		if (filename.length() == 0) ReleaseSound(aud, &keysound);
+		if (filename.length() == 0) ReleaseSound(&keysound);
 	}
 
 	std::vector<unsigned int> keysoundLoadQueue;
 	std::atomic<bool> keysoundsLoadAbort = false;
+#ifdef __EMSCRIPTEN__
+	const bool isWebPreview = gp->isPreviewLoad != 0;
+	const unsigned int previewInputSerial = isWebPreview ? web_preview_input_serial() : 0;
+	const openlr2_web::PreviewRequestToken previewToken(previewInputSerial);
+	bool previewInputCancelled = false;
+#endif
 	keysoundLoadQueue.reserve(SLOTS);
 	for (int i = 0; i < SLOTS; i++) {
 		if (gp->keysound_filename[i].length() > 0) {
@@ -680,9 +693,30 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 #ifdef __EMSCRIPTEN__
 	// Web port: decode/load keysounds sequentially on the main thread (no worker threads).
 	for (unsigned int i : keysoundLoadQueue) {
+		if (isWebPreview) {
+			// Give the browser an input/cancel turn before each native file read.
+			web_await_next_frame(0);
+			if (!previewToken.isCurrent(web_preview_input_serial())) {
+				previewInputCancelled = true;
+				keysoundsLoadAbort = true;
+				break;
+			}
+		}
 		LoadSound(aud, &gp->keysound[i], gp->keysound_filename[i], false);
 		if (gp->keysound[i].length > 60000 && gp->keysound[i].load) gp->flag_longsound = 1;
 		gp->loadObject_loaded++;
+#ifdef __EMSCRIPTEN__
+		if (isWebPreview) {
+			// AudioContext decoding is async; this extra turn also lets a new
+			// selection cancel before the next resource is read and decoded.
+			web_await_next_frame(0);
+			if (!previewToken.isCurrent(web_preview_input_serial())) {
+				previewInputCancelled = true;
+				keysoundsLoadAbort = true;
+				break;
+			}
+		}
+#endif
 		if (gp->flag_closingPhase || (gp->previewStatus != 1 && noVideo)) {
 			keysoundsLoadAbort = true;
 			break;
@@ -711,10 +745,31 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 	}
 	keysoundsLoadWorkers.clear(); // join all
 #endif
-	if (keysoundsLoadAbort) return 1;
+	if (keysoundsLoadAbort) {
+#ifdef __EMSCRIPTEN__
+		if (previewInputCancelled) {
+			for (unsigned int i : keysoundLoadQueue) ReleaseSound(&gp->keysound[i]);
+		}
+#endif
+		return 1;
+	}
 
 	gp->flag_0note = 1;
+#ifdef __EMSCRIPTEN__
+	openlr2_web::PreviewWorkBudget previewScanBudget(32, 32 * sizeof(NoteStruct), 4.0);
+	previewScanBudget.begin(emscripten_get_now());
+#endif
 	for (int i = 0; i < gp->bmsobj.count; i++) {
+#ifdef __EMSCRIPTEN__
+		if (isWebPreview && previewScanBudget.afterItem(sizeof(NoteStruct), emscripten_get_now())) {
+			web_await_next_frame(0);
+			if (!previewToken.isCurrent(web_preview_input_serial())) {
+				for (unsigned int loaded : keysoundLoadQueue) ReleaseSound(&gp->keysound[loaded]);
+				return 1;
+			}
+			previewScanBudget.begin(emscripten_get_now());
+		}
+#endif
 		if ( (CHANNEL_1P_NOTE_SC <= gp->bmsobj.notes[i].op && gp->bmsobj.notes[i].op <= CHANNEL_2P_NOTE_END)
 			&& (0 < gp->bmsobj.notes[i].val && gp->bmsobj.notes[i].val < SLOTS)
 			&& gp->keysound[(int)gp->bmsobj.notes[i].val].load) {
@@ -879,7 +934,6 @@ int InitGameplay_retry(gameplay *gp, AUDIO *snd, game *g) {
 
 	gp->lanecoverDisplayP1 = true;
 	gp->lanecoverDisplayP2 = true;
-	gp->flag_threadDoingProcGame = false;
 	gp->lanecoverDoubleclickTimeP1 = 0;
 	gp->lanecoverDoubleclickTimeP2 = 0;
 	gp->trialClear = 0;
@@ -2091,6 +2145,13 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 	int avgBPM_notes{};
 	int noteRandomTable[2][10]{};
 	FILE* hFile{};
+#ifdef __EMSCRIPTEN__
+	const unsigned int previewInputSerial = gp->isPreviewLoad ? web_preview_input_serial() : 0;
+	const openlr2_web::PreviewRequestToken previewToken(previewInputSerial);
+	bool previewCancelled = false;
+	openlr2_web::PreviewWorkBudget previewLineBudget(4, 256 * 1024, 4.0);
+	previewLineBudget.begin(emscripten_get_now());
+#endif
 
 	int randomVal{};
 	bool ifOn{};
@@ -2333,6 +2394,17 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 		char* pFbuf;
 		pFbuf = fBuf.outstr();
 		for (pFbuf = fgets(pFbuf, 102400, hFile); pFbuf; pFbuf = fgets(pFbuf, 102400, hFile)) {
+#ifdef __EMSCRIPTEN__
+			const std::size_t previewLineBytes = std::strlen(pFbuf);
+			if (gp->isPreviewLoad && previewLineBudget.afterItem(previewLineBytes, emscripten_get_now())) {
+				web_await_next_frame(0);
+				if (!previewToken.isCurrent(web_preview_input_serial())) {
+					previewCancelled = true;
+					break;
+				}
+				previewLineBudget.begin(emscripten_get_now());
+			}
+#endif
 			fBuf.trimWhiteSpace();
 			DealWhiteSpace(&fBuf);
 			if (*fBuf.atPos(0) != '#') {
@@ -2588,6 +2660,7 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 		}
 		fclose(hFile);
 		/* parse BMS file end*/
+		if (previewCancelled) return 0;
 
 		if (gp->soundonly && gp->isCourse == 0) {
 			gp->bmsobj.notes[gp->bmsobj.count].bmsTiming = stageStartMeasure;
@@ -2697,7 +2770,18 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 
 
 		/* start of setting notes on time*/
+#ifdef __EMSCRIPTEN__
+		openlr2_web::PreviewWorkBudget previewNoteBudget(32, 32 * sizeof(NoteStruct), 4.0);
+		previewNoteBudget.begin(emscripten_get_now());
+#endif
 		for (int i = bmsobj_stageFirst; i < gp->bmsobj.count; i++) {
+#ifdef __EMSCRIPTEN__
+			if (gp->isPreviewLoad && previewNoteBudget.afterItem(sizeof(NoteStruct), emscripten_get_now())) {
+				web_await_next_frame(0);
+				if (!previewToken.isCurrent(web_preview_input_serial())) return 0;
+				previewNoteBudget.begin(emscripten_get_now());
+			}
+#endif
 			if (stage != 0 && gp->bmsobj.notes[i].bmsTiming <= 0) {
 				ErrorLogFmtAdd("エラーノートを発見しました ch=%d\n", gp->bmsobj.notes[i].op);
 			}
@@ -4150,7 +4234,7 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 			}
 		}
 	}
-	if (cfg->system.isablebmsthread == 1 && gp->isPreviewLoad == 0) {
+	if (gp->loadResourcesSynchronously && gp->isPreviewLoad == 0) {
 		LoadBmsResource(gp, filename, aud, cfg, meta, bgaFlag, scratchSide, 0, true);
 	}
 	for (int i = 0; i < 5; i++) {

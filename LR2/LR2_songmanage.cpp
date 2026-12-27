@@ -1,6 +1,7 @@
 ﻿#include "LR2_songmanage.h"
 #include "LR2_customir.h"
 #include "LR2_statlong.h"
+#include "song_hash_deduper.h"
 #include "filesystem.h"
 #include "filesystem.h"
 #include <algorithm>
@@ -2370,6 +2371,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 	GetTimeWrap();
 	SQL_prepare(query, sql, &pStmt);
 	int count = 0;
+	openlr2::SongHashDeduper seenSongHashes;
 	SONGDATA song;
 	CSTR lastreadFolder, thisFolder;
 	CSTR replayPath;
@@ -2432,6 +2434,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 				else if (song.keymode == 9) k9count++;
 			}
 			if (count < 0) count = 0;
+			seenSongHashes.truncate(static_cast<size_t>(count));
 						
 			if ((song.favorite != 2 && ((song.keymode == 7 && keyFilter == 7) || (song.keymode <= 8 && *mode == 1 && keyFilter == 1) || (song.keymode == 14 && keyFilter >= 14) || (song.keymode >= 10 && *mode == 4 && keyFilter == 2) || ((song.keymode == 9 || song.keymode == 10 || song.keymode == 5) && song.keymode == keyFilter) || keyFilter == 0)) || song.keymode == 0 || isIgnore == 1) {
 				if (song.difficulty == 1) {
@@ -2457,13 +2460,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 				song.hash = SQL_GetColumn(0, pStmt);
 			
 				//not same code with original. logic is same
-				bool unique = 1;
-				for (int i = 0; i < count; i++) {
-					if (song.hash.isSame(ss->prevList[i].hash)) {
-						unique = 0;
-						i = count;
-					}
-				}
+				const bool unique = !seenSongHashes.contains(song.hash.body);
 				if(unique) {
 					if (song.hash.isSame("9cbea4427d7e8caff0d28f9d7600cdec")) 
 						song.title = AutomationFactory();
@@ -2663,6 +2660,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 					if (song.keymode == 0 || ss->isExLevel == 1) {
 						lastreadFolder = thisFolder;
 						COPY_SONGDATA(&ss->prevList[count], &song);
+						seenSongHashes.append(song.hash.body);
 						recentKeymode = song.keymode;
 						countSameDiff = 1;
 						nowCount++;
@@ -2676,6 +2674,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 						lastreadDiff = song.difficulty;
 						countSameDiff = 1;
 						COPY_SONGDATA(&ss->prevList[count], &song);
+						seenSongHashes.append(song.hash.body);
 						nowCount++;
 						count++;
 						nowFolder = song.folder;
@@ -2686,6 +2685,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 						lastreadDiff = song.difficulty;
 						countSameDiff = 1;
 						COPY_SONGDATA(&ss->prevList[count], &song);
+						seenSongHashes.append(song.hash.body);
 						nowCount++;
 						count++;
 						nowFolder = song.folder;
@@ -2694,10 +2694,12 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 					else if (lastreadDiff < song.difficulty && song.difficulty <= *diffFilter && *diffFilter) {
 						nowCount -= countSameDiff;
 						count -= countSameDiff;
+						seenSongHashes.truncate(static_cast<size_t>(count));
 						if (nowCount < 1) nowCount = 0;
 						lastreadDiff = song.difficulty;
 						countSameDiff = 1;
 						COPY_SONGDATA(&ss->prevList[count], &song);
+						seenSongHashes.append(song.hash.body);
 						nowCount++;
 						count++;
 						nowFolder = song.folder;
@@ -2706,6 +2708,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 					else if (lastreadDiff == song.difficulty || *diffFilter == 0) {
 						countSameDiff++;
 						COPY_SONGDATA(&ss->prevList[count], &song);
+						seenSongHashes.append(song.hash.body);
 						nowCount++;
 						count++;
 						nowFolder = song.folder;
@@ -2876,7 +2879,7 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 				qsort(ss->prevList, ss->prevListCount, sizeof(SONGDATA), CMP_SongDataByDirectory);
 				break;
 			case 1:
-				if ((EnabledInsane == 0 || !ss->filter.disableDifficultyFilter) && ss->isExLevel == 0) {
+				if (ss->isExLevel == 0) {
 					qsort(ss->prevList, count, sizeof(SONGDATA), CMP_SongDataByDifficulty);
 				}
 				else {
@@ -2914,7 +2917,6 @@ int LoadLR2CustomFolder(sqlite3 *sql, CONFIG_JUKEBOX *jb, CSTR scoreDBpath, char
 	char query[1024], query2[256];
 
 	int folderAddCount = 0;
-	EnabledInsane = 0;
 	if (flag_starter) {
 		SQL_Run("CREATE TABLE player(id TEXT primary key,hash TEXT,name TEXT,irid TEXT,irhash TEXT,playcount INTEGER,clear INTEGER,fail INTEGER,perfect INTEGER,great INTEGER,good INTEGER,bad INTEGER,poor INTEGER,playtime INTEGER,combo INTEGER,maxcombo INTEGER,grade_7 INTEGER,grade_5 INTEGER,grade_14 INTEGER,grade_10 INTEGER,grade_9 INTEGER,trial INTEGER,option INTEGER,systemversion INTEGER,gradeversion INTEGER, trialversion INTEGER,scorehash TEXT)", sql);
 		SQL_Run("CREATE TABLE folder(title TEXT ,subtitle TEXT ,category TEXT,info_a TEXT,info_b TEXT,command TEXT,path TEXT primary key,type INTEGER,banner TEXT,parent TEXT,date INTEGER,max INTEGER,adddate INTEGER)", sql);
@@ -2968,7 +2970,6 @@ int LoadLR2CustomFolder(sqlite3 *sql, CONFIG_JUKEBOX *jb, CSTR scoreDBpath, char
 				jb->path[jb->numOfPath] = fs::make_preferred("LR2files/CustomFolder/INSANE02/").data();
 				jb->numOfPath++;
 				folderAddCount+=2;
-				EnabledInsane = 1;
 			}
 			jb->path[jb->numOfPath] = fs::make_preferred("LR2files/CustomFolder/course1.lr2folder").data();
 			jb->numOfPath++;

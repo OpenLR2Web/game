@@ -92,8 +92,51 @@ PORT=8080 HOST=0.0.0.0 node server.mjs
 The backend uses only Node.js built-in modules. It streams responses, has an
 SSRF guard (public IPs only), follows bounded redirects and never runs gameplay.
 Without the backend, static hosting still works for the app itself and for
-same-origin/table URLs with CORS, but archive.org, GingerRush and some table
-downloads will fail; the manual ZIP import fallback remains available.
+same-origin/table URLs with CORS. The preset archive.org action and other
+user-entered public ZIP downloads use the browser transport on static hosting;
+GingerRush package downloads still need the optional local backend. A configured custom CORS proxy can be
+used for eligible public table/GingerRush metadata and for public files only
+when a user enters a URL and explicitly starts the download. The manual ZIP
+import fallback remains available.
+
+### Optional metadata and public-file CORS proxy
+
+The Settings panel has an optional custom CORS proxy template for public table
+and metadata text requests, plus public file downloads that a user explicitly
+starts from the boot ZIP installer, the preset archive.org action, or the
+Import files panel. The preset archive.org action uses the optional local
+backend when available and the same bounded browser transport on static
+hosting. The template
+is empty/off by default, so browser requests go directly to their source.
+Saving a custom template is explicit opt-in and the browser uses it only for
+eligible public HTTP(S) metadata URLs or user-entered public file URLs. The
+required format is
+an HTTPS URL containing exactly one literal `{url}` placeholder, for example:
+
+```text
+https://proxy.example/fetch?url={url}
+```
+
+OpenLR2 replaces `{url}` with `encodeURIComponent(targetUrl)` exactly once.
+The generic public-file action is user-initiated, capped at 128 MiB in the
+boot ZIP installer and 256 MiB in Import files, and can be cancelled. Its URL
+must be HTTP(S), public, and free of credentials and secret query/path
+parameters. Known chart, audio, and executable file extensions are rejected.
+Requests omit cookies and credentials and send no headers. Imported local
+files are not routed through this template.
+A failed configured-proxy request is reported as a CORS/network error and is
+not silently retried through another proxy. HTTP status failures retain their
+status code. Browsers cannot distinguish a CORS denial from all network
+failures, so the diagnostic asks users to check both the source and its CORS
+response headers.
+
+Browsers may block cross-origin requests. A reputable site-scoped CORS
+extension may help for trusted sources, but disabling CORS broadly is risky:
+restrict it to this app and necessary origins, disable it after use, and never
+enable it globally or on logged-in sites. Prefer a trusted user-configured
+proxy or a source that already sends correct CORS headers. This feature is not
+for bypassing network or environment access restrictions and must not be used
+to proxy protected music or other private content.
 
 ### Static hosting / GitHub Pages
 

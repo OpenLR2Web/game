@@ -17,6 +17,8 @@
     nextGroupId: 2,
     unlocked: false,
   };
+  let activeLegacyAudioWorkers = 0;
+  const maxLegacyAudioWorkers = 2;
 
   function makeGroup(id, name, parent) {
     const g = {
@@ -109,10 +111,28 @@
     for (const v of audio.voices.values()) {
       if (!v.active) continue;
       v.gain.gain.value = v.volume;
-      const p = v.pitch * groupEffectivePitch(v.groupId);
-      if (v.source) {
-        try { v.source.playbackRate.value = Math.max(0.05, Math.min(8.0, p)); } catch (e) {}
-      }
+      setVoicePlaybackRate(v, v.pitch * groupEffectivePitch(v.groupId));
+    }
+  }
+
+  // Keep FMOD's source-position clock in samples played, not just wall time.
+  // WebAudio advances an AudioBufferSourceNode at playbackRate, and a group
+  // pitch change can happen while a voice is running.
+  function advanceVoicePosition(v, now) {
+    if (now === undefined) now = audio.ctx ? audio.ctx.currentTime : v.positionTime;
+    if (v.active && now > v.positionTime) {
+      v.positionMs += (now - v.positionTime) * 1000.0 * v.playbackRate;
+    }
+    v.positionTime = now;
+    return v.positionMs;
+  }
+
+  function setVoicePlaybackRate(v, rate) {
+    const bounded = Math.max(0.05, Math.min(8.0, rate));
+    if (v.playbackRate !== bounded) advanceVoicePosition(v);
+    v.playbackRate = bounded;
+    if (v.source) {
+      try { v.source.playbackRate.value = bounded; } catch (e) {}
     }
   }
 
@@ -152,8 +172,35 @@
       try {
         decoded = await ctx.decodeAudioData(copy);
       } catch (e) {
-        return -1;
+        // Safari/older browsers may reject a locally provided codec that the
+        // bundled, LGPL-only FFmpeg worker can decode. Never send file bytes
+        // off-device; the dedicated worker returns bounded PCM only.
+        const fallback = await decodeLegacyAudio(arrayBuffer);
+        if (!fallback) return -1;
+        return bridge.decodePcm(fallback.samples, fallback.frames, fallback.channels, fallback.sampleRate);
       }
+      const id = audio.nextBufferId++;
+      audio.buffers.set(id, decoded);
+      return id;
+    },
+
+    async decodePcm(interleaved, frames, channels, sampleRate) {
+      const ctx = ensureContext();
+      if (!ctx || !interleaved || !Number.isInteger(frames) || frames < 1 || frames > 8 * 1024 * 1024 ||
+          !Number.isInteger(channels) || channels < 1 || channels > 2 || !Number.isInteger(sampleRate) ||
+          sampleRate < 8000 || sampleRate > 96000 || interleaved.length < frames * channels) return -1;
+      let decoded;
+      try {
+        decoded = ctx.createBuffer(channels, frames, sampleRate);
+        for (let base = 0; base < frames; base += 32768) {
+          const end = Math.min(frames, base + 32768);
+          for (let ch = 0; ch < channels; ch++) {
+            const dst = decoded.getChannelData(ch);
+            for (let frame = base, src = base * channels + ch; frame < end; frame++, src += channels) dst[frame] = interleaved[src];
+          }
+          if (end < frames) await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      } catch (e) { return -1; }
       const id = audio.nextBufferId++;
       audio.buffers.set(id, decoded);
       return id;
@@ -162,6 +209,16 @@
     bufferDurationMs(bufferId) {
       const buf = audio.buffers.get(bufferId);
       return buf ? buf.duration * 1000.0 : 0.0;
+    },
+
+    bufferSampleRate(bufferId) {
+      const buf = audio.buffers.get(bufferId);
+      return buf ? buf.sampleRate : (audio.ctx ? audio.ctx.sampleRate : 44100);
+    },
+
+    bufferChannels(bufferId) {
+      const buf = audio.buffers.get(bufferId);
+      return buf ? buf.numberOfChannels : 2;
     },
 
     release(bufferId) {
@@ -197,17 +254,21 @@
         pitch: 1.0,
         loop: !!loop,
         startTime: ctx.currentTime,
+        positionTime: ctx.currentTime,
+        positionMs: 0.0,
+        playbackRate: Math.max(0.05, Math.min(8.0, groupEffectivePitch(gid))),
         endTime: null,
         duration: buf.duration,
         active: true,
       };
       source.onended = function () {
         if (voice.active && !voice.loop) {
+          advanceVoicePosition(voice);
           voice.active = false;
           voice.endTime = ctx.currentTime;
         }
       };
-      source.playbackRate.value = Math.max(0.05, Math.min(8.0, groupEffectivePitch(gid)));
+      source.playbackRate.value = voice.playbackRate;
       audio.voices.set(id, voice);
       try {
         source.start(0);
@@ -237,12 +298,9 @@
       if (!v) return 0.0;
       const ctx = audio.ctx;
       if (!ctx) return 0.0;
-      let elapsed = ctx.currentTime - v.startTime;
-      if (elapsed < 0) elapsed = 0;
+      let elapsed = advanceVoicePosition(v, ctx.currentTime) / 1000.0;
       if (v.loop && v.duration > 0) {
         elapsed = elapsed % v.duration;
-      } else if (!v.active && v.endTime !== null) {
-        elapsed = v.endTime - v.startTime;
       }
       return elapsed * 1000.0;
     },
@@ -259,7 +317,7 @@
       if (!v) return;
       v.pitch = pitch;
       const p = pitch * groupEffectivePitch(v.groupId);
-      try { v.source.playbackRate.value = Math.max(0.05, Math.min(8.0, p)); } catch (e) {}
+      setVoicePlaybackRate(v, p);
     },
 
     setVoiceGroup(voiceId, groupId) {
@@ -272,6 +330,7 @@
         v.gain.connect(targetGainNode(gid));
       } catch (e) {}
       v.gain.gain.value = v.volume;
+      setVoicePlaybackRate(v, v.pitch * groupEffectivePitch(gid));
     },
 
     createGroup(name) {
@@ -335,9 +394,63 @@
 
     // Helpers for the browser UI.
     resume() { unlockAudio(); },
+    // Read-only runtime evidence used by the native WebGL smoke runner. It
+    // exposes timing and metadata only, never audio samples or file contents.
+    inspectState() {
+      return {
+        state: audio.ctx ? audio.ctx.state : 'none',
+        buffers: Array.from(audio.buffers, ([id, buffer]) => ({
+          id, durationMs: buffer.duration * 1000, sampleRate: buffer.sampleRate,
+          channels: buffer.numberOfChannels,
+        })),
+        voices: Array.from(audio.voices.values(), voice => ({
+          id: voice.id, bufferId: voice.bufferId, groupId: voice.groupId,
+          group: (audio.groups.get(voice.groupId) || {}).name || '',
+          active: !!voice.active, loop: !!voice.loop, durationMs: voice.duration * 1000,
+          positionMs: bridge.voicePositionMs(voice.id), playbackRate: voice.playbackRate,
+        })),
+      };
+    },
     get state() { return audio.ctx ? audio.ctx.state : 'none'; },
     get context() { return audio.ctx; },
   };
+
+  async function decodeLegacyAudio(arrayBuffer) {
+    if (!window.Worker || !window.URL || !document.baseURI) return null;
+    if (activeLegacyAudioWorkers >= maxLegacyAudioWorkers) return null;
+    let worker;
+    try {
+      worker = new Worker(new URL('js/legacy_audio_worker.js?v=1.0.52', document.baseURI));
+    } catch (e) { return null; }
+    activeLegacyAudioWorkers++;
+    const copy = arrayBuffer.slice(0);
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        activeLegacyAudioWorkers--;
+        clearTimeout(timer);
+        worker.terminate();
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(null), 45000);
+      worker.onmessage = event => {
+        const msg = event.data || {};
+        if (msg.type === 'error') {
+          console.warn('[fmod_web] local compressed-audio fallback failed: ' + msg.error);
+          finish(null);
+        } else if (msg.type === 'decoded' && msg.samples instanceof ArrayBuffer) {
+          finish({ samples: new Float32Array(msg.samples), frames: msg.frames, channels: msg.channels, sampleRate: msg.sampleRate });
+        }
+      };
+      worker.onerror = event => {
+        console.warn('[fmod_web] local compressed-audio worker failed', event.message || event);
+        finish(null);
+      };
+      worker.postMessage({ type: 'decode', generation: 1, bytes: copy }, [copy]);
+    });
+  }
 
   globalThis.__lr2Audio = bridge;
   globalThis.__lr2AudioBridge = bridge;

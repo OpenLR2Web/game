@@ -5,7 +5,9 @@
 // OpenLR2 main() (compiled as openlr2_upstream_main).
 
 #include "structure.h"
+#include "LR2_statlong.h"
 #include "LR2_configsave.h"
+#include "En_fileutil.h"
 #include "iconv.h"
 
 #include <sqlite3.h>
@@ -16,10 +18,42 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 
 extern int openlr2_upstream_main(int argc, char** argv);
+
+// Preview work uses this serial to notice user input while an Asyncify yield
+// temporarily returns control to the browser event loop.
+EM_JS(unsigned int, web_preview_input_serial, (), {
+    const h = globalThis.__lr2Host;
+    return h ? (h.previewCancelSerial >>> 0) : 0;
+});
+
+EM_JS(void, web_preview_config_diagnostic, (int enabled), {
+    if (new URLSearchParams(globalThis.location.search).get('debugpreview') !== '1') return;
+    const state = enabled ? 'on' : 'off';
+    const reason = enabled
+        ? 'config select.preview=1; automatic song-select previews are enabled'
+        : 'config select.preview=0; automatic song-select previews are skipped';
+    console.info('[openlr2-preview] effective=' + state + '; reason=' + reason);
+});
+
+// Launcher settings are edited as UTF-8 in the browser, while native LR2
+// config files are CP932. Keep this conversion at the platform boundary so
+// user-entered Japanese paths round-trip through the original config reader.
+extern "C" EMSCRIPTEN_KEEPALIVE int web_write_config_utf8(const char* path, const char* contents)
+{
+    if (path == nullptr || contents == nullptr) return 0;
+    const std::string cp932 = utf2ansi(std::string_view(contents), 932);
+    const std::string fullPath = std::string("/persist/") + path;
+    FILE* file = std::fopen(fullPath.c_str(), "wb");
+    if (file == nullptr) return 0;
+    const size_t written = std::fwrite(cp932.data(), 1, cp932.size(), file);
+    const int closeResult = std::fclose(file);
+    return written == cp932.size() && closeResult == 0 ? 1 : 0;
+}
 
 namespace {
 
@@ -59,7 +93,9 @@ void BootstrapConfig()
     bool needOlr = !Exists(olrPath);
     if (!needCfg && !needOlr) return;
 
-    if (needCfg) WriteText(cfgPath, "<?xml version=\"1.0\" encoding=\"shift_jis\"?>\n<config>\n</config>\n");
+    // Fresh browser profiles start with song preview disabled. Existing user
+    // configs (including an explicit preview=1) are never rewritten here.
+    if (needCfg) WriteText(cfgPath, "<?xml version=\"1.0\" encoding=\"shift_jis\"?>\n<config>\n\t<select>\n\t\t<preview>0</preview>\n\t</select>\n</config>\n");
     if (needOlr) WriteText(olrPath, "<?xml version=\"1.0\" encoding=\"shift_jis\"?>\n<config>\n</config>\n");
 
     std::unique_ptr<game> g(new game());
@@ -75,8 +111,6 @@ void BootstrapConfig()
         // built-in LR2 IR disabled, jukebox scans LR2files/BMS/.
         g->config.system.oldConfigScreenMode = 1;
         g->config.system.screenmode = 1;
-        g->config.system.thread = 0;
-        g->config.system.highcolor = 0;
         g->config.system.resolution = 0;
         g->config.system.windowsize_x = 640;
         g->config.system.windowsize_y = 480;
@@ -95,8 +129,9 @@ void BootstrapConfig()
         g->config.network.lr1ir = 0;
         g->config.network.getRival = false;
         g->config.network.isAutoUpdate = false;
-        g->config.sound.disableFmod = false;
-        g->config.select.isPreview = true;
+        // ReadConfig above parsed the just-created <preview>0</preview>.
+        // Keep that false value; the old launcher bootstrap forced previews
+        // back on here before serializing the first config.
         WriteConfigXml(g.get(), cfgPath);
     }
     if (needOlr) {
@@ -106,22 +141,35 @@ void BootstrapConfig()
     }
 }
 
-void EnsureScoreDatabase(const char* playerId)
+bool EnsureScoreDatabase(const char* playerId, const char* passwordHash)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories("LR2files/Database/Score", ec);
-    char path[512];
-    snprintf(path, sizeof(path), "LR2files/Database/Score/%s.db", playerId);
-    if (Exists(path)) return;
-
+    if (ec || !*playerId || strpbrk(playerId, "/\\*?")) return false;
+    const auto path = std::string("LR2files/Database/Score/") + playerId + ".db";
+    // Never initialize over an existing file, including an empty or corrupt DB.
+    const bool existing = fs::exists(path, ec);
+    if (ec) return false;
     sqlite3* db = nullptr;
-    if (sqlite3_open(path, &db) != SQLITE_OK) {
-        fprintf(stderr, "[openlr2-web] cannot create score database %s\n", path);
+    const int flags = existing ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
+    if (sqlite3_open_v2(path.c_str(), &db, flags, nullptr) != SQLITE_OK) {
         if (db) sqlite3_close(db);
-        return;
+        return false;
+    }
+    if (existing) {
+        sqlite3_stmt* row = nullptr;
+        bool valid = sqlite3_prepare_v2(db,
+            "SELECT scorehash FROM player WHERE id=? AND systemversion=1",
+            -1, &row, nullptr) == SQLITE_OK &&
+            sqlite3_bind_text(row, 1, playerId, -1, SQLITE_STATIC) == SQLITE_OK &&
+            sqlite3_step(row) == SQLITE_ROW;
+        sqlite3_finalize(row);
+        sqlite3_close(db);
+        return valid;
     }
     const char* schema =
+        "BEGIN;"
         "CREATE TABLE IF NOT EXISTS player(id TEXT primary key,hash TEXT,name TEXT,irid TEXT,irhash TEXT,"
         "playcount INTEGER,clear INTEGER,fail INTEGER,perfect INTEGER,great INTEGER,good INTEGER,bad INTEGER,"
         "poor INTEGER,playtime INTEGER,combo INTEGER,maxcombo INTEGER,grade_7 INTEGER,grade_5 INTEGER,"
@@ -137,25 +185,23 @@ void EnsureScoreDatabase(const char* playerId)
         "minbp INTEGER, playcount INTEGER, clearcount INTEGER, failcount INTEGER, rank INTEGER, rate INTEGER, "
         "clear_db INTEGER, op_history INTEGER, scorehash TEXT, ghost TEXT, clear_sd INTEGER, clear_ex INTEGER, "
         "op_best INTEGER, rseed INTEGER, complete INTEGER);";
-    char* err = nullptr;
-    if (sqlite3_exec(db, schema, nullptr, nullptr, &err) != SQLITE_OK) {
-        fprintf(stderr, "[openlr2-web] score schema error: %s\n", err ? err : "unknown");
-        if (err) sqlite3_free(err);
-    }
-    // MD5("") = d41d8cd98f00b204e9800998ecf8427e
-    char insert[1024];
-    snprintf(insert, sizeof(insert),
+    PLAYERSTATISTIC stats{};
+    stats.passMD5.assign(passwordHash);
+    stats.systemversion = stats.trial = 1;
+    auto hash = MakePlayerStatHash(&stats);
+    char* insert = sqlite3_mprintf(
              "INSERT OR IGNORE INTO player(id,hash,name,irid,irhash,playcount,clear,fail,perfect,great,good,bad,"
              "poor,playtime,combo,maxcombo,grade_7,grade_5,grade_14,grade_10,grade_9,trial,option,systemversion,"
-             "gradeversion,trialversion,scorehash) VALUES('%s','d41d8cd98f00b204e9800998ecf8427e','%s','0','',"
-             "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,'');",
-             playerId, playerId);
-    err = nullptr;
-    if (sqlite3_exec(db, insert, nullptr, nullptr, &err) != SQLITE_OK) {
-        fprintf(stderr, "[openlr2-web] player insert error: %s\n", err ? err : "unknown");
-        if (err) sqlite3_free(err);
-    }
+             "gradeversion,trialversion,scorehash) VALUES('%q','%q','%q','0','',"
+             "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,'%q'); CREATE INDEX hashidx ON score(hash); COMMIT;",
+             playerId, passwordHash, playerId, hash.body);
+    const bool ok = insert && sqlite3_exec(db, schema, nullptr, nullptr, nullptr) == SQLITE_OK &&
+        sqlite3_exec(db, insert, nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_free(insert);
+    if (!ok) fprintf(stderr, "[openlr2-web] SQLite: %s\n", sqlite3_errmsg(db));
     sqlite3_close(db);
+    if (!ok) std::remove(path.c_str());
+    return ok;
 }
 
 } // namespace
@@ -185,18 +231,16 @@ int main()
     }
     setenv("OPENLR2_NO_CD", "1", 1);
     BootstrapConfig();
-    char playerId[128] = "player";
     {
         std::unique_ptr<game> g(new game());
-        if (ReadConfig(g.get(), "LR2files/Config/config.xml")) {
-            if (g->config.player.id.length() > 0) {
-                strncpy(playerId, g->config.player.id.body, sizeof(playerId) - 1);
-                playerId[sizeof(playerId) - 1] = '\0';
-            }
+        if (!ReadConfig(g.get(), "LR2files/Config/config.xml") ||
+            !EnsureScoreDatabase(g->config.player.id.body, g->config.player.passMD5.body)) {
+            fprintf(stderr, "[openlr2-web] Cannot initialize player configuration or score database. Back up your files and check Config/config.xml and Database/Score.\n");
+            return 1;
         }
+        web_preview_config_diagnostic(g->config.select.isPreview ? 1 : 0);
+        web_preview_config_diagnostic(g->config.select.isPreview ? 1 : 0);
     }
-    EnsureScoreDatabase(playerId);
-    EnsureScoreDatabase("player");
 
     char arg0[] = "openlr2";
     char* argv[] = {arg0, nullptr};

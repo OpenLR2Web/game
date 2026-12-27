@@ -16,6 +16,19 @@
     'LR2files/Sound/lr2/decide.wav',
   ];
 
+  const APP_BASE_URL = (function () {
+    try {
+      const script = document.currentScript;
+      if (script && script.src) return new URL('../', script.src).href;
+    } catch (_) {}
+    try { return new URL('./', globalThis.location && globalThis.location.href || 'http://localhost/').href; }
+    catch (_) { return 'http://localhost/'; }
+  })();
+
+  function appAssetUrl(path) {
+    return new URL(String(path || ''), APP_BASE_URL).href;
+  }
+
   const S = {
     Module: null,
     FS: null,
@@ -25,8 +38,16 @@
     syncQueued: false,
     syncPromise: null,
     synced: new Map(),
+    // Explicit write notifications avoid missing same-size edits when MEMFS
+    // timestamps have coarser resolution than consecutive config saves.
+    dirty: new Map(),
+    dirtySerial: 0,
     dbPromise: null,
     lastSyncAt: 0,
+    lastCommittedLauncherSettings: null,
+    pendingFallbackToken: null,
+    launcherBaselineOverride: null,
+    settingsGeneration: 0,
     backendAvailable: false,
     sevenZip: null,
     chartsCache: null,
@@ -110,6 +131,7 @@
       }
     }
     S.FS.writeFile(full, data);
+    markDirty(relOrAbs);
   }
 
   function writeFileAtomic(relOrAbs, data) {
@@ -126,6 +148,7 @@
         try { S.FS.unlink(full); } catch (e2) {}
         S.FS.rename(tmp, full);
       }
+      markDirty(relOrAbs);
     } catch (e) {
       try { S.FS.unlink(tmp); } catch (e2) {}
       throw e;
@@ -177,6 +200,10 @@
   const DB_NAME = 'openlr2-web-fs';
   const DB_VERSION = 1;
   const STORE = 'files';
+  const CORS_PROXY_KEY = 'openlr2-web-cors-proxy-template-v1';
+  const CONFIG_FALLBACK_KEY = 'openlr2-web-config-fallback-v1:' + encodeURIComponent(new URL(APP_BASE_URL).pathname);
+  const CONFIG_FALLBACK_PATHS = ['LR2files/Config/config.xml', 'LR2files/Config/openlr2-config.xml'];
+  const CONFIG_FALLBACK_MAX_BYTES = 1024 * 1024;
 
   function openDb() {
     if (S.dbPromise) return S.dbPromise;
@@ -208,6 +235,120 @@
     return new Date(m).getTime() || 0;
   }
 
+  function launcherSettingsApi() {
+    const api = globalThis.LR2LauncherSettings;
+    return api && Array.isArray(api.fields && api.fields.main) && Array.isArray(api.fields && api.fields.openlr2) ? api : null;
+  }
+
+  function settingKeys(api) {
+    const keys = new Set(['jukeboxPaths']);
+    for (const field of api.fields.main.concat(api.fields.openlr2)) keys.add(field.section + '.' + field.tag);
+    for (const pair of api.skinTags || []) keys.add('skin.' + pair[0]);
+    keys.add('skin.courseresult');
+    return keys;
+  }
+
+  function cleanSettings(values, api) {
+    if (!values || typeof values !== 'object') return null;
+    const out = {};
+    const allowed = settingKeys(api);
+    for (const key of allowed) {
+      if (typeof values[key] === 'string' || typeof values[key] === 'number') {
+        const value = String(values[key]);
+        if (value.length > 8192) throw new Error('Launcher setting exceeds the emergency save limit');
+        out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  function readLauncherSettings() {
+    const api = launcherSettingsApi();
+    if (!api) return null;
+    const config = exists(CONFIG_FALLBACK_PATHS[0]) ? readText(CONFIG_FALLBACK_PATHS[0]) : '<config>\n</config>\n';
+    const open = exists(CONFIG_FALLBACK_PATHS[1]) ? readText(CONFIG_FALLBACK_PATHS[1]) : '<config>\n</config>\n';
+    return cleanSettings(api.readValues(config, open), api);
+  }
+
+  function readConfigFallback() {
+    let raw;
+    try { raw = localStorage.getItem(CONFIG_FALLBACK_KEY); } catch (e) { return null; }
+    if (!raw || raw.length > CONFIG_FALLBACK_MAX_BYTES) return null;
+    try {
+      const snapshot = JSON.parse(raw);
+      const api = launcherSettingsApi();
+      if (!api || !snapshot || snapshot.version !== 2 || !Number.isSafeInteger(snapshot.generation) ||
+          typeof snapshot.token !== 'string' || !snapshot.token || !snapshot.base || !snapshot.settings) return null;
+      const base = cleanSettings(snapshot.base, api);
+      const settings = cleanSettings(snapshot.settings, api);
+      if (!base || !settings) return null;
+      return { version: 2, generation: snapshot.generation, token: snapshot.token, base, settings };
+    } catch (e) { return null; }
+  }
+
+  function writeConfigFallback(values, baseline) {
+    const api = launcherSettingsApi();
+    if (!api) return null;
+    const current = cleanSettings(values || readLauncherSettings(), api);
+    if (!current) return null;
+    const pending = readConfigFallback();
+    const base = cleanSettings(pending ? pending.base : (baseline || S.lastCommittedLauncherSettings || current), api);
+    if (!base) return null;
+    const snapshot = {
+      version: 2,
+      generation: Math.max(Number(S.settingsGeneration) || 0, pending ? pending.generation : 0) + 1,
+      token: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+      base,
+      settings: current,
+    };
+    S.settingsGeneration = snapshot.generation;
+    if (JSON.stringify(snapshot).length > CONFIG_FALLBACK_MAX_BYTES) throw new Error('Launcher settings snapshot exceeds the emergency save limit');
+    localStorage.setItem(CONFIG_FALLBACK_KEY, JSON.stringify(snapshot));
+    return snapshot.token;
+  }
+
+  function clearConfigFallback(token) {
+    const snapshot = readConfigFallback();
+    if (!snapshot || snapshot.token !== token) return false;
+    try { localStorage.removeItem(CONFIG_FALLBACK_KEY); return true; } catch (e) { return false; }
+  }
+
+  function restoreConfigFallback() {
+    const snapshot = readConfigFallback();
+    if (!snapshot) return null;
+    const api = launcherSettingsApi();
+    const hasMainConfig = exists(CONFIG_FALLBACK_PATHS[0]);
+    const hasOpenConfig = exists(CONFIG_FALLBACK_PATHS[1]);
+    const config = exists(CONFIG_FALLBACK_PATHS[0]) ? readText(CONFIG_FALLBACK_PATHS[0]) : '<config>\n</config>\n';
+    const open = exists(CONFIG_FALLBACK_PATHS[1]) ? readText(CONFIG_FALLBACK_PATHS[1]) : '<config>\n</config>\n';
+    const current = cleanSettings(api.readValues(config, open), api);
+    const merged = { ...current };
+    let changed = false;
+    for (const key of settingKeys(api)) {
+      if (!Object.prototype.hasOwnProperty.call(snapshot.settings, key)) continue;
+      const baseValue = snapshot.base[key];
+      const savedValue = snapshot.settings[key];
+      const currentValue = current[key];
+      if (savedValue === baseValue || savedValue === currentValue) continue;
+      // A DB value that no longer matches the saved baseline is newer or came
+      // from another deliberate edit. Do not replace it with this snapshot.
+      const inOpenConfig = api.fields.openlr2.some(field => key === field.section + '.' + field.tag) || key === 'skin.courseresult';
+      if ((inOpenConfig ? hasOpenConfig : hasMainConfig) && currentValue !== baseValue) continue;
+      merged[key] = savedValue;
+      changed = true;
+    }
+    if (!changed) return snapshot.token;
+    try {
+      const next = api.applyValues(config, open, merged, { ensurePlayerId: false });
+      api.saveConfig(S.Module, globalThis.LR2Storage, next);
+      S.settingsGeneration = Math.max(Number(S.settingsGeneration) || 0, snapshot.generation);
+      return snapshot.token;
+    } catch (e) {
+      console.warn('[openlr2-web] launcher settings snapshot restore failed', e);
+      return null;
+    }
+  }
+
   function walkPersist() {
     const out = [];
     (function walk(dir, rel) {
@@ -229,6 +370,12 @@
     return out;
   }
 
+  function markDirty(relOrAbs) {
+    const full = fsPath(relOrAbs);
+    const rel = full.replace(/^\/persist\/?/, '');
+    if (rel) S.dirty.set(rel, ++S.dirtySerial);
+  }
+
   function initPersistence(Module) {
     S.Module = Module;
     S.FS = Module.FS;
@@ -242,6 +389,7 @@
     if (typeof indexedDB === 'undefined') {
       console.warn('[openlr2-web] IndexedDB unavailable; changes will not persist');
       S.persistent = false;
+      restoreConfigFallback();
       return Promise.resolve();
     }
     return new Promise(function (resolve) {
@@ -284,10 +432,20 @@
         });
       }).then(function () {
         S.persistent = true;
-        finish();
+        S.lastCommittedLauncherSettings = readLauncherSettings();
+        const restoredToken = restoreConfigFallback();
+        if (restoredToken) {
+          return syncNow().then(function () {
+            S.lastCommittedLauncherSettings = readLauncherSettings();
+            clearConfigFallback(restoredToken);
+          });
+        }
+        return undefined;
+      }).then(function () { finish();
       }).catch(function (e) {
         console.warn('[openlr2-web] persistence disabled:', e);
         S.persistent = false;
+        restoreConfigFallback();
         finish();
       });
       // Safety timeout: do not hang startup if IndexedDB is blocked.
@@ -304,7 +462,9 @@
     for (const f of files) {
       seen.add(f.rel);
       const prev = S.synced.get(f.rel);
-      if (!prev || prev.size !== f.size || prev.mtime !== f.mtime) changed.push(f);
+      if (S.dirty.has(f.rel) || !prev || prev.size !== f.size || prev.mtime !== f.mtime) {
+        changed.push({ ...f, dirtySerial: S.dirty.get(f.rel) || 0 });
+      }
     }
     for (const rel of S.synced.keys()) {
       if (!seen.has(rel)) removed.push(rel);
@@ -322,7 +482,10 @@
         const store = tx.objectStore(STORE);
         const doneFiles = [];
         tx.oncomplete = function () {
-          for (const f of doneFiles) S.synced.set(f.rel, { size: f.size, mtime: f.mtime });
+          for (const f of doneFiles) {
+            S.synced.set(f.rel, { size: f.size, mtime: f.mtime });
+            if (f.dirtySerial && S.dirty.get(f.rel) === f.dirtySerial) S.dirty.delete(f.rel);
+          }
           for (const rel of del) S.synced.delete(rel);
           resolve();
         };
@@ -343,23 +506,43 @@
   }
 
   function persist() {
+    // Do this synchronously before the first IndexedDB await so an immediate
+    // reload cannot discard the latest launcher setting change.
+    try {
+      S.pendingFallbackToken = writeConfigFallback(null, S.launcherBaselineOverride);
+    }
+    catch (e) {
+      if (!S.persistent) return Promise.reject(e);
+      console.warn('[openlr2-web] settings emergency snapshot failed; IndexedDB remains available', e);
+    }
     if (!S.persistent) return Promise.resolve();
     if (S.syncInFlight) {
       S.syncQueued = true;
       return S.syncPromise || Promise.resolve();
     }
     S.syncInFlight = true;
-    S.syncPromise = syncNow().catch(function (e) {
-      console.warn('[openlr2-web] persistence sync failed', e);
-    }).then(function () {
-      S.syncInFlight = false;
-      S.lastSyncAt = Date.now();
-      if (S.syncQueued) {
+    S.syncPromise = (async function () {
+      // Include writes queued while an earlier IndexedDB transaction runs.
+      do {
         S.syncQueued = false;
-        setTimeout(function () { persist(); }, 250);
-      }
-    });
+        const committingToken = S.pendingFallbackToken;
+        await syncNow();
+        S.lastCommittedLauncherSettings = readLauncherSettings();
+        if (committingToken) clearConfigFallback(committingToken);
+      } while (S.syncQueued);
+      S.lastSyncAt = Date.now();
+    })().catch(function (e) {
+      console.warn('[openlr2-web] persistence sync failed', e);
+      throw e;
+    }).finally(function () { S.syncInFlight = false; });
     return S.syncPromise;
+  }
+
+  function persistLauncherSettings(values, baseline) {
+    S.launcherBaselineOverride = baseline || null;
+    const result = persist();
+    S.launcherBaselineOverride = null;
+    return result;
   }
 
   function hasRequiredAssets() {
@@ -378,7 +561,7 @@
   // ---------------------------------------------------------------------
   async function detectBackend() {
     try {
-      const res = await fetch('/api/health', { cache: 'no-store' });
+      const res = await fetch(appAssetUrl('api/health'), { cache: 'no-store' });
       if (!res.ok) { S.backendAvailable = false; return false; }
       const j = await res.json();
       S.backendAvailable = !!(j && j.openlr2Proxy);
@@ -389,7 +572,334 @@
   }
 
   function proxyUrl(url) {
-    return '/api/proxy?url=' + encodeURIComponent(url);
+    return appAssetUrl('api/proxy') + '?url=' + encodeURIComponent(url);
+  }
+
+  function publicHost(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') ||
+        /\.(?:local|internal|lan|home|test|invalid)$/.test(host)) return false;
+    if (/^[0-9.]+$/.test(host)) {
+      const octets = host.split('.').map(Number);
+      if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+      const [a, b] = octets;
+      return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+        (a === 100 && b >= 64 && b <= 127) ||
+        (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && (b === 0 || b === 168 || (b === 88 && octets[2] === 99))) ||
+        (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+        (a === 203 && b === 0 && octets[2] === 113));
+    }
+    // IPv6 literals are intentionally excluded from proxy routing. DNS names
+    // and public IPv4 addresses remain available for ordinary public metadata.
+    return !host.includes(':');
+  }
+
+  function hasSecretQuery(url) {
+    for (const key of url.searchParams.keys()) {
+      if (/(?:token|secret|password|passwd|auth|credential|session|jwt|signature|(?:^|[_-])sig(?:$|[_-])|api[_-]?key|access[_-]?key)/i.test(key)) return true;
+    }
+    return false;
+  }
+
+  function hasSecretPath(url) {
+    return /(?:^|\/)(?:token|secret|password|passwd|auth|credential|session|jwt|signature|sig|api[_-]?key|access[_-]?key)(?:\/|$)/i.test(url.pathname);
+  }
+
+  function eligiblePublicUrl(value) {
+    let url;
+    try { url = new URL(String(value || '')); } catch (_) { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        url.hash || !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
+    if (/\.(?:bms|bme|pms|wav|ogg|mp3|flac|zip|7z|rar|exe|dll)(?:$|\/)/i.test(url.pathname)) return null;
+    return url;
+  }
+
+  function eligibleUserDownloadUrl(value) {
+    let url;
+    try { url = new URL(String(value || '')); } catch (_) { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        url.hash || !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
+    if (/\.(?:bms|bme|bml|pms|bmson|wav|ogg|mp3|flac|m4a|aac|exe|dll|so|dylib)(?:$|\/)/i.test(url.pathname)) return null;
+    return url;
+  }
+
+  function validateCorsProxyTemplate(value) {
+    const template = String(value == null ? '' : value).trim();
+    if (!template) return '';
+    if (template.length > 2048) throw new Error('Proxy template must be at most 2048 characters.');
+    if ((template.match(/\{url\}/g) || []).length !== 1 || /[{}]/.test(template.replace('{url}', ''))) {
+      throw new Error('Proxy template must contain exactly one literal {url} placeholder (for example, https://proxy.example/fetch?url={url}). A plain proxy URL or ?url= without {url} cannot be activated.');
+    }
+    if (/[\u0000-\u0020\u007f]/.test(template)) throw new Error('Proxy template cannot contain whitespace or control characters.');
+    let parsed;
+    try { parsed = new URL(template.replace('{url}', 'https%3A%2F%2Fexample.com%2Fmetadata.json')); }
+    catch (_) { throw new Error('Proxy template must be an absolute HTTPS URL containing {url}.'); }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash || !publicHost(parsed.hostname)) {
+      throw new Error('Proxy template must use HTTPS and a public host, with no credentials or fragment.');
+    }
+    if (hasSecretQuery(parsed) || hasSecretPath(parsed)) throw new Error('Proxy template cannot contain token, key, credential, or signature parameters or path segments.');
+    return template;
+  }
+
+  function safeRedirectEndpoint(value) {
+    let url;
+    try { url = new URL(String(value || '')); } catch (_) { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
+        !publicHost(url.hostname) || hasSecretQuery(url) || hasSecretPath(url)) return null;
+    return url;
+  }
+
+  function rejectUnsafeRedirect(res, requestUrl, targetCheck, localBackendProxy) {
+    if (!res || !res.redirected) return;
+    let finalUrl;
+    try { finalUrl = new URL(res.url || ''); } catch (_) { finalUrl = null; }
+    const safeLocalBackend = localBackendProxy && finalUrl && finalUrl.origin === location.origin;
+    if (safeLocalBackend) return;
+    if (finalUrl && targetCheck(finalUrl.href)) return;
+    const err = new Error('Redirect target must remain on a public HTTPS URL without credentials, secrets, or private hosts.');
+    err.code = 'UNSAFE_REDIRECT';
+    throw err;
+  }
+
+  function getCorsProxyTemplate() {
+    return validateCorsProxyTemplate(localStorage.getItem(CORS_PROXY_KEY) || '');
+  }
+
+  function setCorsProxyTemplate(value) {
+    const template = validateCorsProxyTemplate(value);
+    if (template) localStorage.setItem(CORS_PROXY_KEY, template);
+    else localStorage.removeItem(CORS_PROXY_KEY);
+    return template;
+  }
+
+  function requestError(error, url, viaProxy, proxyKind) {
+    const wrapped = new Error((viaProxy ? proxyKind + ' request failed' : 'Direct cross-origin/network request failed') +
+      ' for ' + url.origin + url.pathname + '. The browser cannot reliably distinguish a CORS block, network failure, or redirect policy failure; check the source/proxy URL and CORS response headers for every redirect target.');
+    wrapped.code = 'CORS_OR_NETWORK';
+    wrapped.cause = error;
+    return wrapped;
+  }
+
+  const HTTP_ERROR_BODY_LIMIT = 16 * 1024;
+  const HTTP_ERROR_BODY_TIMEOUT_MS = 1500;
+
+  async function readBoundedHttpErrorJson(res) {
+    const body = res && res.body;
+    if (!body || typeof body.getReader !== 'function') return null;
+    const reader = body.getReader();
+    let timer = 0;
+    let cancelReader = false;
+    try {
+      const readBody = async function () {
+        const chunks = [];
+        let total = 0;
+        while (total < HTTP_ERROR_BODY_LIMIT) {
+          const part = await reader.read();
+          if (!part || part.done) break;
+          const bytes = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+          const keep = Math.min(bytes.byteLength, HTTP_ERROR_BODY_LIMIT - total);
+          if (keep > 0) {
+            chunks.push(bytes.subarray(0, keep));
+            total += keep;
+          }
+          if (keep < bytes.byteLength || total >= HTTP_ERROR_BODY_LIMIT) return { chunks, total, truncated: true };
+        }
+        return { chunks, total, truncated: false };
+      };
+      const timeout = new Promise(function (_, reject) {
+        timer = setTimeout(function () { cancelReader = true; reject(new Error('HTTP error body read timed out')); }, HTTP_ERROR_BODY_TIMEOUT_MS);
+      });
+      const payload = await Promise.race([readBody(), timeout]);
+      if (payload.truncated || payload.total === 0) {
+        cancelReader = payload.truncated;
+        return null;
+      }
+      const out = new Uint8Array(payload.total);
+      let offset = 0;
+      for (const chunk of payload.chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+      const text = new TextDecoder().decode(out);
+      try {
+        const json = JSON.parse(text);
+        return json && typeof json === 'object' && !Array.isArray(json) ? json : null;
+      } catch (_) {
+        return null;
+      }
+    } catch (_) {
+      cancelReader = true;
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (cancelReader) {
+        try { await reader.cancel(); } catch (_) {}
+      }
+      try { reader.releaseLock(); } catch (_) {}
+    }
+  }
+
+  function safeProviderErrorText(value) {
+    return String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\b(token|key|secret|signature|password|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+      .replace(/https?:\/\/[^\s<>'"]+/gi, '[URL]')
+      .trim().slice(0, 240);
+  }
+
+  function providerErrorGuidance(host, code) {
+    if (!/(^|\.)pixeldrain\.(?:com|net)$/i.test(host || '')) return '';
+    const normalized = String(code || '').toLowerCase();
+    if (normalized.endsWith('_captcha_required') || normalized === 'recaptcha_failed' || normalized === 'recpatcha_failed') {
+      return ' Open the Pixeldrain file page and follow its CAPTCHA or access steps there; if the provider permits, download the archive manually and import it with OpenLR2 Web’s Import files action. This app will not bypass those checks.';
+    }
+    if (normalized === 'hotlink_detected' || normalized === 'embed_not_allowed' || normalized === 'forbidden') {
+      return ' Open the Pixeldrain file page and use the download option allowed by the provider; if permitted, import the saved archive with OpenLR2 Web’s Import files action.';
+    }
+    if (normalized === 'max_concurrent_downloads' || normalized === 'transfer_limit_exceeded' || normalized === 'download_limit_exceeded') {
+      return ' Pixeldrain is applying a download or transfer limit. Wait or review the provider page; do not retry repeatedly. If permitted, use its page to download manually and import the saved archive.';
+    }
+    return ' Check the Pixeldrain file page for the provider’s required action. If manual downloading is permitted, import the saved archive with OpenLR2 Web’s Import files action.';
+  }
+
+  async function makeHttpError(res, route, target) {
+    const err = new Error('HTTP ' + res.status + ' from ' + route + ' for ' + target.origin + target.pathname);
+    err.code = 'HTTP_ERROR';
+    err.status = res.status;
+    const json = await readBoundedHttpErrorJson(res);
+    const providerCode = typeof (json && json.value) === 'string' && /^[a-z0-9_]{1,96}$/i.test(json.value)
+      ? json.value : '';
+    const providerMessage = safeProviderErrorText(json && json.message);
+    if (providerCode) {
+      err.providerCode = providerCode;
+      err.message += ' (provider code: ' + providerCode + (providerMessage ? '; ' + providerMessage : '') + ')';
+      err.message += providerErrorGuidance(target.hostname, providerCode);
+    } else if (providerMessage) {
+      err.providerMessage = providerMessage;
+      err.message += ' (' + providerMessage + ')';
+    }
+    return err;
+  }
+
+  async function fetchPublicText(url) {
+    let parsed;
+    try { parsed = new URL(String(url || '')); }
+    catch (_) {
+      const err = new Error('Metadata URL must be an absolute HTTP(S) URL.');
+      err.code = 'INVALID_URL';
+      throw err;
+    }
+    const target = eligiblePublicUrl(url);
+    if (!target) {
+      const err = new Error('Metadata URL must be a public HTTPS URL without credentials, secrets, fragments, private hosts, or audio/archive files.');
+      err.code = 'INELIGIBLE_URL';
+      throw err;
+    }
+    const template = getCorsProxyTemplate();
+    const customProxy = !!(template && target);
+    const localBackendProxy = !!(!customProxy && S.backendAvailable && target);
+    const viaProxy = customProxy || localBackendProxy;
+    const requestUrl = customProxy
+      ? template.replace('{url}', encodeURIComponent(target.href))
+      : localBackendProxy ? proxyUrl(target.href) : String(url);
+    let res;
+    try {
+      res = await fetch(requestUrl, {
+        credentials: 'omit',
+        mode: 'cors',
+        redirect: 'follow',
+        referrerPolicy: 'no-referrer',
+      });
+    } catch (e) {
+      throw requestError(e, target || parsed, viaProxy, customProxy ? 'Configured proxy' : 'Optional local backend proxy');
+    }
+    rejectUnsafeRedirect(res, requestUrl,
+      customProxy || localBackendProxy ? safeRedirectEndpoint : eligiblePublicUrl,
+      localBackendProxy);
+    if (!res.ok) {
+      const route = customProxy ? 'configured proxy' : localBackendProxy ? 'optional local backend proxy' : 'source';
+      throw await makeHttpError(res, route, target || parsed);
+    }
+    return await res.text();
+  }
+
+  async function downloadPublicFile(value, options) {
+    const opts = options || {};
+    const target = eligibleUserDownloadUrl(value);
+    if (!target) {
+      const err = new Error('Enter a public HTTP(S) file URL without credentials, secret parameters, local/private hosts, or chart/audio/executable file extensions.');
+      err.code = 'INELIGIBLE_URL';
+      throw err;
+    }
+    const signal = opts.signal;
+    const maxBytes = Math.max(1, Math.min(Number(opts.maxBytes) || 256 * 1024 * 1024, 256 * 1024 * 1024));
+    if (signal && signal.aborted) {
+      const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err;
+    }
+    const template = getCorsProxyTemplate();
+    const customProxy = !!template;
+    const localBackendProxy = !!(!customProxy && S.backendAvailable);
+    const viaProxy = customProxy || localBackendProxy;
+    const requestUrl = customProxy
+      ? template.replace('{url}', encodeURIComponent(target.href))
+      : localBackendProxy ? proxyUrl(target.href) : target.href;
+    let res;
+    try {
+      res = await fetch(requestUrl, {
+        credentials: 'omit', mode: 'cors', redirect: 'follow', referrerPolicy: 'no-referrer', signal,
+      });
+    } catch (e) {
+      if (signal && signal.aborted) { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err; }
+      throw requestError(e, target, viaProxy, customProxy ? 'Configured proxy' : 'Optional local backend proxy');
+    }
+    rejectUnsafeRedirect(res, requestUrl,
+      viaProxy ? safeRedirectEndpoint : eligibleUserDownloadUrl, localBackendProxy);
+    if (!res.ok) {
+      const route = customProxy ? 'configured proxy' : localBackendProxy ? 'optional local backend proxy' : 'source';
+      throw await makeHttpError(res, route, target);
+    }
+    const declared = Number(res.headers && res.headers.get('Content-Length')) || 0;
+    if (declared > maxBytes) {
+      try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (_) {}
+      const err = new Error('Download exceeds the ' + maxBytes + ' byte size limit.'); err.code = 'TOO_LARGE'; throw err;
+    }
+    const abortPromise = signal ? new Promise(function (_, reject) {
+      signal.addEventListener('abort', function () { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; reject(err); }, { once: true });
+    }) : null;
+    const raceAbort = promise => abortPromise ? Promise.race([promise, abortPromise]) : promise;
+    let buffer;
+    try {
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const part = await raceAbort(reader.read());
+          if (part.done) break;
+          const chunk = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+          total += chunk.byteLength;
+          if (total > maxBytes) {
+            try { await reader.cancel(); } catch (_) {}
+            const err = new Error('Download exceeds the ' + maxBytes + ' byte size limit.'); err.code = 'TOO_LARGE'; throw err;
+          }
+          chunks.push(chunk);
+          if (opts.onProgress) opts.onProgress({ received: total, total: declared, phase: 'download', viaProxy });
+        }
+        buffer = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.byteLength; }
+      } else {
+        const data = await raceAbort(res.arrayBuffer());
+        if (data.byteLength > maxBytes) { const err = new Error('Download exceeds the ' + maxBytes + ' byte size limit.'); err.code = 'TOO_LARGE'; throw err; }
+        buffer = new Uint8Array(data);
+        if (opts.onProgress) opts.onProgress({ received: buffer.byteLength, total: declared || buffer.byteLength, phase: 'download', viaProxy });
+      }
+    } catch (e) {
+      if (signal && signal.aborted) { const err = new Error('Download cancelled.'); err.code = 'CANCELLED'; throw err; }
+      throw e;
+    }
+    let filename = target.pathname.slice(target.pathname.lastIndexOf('/') + 1);
+    try { filename = decodeURIComponent(filename); } catch (_) {}
+    filename = sanitizeArchivePath(filename) || 'download.bin';
+    if (filename.includes('/')) filename = filename.slice(filename.lastIndexOf('/') + 1);
+    return { buffer: buffer.buffer, filename, bytes: buffer.byteLength, viaProxy };
   }
 
   async function fetchWithProgress(url, opts, onProgress) {
@@ -431,15 +941,24 @@
   }
 
   async function fetchText(url) {
-    const res = S.backendAvailable && /^https?:\/\//i.test(url)
-      ? await fetch(proxyUrl(url))
-      : await fetch(url);
-    if (!res.ok) {
-      const err = new Error('HTTP ' + res.status + ' for ' + url);
-      err.status = res.status;
+    const input = String(url || '');
+    if (/^https?:\/\//i.test(input)) return await fetchPublicText(input);
+    try {
+      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'follow', referrerPolicy: 'no-referrer' });
+      if (!res.ok) {
+        const err = new Error('HTTP ' + res.status + ' for local URL');
+        err.code = 'HTTP_ERROR';
+        err.status = res.status;
+        throw err;
+      }
+      return await res.text();
+    } catch (e) {
+      if (e && e.code) throw e;
+      const err = new Error('Local/same-origin request failed. Check the URL and local server.');
+      err.code = 'NETWORK_ERROR';
+      err.cause = e;
       throw err;
     }
-    return await res.text();
   }
 
   async function fetchBinary(url, onProgress) {
@@ -683,7 +1202,7 @@
     if (opts.onProgress) opts.onProgress({ phase: 'extract', done: 0, total: 0, bytes: 0, name: 'Starting 7-Zip...' });
     const z = await globalThis.SevenZip({
       locateFile: function (path) {
-        if (path.endsWith('.wasm')) return '/vendor/7z-wasm.wasm';
+        if (path.endsWith('.wasm')) return appAssetUrl('vendor/7z-wasm.wasm');
         return path;
       },
       print: function () {},
@@ -779,16 +1298,27 @@
     return res;
   }
 
-  async function downloadAndInstallLr2Assets(onProgress) {
-    if (!S.backendAvailable) {
-      const err = new Error('AUTOMATIC_DOWNLOAD_UNAVAILABLE');
-      err.code = 'NO_BACKEND';
-      throw err;
-    }
+  async function downloadAndInstallLr2Assets(onProgress, options) {
+    const opts = options || {};
     if (onProgress) onProgress({ phase: 'download', done: 0, total: 0, bytes: 0, name: 'Connecting to archive.org...' });
-    const buf = await fetchWithProgress(LR2_ASSET_URL, {}, function (received, total, phase) {
-      if (onProgress) onProgress({ phase: 'download', done: received, total: total, bytes: received, name: '' });
-    });
+    let buf;
+    if (S.backendAvailable && !getCorsProxyTemplate()) {
+      // Keep the existing optional local backend route when it is available.
+      buf = await fetchWithProgress(LR2_ASSET_URL, { signal: opts.signal }, function (received, total, phase) {
+        if (onProgress) onProgress({ phase: 'download', done: received, total: total, bytes: received, name: '' });
+      });
+    } else {
+      // Static hosting uses the exact same validated, opt-in public-file transport
+      // as the explicit URL action, with the preset archive URL and a 128 MiB cap.
+      const file = await downloadPublicFile(LR2_ASSET_URL, {
+        signal: opts.signal,
+        maxBytes: 128 * 1024 * 1024,
+        onProgress: function (p) {
+          if (onProgress) onProgress({ phase: 'download', done: p.received, total: p.total, bytes: p.received, name: '' });
+        },
+      });
+      buf = file.buffer;
+    }
     if (onProgress) onProgress({ phase: 'verify', done: 1, total: 1, bytes: buf.byteLength, name: 'Validating archive...' });
     return await installLr2AssetsFromZip(buf, onProgress);
   }
@@ -898,6 +1428,34 @@
   // ---------------------------------------------------------------------
   const SCAN_CACHE_FILE = '.openlr2-web/chart-hashes.json';
   const BMS_EXT = /\.(bms|bme|bml|pms|bmson)$/i;
+  const SCAN_YIELD_CHECK_EVERY = 25;
+  const SCAN_MAX_FILES_PER_SLICE = 100;
+  const SCAN_SLICE_BUDGET_MS = 8;
+
+  function configuredJukeboxRoots() {
+    const fallback = ['LR2files/BMS'];
+    let xml;
+    try { xml = new TextDecoder('shift_jis').decode(readFile('LR2files/Config/config.xml')); }
+    catch (e) { return fallback; }
+    const box = /<jukebox(?:\s[^>]*)?>([\s\S]*?)<\/jukebox\s*>/i.exec(xml);
+    if (!box) return fallback;
+    const roots = [];
+    const seen = new Set();
+    const re = /<path(?:\s[^>]*)?>([\s\S]*?)<\/path\s*>/gi;
+    let m;
+    while ((m = re.exec(box[1]))) {
+      let path = m[1].trim()
+        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+        .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+        .replace(/\\/g, '/');
+      path = path.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+      if (!path || /(^|\/)\.\.(?:\/|$)/.test(path) || /^[a-z]:/i.test(path)) continue;
+      if (!seen.has(path)) { seen.add(path); roots.push(path); }
+    }
+    return roots.length ? roots : fallback;
+  }
 
   function loadScanCache() {
     if (S.chartsCache) return S.chartsCache;
@@ -923,16 +1481,12 @@
     const cache = loadScanCache();
     const results = new Map(); // md5 -> {path, size, mtime, sha256?}
     const seen = new Set();
-    const bmsRoots = [];
-    const jbDirs = listDir('LR2files/BMS');
-    for (const d of jbDirs) {
-      if (d.startsWith('.')) continue;
-      const p = 'LR2files/BMS/' + d;
-      if (isDir(p)) bmsRoots.push(p);
-    }
-    // Also scan any additional jukebox roots? Only BMS dir is guaranteed.
+    const bmsRoots = configuredJukeboxRoots();
     const files = [];
+    const walked = new Set();
     async function walk(dir) {
+      if (walked.has(dir)) return;
+      walked.add(dir);
       for (const n of listDir(dir)) {
         if (n.startsWith('.')) continue;
         const p = dir + '/' + n;
@@ -944,6 +1498,8 @@
     }
     for (const r of bmsRoots) await walk(r);
     let done = 0;
+    let lastYieldDone = 0;
+    let sliceStart = performance.now();
     for (const f of files) {
       seen.add(f.path);
       const cached = cache.files[f.path];
@@ -961,9 +1517,13 @@
         results.set(md5, { path: f.path, size: f.size, mtime: f.mtime });
       }
       done++;
-      if (onProgress && done % 25 === 0) {
-        onProgress({ phase: 'scan', done, total: files.length, name: f.path });
+      if (done % SCAN_YIELD_CHECK_EVERY === 0 &&
+          (done - lastYieldDone >= SCAN_MAX_FILES_PER_SLICE ||
+           performance.now() - sliceStart >= SCAN_SLICE_BUDGET_MS)) {
+        if (onProgress) onProgress({ phase: 'scan', done, total: files.length, name: f.path });
         await new Promise(r => setTimeout(r, 0));
+        lastYieldDone = done;
+        sliceStart = performance.now();
       }
     }
     // Drop stale cache entries
@@ -981,14 +1541,20 @@
   }
 
   let syncTimer = null;
+  function flushSettingsAndFiles() {
+    // The native main loop owns XML snapshots. Re-entering Wasm from this
+    // handler could run while Asyncify has suspended the engine stack.
+    return persist();
+  }
+
   function startAutoPersist() {
     if (!S.persistent || syncTimer) return;
     syncTimer = setInterval(function () {
-      if (!document.hidden) persist();
+      if (!document.hidden) persist().catch(function () {});
     }, 15000);
-    window.addEventListener('pagehide', function () { persist(); });
+    window.addEventListener('pagehide', function () { return flushSettingsAndFiles().catch(function () {}); });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) persist();
+      if (document.hidden) return flushSettingsAndFiles().catch(function () {});
     });
   }
 
@@ -997,6 +1563,7 @@
     REQUIRED_ASSET_FILES,
     initPersistence,
     persist,
+    persistLauncherSettings,
     hasRequiredAssets,
     missingAssetFiles,
     exists,
@@ -1006,14 +1573,21 @@
     readText,
     writeFile,
     writeFileAtomic,
+    markDirty,
     unlink,
     removeRecursive,
     listDir,
     statInfo,
     detectBackend,
+    appAssetUrl,
+    validateCorsProxyTemplate,
+    getCorsProxyTemplate,
+    setCorsProxyTemplate,
+    eligiblePublicUrl: value => { const url = eligiblePublicUrl(value); return url ? url.href : null; },
     fetchWithProgress,
     fetchText,
     fetchBinary,
+    downloadPublicFile,
     parseZip,
     extractZip,
     extract7z,
@@ -1028,7 +1602,9 @@
     scanCharts,
     loadScanCache,
     saveScanCache,
+    findChartByHash,
     startAutoPersist,
+    flushSettingsAndFiles,
     get backendAvailable() { return S.backendAvailable; },
     get persistent() { return S.persistent; },
   };

@@ -21,8 +21,27 @@
 #endif // _WIN32
 
 #ifdef __EMSCRIPTEN__
-extern "C" void web_await_next_frame(void);
+#include "../web/platform/src/web_preview_schedule.h"
+extern "C" void web_await_next_frame(int presentCurrent);
+extern "C" unsigned int web_preview_input_serial(void);
 #endif
+
+openlr2::DifficultySelection openlr2::nextDifficulty(const SONGDATA& song, const CONFIG_SELECT& selection) {
+	if (song.difficulty > 0 && song.difficulty <= 5
+		&& song.difficultyCount < song.difficultyExist[song.difficulty - 1] - 1) {
+		// Filter 26 selects another chart within the same difficulty.
+		return {26, song.difficultyCount + 1};
+	}
+
+	int first = 0;
+	for (int level = 1; level <= 5; ++level) {
+		if (song.difficultyExist[level - 1] <= 0) continue;
+		if (first == 0) first = level;
+		if (static_cast<unsigned int>(level) > song.difficulty) return {level, 0};
+	}
+	if (!selection.ignoreDifficultyAll && selection.difficulty != 0) return {0, 0};
+	return {first == 0 ? 1 : first, 0};
+}
 
 struct glb_dbgame {
 	struct sqlite3 * pSql;
@@ -1039,7 +1058,7 @@ int SetObjectStrings_SongSelect(game *g) {
 	SetObjectString(74, g->txtStruct.option_str[10].str[g->config.play.hsfix], g->txtStruct.objectStr);
 	SetObjectString(76, g->txtStruct.option_str[9].str[g->config.play.bga], g->txtStruct.objectStr);
 	SetObjectString(75, g->txtStruct.option_str[8].str[g->config.play.bgasize], g->txtStruct.objectStr);
-	SetObjectString(77, g->txtStruct.option_str[13].str[g->config.system.highcolor], g->txtStruct.objectStr);
+	SetObjectString(77, g->txtStruct.option_str[13].str[0], g->txtStruct.objectStr);
 	SetObjectString(78, g->txtStruct.option_str[11].str[g->config.system.vsync], g->txtStruct.objectStr);
 	SetObjectString(79, g->txtStruct.option_str[12].str[g->config.system.screenmode], g->txtStruct.objectStr);
 	SetObjectString(80, g->txtStruct.option_str[17].str[g->config.play.autojudge], g->txtStruct.objectStr);
@@ -1516,17 +1535,17 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		if (GetTimeLapse(102, &g->timer1) >= 1000 || GetTimeLapse(112, &g->timer1) >= 1000) {
 
 			g->config.play.m_isExtra = !g->config.play.m_isExtra;
-			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 			g->sSelect.fExtraCmdDone = 1;
 
 			if (g->audio.sysSound.exselect.load) {
 				if (g->config.play.m_isExtra) {
-					StopSound(&g->audio, &g->audio.sysSound.select);
-					PlaySound(&g->audio, &g->audio.sysSound.exselect, g->audio.chnBgm, -1);
+					StopSound(&g->audio.sysSound.select);
+					PlaySound(&g->audio, &g->audio.sysSound.exselect, g->audio.chnBgm);
 				}
 				else {
-					StopSound(&g->audio, &g->audio.sysSound.exselect);
-					PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm, -1);
+					StopSound(&g->audio.sysSound.exselect);
+					PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm);
 				}
 			}
 		}
@@ -1537,7 +1556,7 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p1_buttonInput[2] == 1 || g->KeyInput.p2_buttonInput[2] == 1) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		int k = g->config.select.key;
 		if (k == 4 || k == 5 || k == 6 || (g->config.play.battle && k != OPTION_BATTLE_GBATTLE)) {
 			if (g->KeyInput.p1_buttonInput[2] == 1) {
@@ -1553,7 +1572,7 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p1_buttonInput[3] == 1 || g->KeyInput.p2_buttonInput[3] == 1) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		int k = g->config.select.key;
 		if (k == 4 || k == 5 || k == 6) {
 			g->config.play.dpFlip = !g->config.play.dpFlip;
@@ -1564,7 +1583,7 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p1_buttonInput[4] == 1 || g->KeyInput.p2_buttonInput[4] == 1) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		if (g->config.play.battle == OPTION_BATTLE_BATTLE && g->KeyInput.p1_buttonInput[4] != 1) {
 			LoopInRange(OPTION_GAUGE_GROOVE, OPTION_GAUGE_END, 1, &g->config.play.gaugeType[PLAYER_2]);
 		}
@@ -1574,7 +1593,7 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if ((g->KeyInput.p1_buttonInput[6] == 1 || g->KeyInput.p2_buttonInput[6] == 1) && (g->KeyInput.p1_buttonInput[7] == 0 && g->KeyInput.p2_buttonInput[7] == 0)){
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		int k = g->config.select.key;
 		if (k == 4 || k == 5 || k == 6 || (g->config.play.battle && k != 4)) {
 			if (g->KeyInput.p1_buttonInput[6] == 1) {
@@ -1592,7 +1611,7 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 
 	}
 	if ((g->KeyInput.p1_buttonInput[6] == 1 && g->KeyInput.p1_buttonInput[7] == 2) || (g->KeyInput.p1_buttonInput[7] == 1 && g->KeyInput.p1_buttonInput[6] == 2)) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		LoopInRange(0, 3, -1, &g->config.play.m_HIDSUD[PLAYER_1]);
 		SetObjectStrings_SongSelect(g);
 		g->config.play.m_HIDSUD[PLAYER_2] = g->config.play.m_HIDSUD[PLAYER_1];
@@ -1600,29 +1619,29 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 	}
 	if ((g->KeyInput.p2_buttonInput[6] == 1 && g->KeyInput.p2_buttonInput[7] == 2) || (g->KeyInput.p2_buttonInput[7] == 1 && g->KeyInput.p2_buttonInput[6] == 2)) {
 		if (g->config.play.battle == OPTION_BATTLE_BATTLE) {
-			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 			LoopInRange(0, 3, 1, &g->config.play.m_HIDSUD[PLAYER_2]);
 			SetObjectStrings_SongSelect(g);
 		}
 		else {
-			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 			LoopInRange(0, 3, 1, &g->config.play.m_HIDSUD[PLAYER_1]);
 			SetObjectStrings_SongSelect(g);
 			g->config.play.m_HIDSUD[PLAYER_2] = g->config.play.m_HIDSUD[PLAYER_1];
 		}
 	}
 	if (g->KeyInput.p1_buttonInput[5] == 1 && g->KeyInput.p1_buttonInput[7] == 0 && g->KeyInput.p1_buttonInput[6] == 0) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		LoopInRange(g->config.play.hsmin, g->config.play.hsmax, -g->config.play.hsmargin, &g->config.play.hiSpeed[PLAYER_1]);
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p1_buttonInput[7] == 1 && g->KeyInput.p1_buttonInput[5] == 0 && g->KeyInput.p1_buttonInput[6] == 0) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		LoopInRange(g->config.play.hsmin, g->config.play.hsmax, g->config.play.hsmargin, &g->config.play.hiSpeed[PLAYER_1]);
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p2_buttonInput[5] == 1 && g->KeyInput.p2_buttonInput[7] == 0 && g->KeyInput.p2_buttonInput[6] == 0) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		if (g->config.play.battle == OPTION_BATTLE_BATTLE) {
 			LoopInRange(g->config.play.hsmin, g->config.play.hsmax, -g->config.play.hsmargin, &g->config.play.hiSpeed[PLAYER_2]);
 		}
@@ -1632,7 +1651,7 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p2_buttonInput[7] == 1 && g->KeyInput.p2_buttonInput[5] == 0 && g->KeyInput.p2_buttonInput[6] == 0) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		if (g->config.play.battle == OPTION_BATTLE_BATTLE) {
 			LoopInRange(g->config.play.hsmin, g->config.play.hsmax, g->config.play.hsmargin, &g->config.play.hiSpeed[PLAYER_2]);
 		}
@@ -1642,13 +1661,13 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if ((g->KeyInput.p1_buttonInput[5] == 1 && g->KeyInput.p1_buttonInput[7] == 2) || (g->KeyInput.p2_buttonInput[5] == 1 && g->KeyInput.p2_buttonInput[7] == 2)) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		LoopInRange(OPTION_HSFIX_OFF, OPTION_HSFIX_END, 1, &g->config.play.hsfix);
 		SetObjectStrings_SongSelect(g);
 	}
 	if ((g->KeyInput.p1_buttonInput[5] == 2 && g->KeyInput.p1_buttonInput[7] == 1) || (g->KeyInput.p2_buttonInput[5] == 2 && g->KeyInput.p2_buttonInput[7] == 1)) {
 		if (g->config.play.battle == OPTION_BATTLE_BATTLE) {
-			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+			PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 			LoopInRange(OPTION_HSFIX_OFF, OPTION_HSFIX_END, -1, &g->config.play.hsfix);
 		}
 		else {
@@ -1657,12 +1676,12 @@ int SetPlayOption(game *g, sqlite3 *sql) {
 		SetObjectStrings_SongSelect(g);
 	}
 	if (g->KeyInput.p1_buttonInput[13] == 1 || g->KeyInput.p2_buttonInput[13] == 1 || g->KeyInput.p1_buttonInput[8] == 1 || g->KeyInput.inputID[KEY_INPUT_RIGHT] == 1) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		LoopInRange(0, 8, 1, &g->config.play.p1_target);
 		SetTarget(g);
 	}
 	else if (g->KeyInput.inputID[KEY_INPUT_LEFT] == 1) {
-		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 		LoopInRange(0, 8, -1, &g->config.play.p1_target);
 		SetTarget(g);
 	}
@@ -1778,13 +1797,19 @@ static void ThreadProc_RankingAutoUpdate(game* g) {
 		if (g->net.rankingData.rankingCount > 0 && hash.isSame(g->sSelect.bmsList[g->sSelect.cur_song].hash)) {
 			g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRranking = g->net.rankingData.myRanking;
 			g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRplayercount = g->net.rankingData.rankingCount;
-			g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate = (g->net.rankingData.clearPlayers[2] + g->net.rankingData.clearPlayers[3] + g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5]) * 100 / g->net.rankingData.rankingCount;
+			g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate =
+				static_cast<double>(g->net.rankingData.clearPlayers[2] + g->net.rankingData.clearPlayers[3]
+									+ g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5])
+				* 100 / g->net.rankingData.rankingCount;
 			g->net.IRstatus = 2;
 			SetObjectStrings_SongSelect(g);
 			if (g->sSelect.stack_query[g->sSelect.cur].findStrPos("__RIVAL__") >= 0) {
 				g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRranking = g->net.rankingData.rivalRanking;
 				g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRplayercount = g->net.rankingData.rankingCount;
-				g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRclearRate = (g->net.rankingData.clearPlayers[3]*2 + g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5]) * 100 / g->net.rankingData.rankingCount; // TOFIX:
+				g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRclearRate =
+					static_cast<double>(g->net.rankingData.clearPlayers[3] * 2 + g->net.rankingData.clearPlayers[4]
+										+ g->net.rankingData.clearPlayers[5])
+					* 100 / g->net.rankingData.rankingCount; // TOFIX:
 			}
 		}
 		else {
@@ -1853,12 +1878,18 @@ static void ThreadProc_RankingAutoUpdate(game* g) {
 				g->net.IRstatus = 2;
 				g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRranking = g->net.rankingData.myRanking;
 				g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRplayercount = g->net.rankingData.rankingCount;
-				g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate = (g->net.rankingData.clearPlayers[2] + g->net.rankingData.clearPlayers[3] + g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5]) * 100 / g->net.rankingData.rankingCount;
+				g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate =
+					static_cast<double>(g->net.rankingData.clearPlayers[2] + g->net.rankingData.clearPlayers[3]
+										+ g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5])
+					* 100 / g->net.rankingData.rankingCount;
 
 				if (g->sSelect.stack_query[g->sSelect.cur].findStrPos("__RIVAL__") > 0) {
 					g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRranking = g->net.rankingData.rivalRanking;
 					g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRplayercount = g->net.rankingData.rankingCount;
-					g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRclearRate = (g->net.rankingData.clearPlayers[2] + g->net.rankingData.clearPlayers[3] + g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5]) * 100 / g->net.rankingData.rankingCount;
+					g->sSelect.bmsList[g->sSelect.cur_song].rivalRecord.IRclearRate =
+						static_cast<double>(g->net.rankingData.clearPlayers[2] + g->net.rankingData.clearPlayers[3]
+											+ g->net.rankingData.clearPlayers[4] + g->net.rankingData.clearPlayers[5])
+						* 100 / g->net.rankingData.rankingCount;
 				}
 			}
 		}
@@ -1869,6 +1900,10 @@ static void ThreadProc_RankingAutoUpdate(game* g) {
 
 static void ThreadProc_LoadPreview(game *g) {
 	BMSMETA meta;
+#ifdef __EMSCRIPTEN__
+	const unsigned int previewInputSerial = web_preview_input_serial();
+	const openlr2_web::PreviewRequestToken previewToken(previewInputSerial);
+#endif
 
 	if (!IsFileExist(g->gameplay.previewBMSfilepath)) {
 		g->gameplay.isPreviewLoad = 0;
@@ -1879,7 +1914,12 @@ static void ThreadProc_LoadPreview(game *g) {
 #ifdef __EMSCRIPTEN__
 	// Web port: yield to the browser before the (potentially long) synchronous
 	// parse/load so the current frame can present and input stays responsive.
-	web_await_next_frame();
+	web_await_next_frame(0);
+	if (!previewToken.isCurrent(web_preview_input_serial())) {
+		g->gameplay.isPreviewLoad = 0;
+		g->gameplay.previewStatus = 0;
+		return;
+	}
 #endif
 
 	meta = g->sSelect.metaSelected;
@@ -1896,13 +1936,30 @@ static void ThreadProc_LoadPreview(game *g) {
 	InitGameplay(&g->gameplay, &g->config.play);
 
 	g->gameplay.isPreviewLoad = 1;
-	ParseBmsFile(&g->gameplay, g->gameplay.previewBMSfilepath, &g->audio, &g->config, &meta, 0, 0);
+	const int parseResult = ParseBmsFile(&g->gameplay, g->gameplay.previewBMSfilepath, &g->audio, &g->config, &meta, 0, 0);
 #ifdef __EMSCRIPTEN__
-	web_await_next_frame();
+	web_await_next_frame(0);
+	if (!previewToken.isCurrent(web_preview_input_serial()) || parseResult <= 0) {
+		g->gameplay.flag_closingPhase = 1;
+		g->gameplay.isPreviewLoad = 0;
+		g->gameplay.previewStatus = 0;
+		return;
+	}
 #endif
 	if (g->gameplay.flag_closingPhase == 0 && g->procSelecter == SCENE_SELECT && g->gameplay.previewStatus == 1) {
 		LoadBmsResource(&g->gameplay, g->gameplay.previewBMSfilepath, &g->audio, &g->config, &meta, 0, g->skstruct.flag_flip, 1, false);
 	}
+
+#ifdef __EMSCRIPTEN__
+	if (!previewToken.isCurrent(web_preview_input_serial())) {
+		StopAllKeysound(g);
+		InitKeysound(g);
+		g->gameplay.flag_closingPhase = 1;
+		g->gameplay.isPreviewLoad = 0;
+		g->gameplay.previewStatus = 0;
+		return;
+	}
+#endif
 
 	if (g->gameplay.flag_closingPhase == 0 && g->procSelecter == SCENE_SELECT && g->gameplay.previewStatus == 1) {
 		g->gameplay.bmsobj.note_count = 0;
@@ -2025,8 +2082,8 @@ int ProcB_Select(game* g, sqlite3* sql) {
 	StopSysSound(g);
 	if (g->is_recordmode == 0) {
 		for (int i = 0; i < SLOTS; i++) {
-			StopSound(&g->audio, &g->gameplay.keysound[i]);
-			ReleaseSound(&g->audio, &g->gameplay.keysound[i]);
+			StopSound(&g->gameplay.keysound[i]);
+			ReleaseSound(&g->gameplay.keysound[i]);
 		}
 		ErrorLogAdd("BMSの音を初期化しました\n");
 	}
@@ -2035,9 +2092,9 @@ int ProcB_Select(game* g, sqlite3* sql) {
 	g->sSelect.panel_unk = -1;
 	ReadLR2SoundSet(g, g->config.skin.skinFilePath[10], 0);
 	if (g->config.play.m_isExtra && g->audio.sysSound.exselect.load)
-		PlaySound(&g->audio, &g->audio.sysSound.exselect, g->audio.chnBgm, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.exselect, g->audio.chnBgm);
 	else
-		PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm);
 
 	return 1;
 }
@@ -2257,7 +2314,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 					g->sSelect.nowBar = g->sSelect.listTopbar;
 					g->sSelect.cur_song = GetSongCursor(g);
 					g->net.rankingData.showRanking = 1;
-					PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey);
 					SetObjectString(1, g->sSelect.bmsList->fulltitle, g->txtStruct.objectStr); //TOFIX: [g->sSelect.cur_song]?? => str1 is for Rival name
 					return;
 				}
@@ -2298,7 +2355,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 					else {
 						SetTarget(g);
 					}
-					PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 					return;
 				}
 				else if (GetTimeLapse(176, &g->timer1) > 120.0) {
@@ -2342,7 +2399,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 				SetTimeLapse(21, &g->timer1);
 				g->sSelect.panel = 1;
 				g->sSelect.panel_unk = 1;
-				PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey, -1);
+				PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey);
 			}
 			if (g->sSelect.panel == -1) g->sSelect.panel_unk = 1;
 
@@ -2357,7 +2414,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 				ResetTimeLapse(21, &g->timer1);
 				SetTimeLapse(30 + g->sSelect.panel, &g->timer1);
 				g->sSelect.panel = -1;
-				PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+				PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 			}
 
 			if (g->sSelect.panel == 1) {
@@ -2456,7 +2513,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 				g->procPhase = 2;
 				SetTimeLapse(2, &g->timer1);
 				StopSysSound(g);
-				PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+				PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 			}
 			else if (g->sSelect.is_clicked_autoplay_replay) {
 				g->sSelect.is_clicked_autoplay_replay = 0;
@@ -2515,126 +2572,18 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 					}
 				}
 			}
-			else if (!g->config.select.disableDifficultyFilter && g->sSelect.panel != 1
-				&& ((g->KeyInput.inputID[KEY_INPUT_RIGHT] == 1 || g->KeyInput.p1_buttonInput[13] == 1 || g->KeyInput.p2_buttonInput[13] == 1) && !g->config.select.control)
-				&& g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 5) {
-
-				int flgA = 0, flgB = 0;
-				int diff = 0;
-				if (!g->config.select.difficultyChangeType) {
-					g->sSelect.unk5004_difficultycount = 0;
-					g->sSelect.isDifficultyFilterOn = 0;
-					if (0 < g->sSelect.bmsList[g->sSelect.cur_song].difficulty && g->sSelect.bmsList[g->sSelect.cur_song].difficulty < 6
-						&& g->sSelect.bmsList[g->sSelect.cur_song].difficultyCount < g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[g->sSelect.bmsList[g->sSelect.cur_song].difficulty - 1] - 1) {
-
-						flgA = 1;
-					}
-
-					if (g->sSelect.bmsList[g->sSelect.cur_song].difficulty > -1 && g->sSelect.bmsList[g->sSelect.cur_song].difficulty < 5) {
-						for (int i = g->sSelect.bmsList[g->sSelect.cur_song].difficulty + 1; i < 6; i++) {
-							if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[i - 1] > 0 && flgB == 0) {
-								flgB = 1;
-								diff = i; // 'diff = i + 1' may be more readable
-							}
-						}
-					}
-
-					// :94d7
-					//not the exact code. I modified it.
-					int minDifficulty = 1;
-					if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[0] > 0) minDifficulty = 1;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[1] > 0) minDifficulty = 2;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[2] > 0) minDifficulty = 3;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[3] > 0) minDifficulty = 4;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[4] > 0) minDifficulty = 5;
-
-					if (flgA) {
-						g->config.select.difficulty = 26;
-						g->sSelect.isDifficultyFilterOn = 1;
-						g->sSelect.unk5004_difficultycount = g->sSelect.bmsList[g->sSelect.cur_song].difficultyCount + 1;
-					}
-					else if (flgB) {
-						g->config.select.difficulty = diff;
-					}
-					else if (g->config.select.ignoreDifficultyAll) {
-						g->config.select.difficulty = minDifficulty;
-					}
-					else {
-						g->config.select.difficulty = (g->config.select.difficulty == 0) * minDifficulty;
-					}
-					g->sSelect.filter_clicked = 4;
-					g->sSelect.is_clicked_filter = 1;
-					SetBmsFilter(g, sql);
-				}
-				else {
-					SetBmsFilter(g, sql);
-					g->sSelect.is_clicked_filter = 1;
-					g->sSelect.filter_clicked = 0;
-					SetObjectStrings_SongSelect(g);
-				}
-			}
-			else if (g->config.select.disableDifficultyFilter && g->sSelect.panel != 1
-				&& ((g->KeyInput.inputID[KEY_INPUT_RIGHT] == 1 || g->KeyInput.p1_buttonInput[13] == 1 || g->KeyInput.p2_buttonInput[13] == 1) && !g->config.select.control)
-				&& g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 5) {
-
-				g->sSelect.filter_clicked = 2;
-				SetBmsFilter(g, sql);
-				SetObjectStrings_SongSelect(g);
-				g->sSelect.is_clicked_filter = 1;
-			}
 			else if (g->sSelect.panel != 1
-				&& ((g->KeyInput.p1_buttonInput[2] == 1 || g->KeyInput.p1_buttonInput[8] == 1) && g->config.select.control)
+				&& (g->config.select.control
+					? (g->KeyInput.p1_buttonInput[2] == 1 || g->KeyInput.p1_buttonInput[8] == 1)
+					: (g->KeyInput.inputID[KEY_INPUT_RIGHT] == 1 || g->KeyInput.p1_buttonInput[13] == 1 || g->KeyInput.p2_buttonInput[13] == 1))
 				&& g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 5) {
-
-				int flgA = 0, flgB = 0;
-				int diff = 0;
-				if (!g->config.select.difficultyChangeType) {
-					g->sSelect.unk5004_difficultycount = 0;
-					g->sSelect.isDifficultyFilterOn = 0;
-					if (g->sSelect.bmsList[g->sSelect.cur_song].difficulty > 0 && g->sSelect.bmsList[g->sSelect.cur_song].difficulty < 6
-						&& g->sSelect.bmsList[g->sSelect.cur_song].difficultyCount < g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[g->sSelect.bmsList[g->sSelect.cur_song].difficulty - 1] - 1) {
-						flgA = 1;
-					}
-
-					if (g->sSelect.bmsList[g->sSelect.cur_song].difficulty > -1 && g->sSelect.bmsList[g->sSelect.cur_song].difficulty < 5) {
-						for (int i = g->sSelect.bmsList[g->sSelect.cur_song].difficulty + 1; i < 6; i++) {
-							if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[i - 1] > 0 && flgB == 0) {
-								flgB = 1;
-								diff = i; // 'diff = i + 1' may be more readable
-							}
-						}
-					}
-					int minDifficulty = 1;
-					if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[0] > 0) minDifficulty = 1;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[1] > 0) minDifficulty = 2;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[2] > 0) minDifficulty = 3;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[3] > 0) minDifficulty = 4;
-					else if (g->sSelect.bmsList[g->sSelect.cur_song].difficultyExist[4] > 0) minDifficulty = 5;
-
-					if (flgA) {
-						g->config.select.difficulty = 26;
-						g->sSelect.isDifficultyFilterOn = 1;
-						g->sSelect.unk5004_difficultycount = g->sSelect.bmsList[g->sSelect.cur_song].difficultyCount + 1;
-					}
-					else if (flgB) {
-						g->config.select.difficulty = diff;
-					}
-					else if (g->config.select.ignoreDifficultyAll) {
-						g->config.select.difficulty = minDifficulty;
-					}
-					else {
-						g->config.select.difficulty = (g->config.select.difficulty == 0) * minDifficulty;
-					}
-					g->sSelect.filter_clicked = 4;
-					g->sSelect.is_clicked_filter = 1;
-					SetBmsFilter(g, sql);
-				}
-				else {
-					SetBmsFilter(g, sql);
-					g->sSelect.is_clicked_filter = 1;
-					g->sSelect.filter_clicked = 0;
-					SetObjectStrings_SongSelect(g);
-				}
+				const auto next = openlr2::nextDifficulty(g->sSelect.bmsList[g->sSelect.cur_song], g->config.select);
+				g->config.select.difficulty = next.filter;
+				g->sSelect.unk5004_difficultycount = next.chartIndex;
+				g->sSelect.isDifficultyFilterOn = next.chartIndex > 0;
+				g->sSelect.filter_clicked = 4;
+				g->sSelect.is_clicked_filter = 1;
+				SetBmsFilter(g, sql);
 			}
 			else if (dstd = SetDSTdrawByTime(g->skstruct.dst_BAR_BODY_ON[g->sSelect.listSelectedBarFromScreenTop], GetTimeLapse(0, &g->timer1)), //this is all the condition. really????
 				((MouseOnDSTD(&dstd, &g->KeyInput.mouse_oldX, &g->KeyInput.mouse_oldY) == 0 || g->KeyInput.mouse_buttonL != 1) && g->KeyInput.inputID[KEY_INPUT_RIGHT] != 1)
@@ -2694,7 +2643,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 				}
 				else if (g->sSelect.bmsList[g->sSelect.cur_song].folderType == 7) {
 					g->sSelect.course.isMakingCourse = 1;
-					PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey);
 					SetTimeLapse(17, &g->timer1);
 					g->sSelect.course.id = -1;
 					g->sSelect.course.name = "コースタイトルを入力して下さい";
@@ -2773,7 +2722,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 					if (g->sSelect.bmsList[g->sSelect.cur_song].courseStageCount >= 1 && g->sSelect.bmsList[g->sSelect.cur_song].coursePlayable == 0) return;
 					if (g->sSelect.course.isMakingCourse == 1 && g->sSelect.course.count >= 0 && g->sSelect.course.count <= 4) {
 						if (g->sSelect.course.count == 0 || g->sSelect.course.data[0].keymode == g->sSelect.bmsList[g->sSelect.cur_song].keymode) {
-							PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+							PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 							COPY_SONGDATA(&g->sSelect.course.data[g->sSelect.course.count], &g->sSelect.bmsList[g->sSelect.cur_song]);
 							SetObjectStrings_SongSelect(g);
 							ProcS_Select(g);
@@ -2784,7 +2733,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 						if (g->KeyInput.mouse_buttonL == 0) {
 							ResetTimeLapse(17, &g->timer1);
 							SetTimeLapse(18, &g->timer1);
-							PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+							PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 							SetTimeLapse(5, &g->timer1);
 							g->sSelect.cur = 1;
 							g->sSelect.stack_query[1] = g->sSelect.course.return_query;
@@ -2813,10 +2762,10 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 				ResetTimeLapse(g->sSelect.panel + 20, &g->timer1);
 				SetTimeLapse(g->sSelect.panel + 30, &g->timer1);
 				g->sSelect.panel = -1;
-				PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+				PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 			}
 			else if (g->sSelect.is_mouseOnSongBars == 0 && g->sSelect.course.isMakingCourse == 1 && g->sSelect.course.count >= 1) {
-				PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+				PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 				g->sSelect.course.count--;
 				InitSongData(&g->sSelect.course.data[g->sSelect.course.count]);
 				ProcS_Select(g);
@@ -2926,7 +2875,7 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 			g->sSelect.cur_song = GetSongCursor(g);
 			if (GetTimeLapse(1, &g->timer1) > 0.0) {
 				if (g->net.rankingData.showRanking == 0) SetTimeLapse(11, &g->timer1);
-				if (g->sSelect.is_loading_bmslist == 0) PlaySound(&g->audio, &g->audio.sysSound.scratch, g->audio.chnKey, -1);
+				if (g->sSelect.is_loading_bmslist == 0) PlaySound(&g->audio, &g->audio.sysSound.scratch, g->audio.chnKey);
 				else g->sSelect.is_loading_bmslist = 0;
 			}
 			if (g->net.rankingData.showRanking == 0) ProcS_Select(g);
@@ -3009,18 +2958,10 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 					if (g->sSelect.bmsList[bar].keymode > 0) {
 						if (g->net.rankingData.showRanking == 1) 
 							AddDrawingBuffer_Numbers(&g->skstruct.drBuf, &g->skstruct.src_BAR_LEVEL[6], &g->skstruct.dst_BAR_LEVEL[6], &g->timer1, g->sSelect.bmsList[bar].level, dstd3.x, dstd3.y);
-						
-						else if (g->config.select.disableDifficultyFilter && g->net.rankingData.showRanking == 0) {
-							if (g->sSelect.bmsList[bar].exlevel > 0 && (g->config.jukebox.customfolder & 0x80) != 0) 
-								AddDrawingBuffer_Numbers(&g->skstruct.drBuf, &g->skstruct.src_BAR_LEVEL[5], &g->skstruct.dst_BAR_LEVEL[5], &g->timer1, g->sSelect.bmsList[bar].exlevel, dstd3.x, dstd3.y);
-							
-							else 
-								AddDrawingBuffer_Numbers(&g->skstruct.drBuf, &g->skstruct.src_BAR_LEVEL[0], &g->skstruct.dst_BAR_LEVEL[0], &g->timer1, g->sSelect.bmsList[bar].level, dstd3.x, dstd3.y);
-						}
 						else if (g->sSelect.isExLevel != 0 && g->net.rankingData.showRanking == 0) 
 							AddDrawingBuffer_Numbers(&g->skstruct.drBuf, &g->skstruct.src_BAR_LEVEL[5], &g->skstruct.dst_BAR_LEVEL[5], &g->timer1, g->sSelect.bmsList[bar].exlevel, dstd3.x, dstd3.y);
 
-						else if (g->sSelect.bmsList[bar].difficulty >= 0 && g->sSelect.bmsList[bar].folderType <= 5 && !g->config.select.disableDifficultyFilter) 
+						else if (g->sSelect.bmsList[bar].difficulty >= 0 && g->sSelect.bmsList[bar].folderType <= 5)
 							AddDrawingBuffer_Numbers(&g->skstruct.drBuf, &g->skstruct.src_BAR_LEVEL[g->sSelect.bmsList[bar].difficulty], &g->skstruct.dst_BAR_LEVEL[g->sSelect.bmsList[bar].difficulty], &g->timer1, g->sSelect.bmsList[bar].level, dstd3.x, dstd3.y);
 
 						else 
@@ -3093,7 +3034,7 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 	if (GetTimeLapse(0, &g->timer1) > g->skstruct.startinput_start && g->sSelect.panel > -1) {
 		if (GetTimeLapse(20 + g->sSelect.panel, &g->timer1) == -1) {
 			SetTimeLapse(20 + g->sSelect.panel, &g->timer1);
-			PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey, -1);
+			PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey);
 		}
 	}
 
@@ -3126,7 +3067,7 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 				g->gameplay.isPreviewLoad = 0;
 				g->gameplay.flag_gameinput = 0;
 				for (int i = 0; i < SLOTS; i++) {
-					StopSound(&g->audio, &g->gameplay.keysound[i]);
+					StopSound(&g->gameplay.keysound[i]);
 				}
 				g->gameplay.previewStatus = 0;
 				SetFadePreview(&g->audio, 1000, 0);
@@ -3168,7 +3109,7 @@ int ProcE_Select(game* g, sqlite3* sql) {
 	g->gameplay.isPreviewLoad = 0;
 	g->gameplay.flag_gameinput = 0;
 	for (int i = 0; i < SLOTS; i++) {
-		StopSound(&g->audio, &g->gameplay.keysound[i]);
+		StopSound(&g->gameplay.keysound[i]);
 	}
 	g->gameplay.previewStatus = 0;
 	g->gameplay.isCourse = 0;
@@ -3407,10 +3348,6 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 			}
 		}
 
-		if (g->config.select.disableDifficultyFilter) {
-			g->sSelect.filterDifficulty = 0;
-			g->config.select.difficulty = 0;
-		}
 		glb_dbgame glb {sql, g};
 		CheckNewSong(&glb);
 		SetTimeLapse(170, &g->timer1);
@@ -3522,10 +3459,10 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 				ProcS_Select(g);
 				if (g->sSelect.is_coursemaking_done == 0) {
 					if (g->sSelect.is_clicked_filter == 0 || !g->audio.sysSound.difficulty.load) {
-						PlaySound(&g->audio, &g->audio.sysSound.folder_open, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.folder_open, g->audio.chnKey);
 					}
 					else {
-						PlaySound(&g->audio, &g->audio.sysSound.difficulty, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.difficulty, g->audio.chnKey);
 					}
 				}
 				g->sSelect.is_clicked_filter = 0;
@@ -3554,7 +3491,7 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 					g->isSkipDrawTick = 1;
 				}
 				else {
-					PlaySound(&g->audio, &g->audio.sysSound.folder_open, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.folder_open, g->audio.chnKey);
 				}
 			}
 			else if (g->sSelect.searchType == 2 || g->sSelect.searchType == 4) {
@@ -3576,7 +3513,7 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 				SetTimeLapse(11, &g->timer1);
 				ProcS_Select(g);
 				if (g->sSelect.searchType == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.folder_close, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.folder_close, g->audio.chnKey);
 				}
 			}
 			else if (g->sSelect.searchType == 3) {
@@ -3600,7 +3537,7 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 				g->sSelect.cur_song = GetSongCursor(g);
 				SetTimeLapse(11, &g->timer1);
 				ProcS_Select(g);
-				PlaySound(&g->audio, &g->audio.sysSound.folder_open, g->audio.chnKey, -1);
+				PlaySound(&g->audio, &g->audio.sysSound.folder_open, g->audio.chnKey);
 			}
 		}
 		SetObjectStrings_SongSelect(g);

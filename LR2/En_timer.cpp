@@ -3,7 +3,6 @@
 
 double manualTimer;
 bool flagManualTimer;
-bool flagHighPerformanceTimer;
 
 #ifdef _WIN32
 
@@ -36,11 +35,6 @@ int SetManualTimer(Timer *T, double newTime){
 	return 1;
 }
 
-int SetHPtimerFlag(char val){
-	flagHighPerformanceTimer = val;
-	return 1;
-}
-
 int SetManualTimerFlag(Timer *T, char flag){
 	T->flagMovieTimer = flag;
 	manualTimer = 0.0;
@@ -68,11 +62,9 @@ double GetTime(void){
 #ifdef _WIN32
 	LARGE_INTEGER pfc_time;
 	LARGE_INTEGER pfc_freq;
-	if (flagHighPerformanceTimer){
-		if (QueryPerformanceFrequency(&pfc_freq)) {
-			QueryPerformanceCounter(&pfc_time);
-			return (double)pfc_time.QuadPart*1000 / (double)pfc_freq.QuadPart;
-		}
+	if (QueryPerformanceFrequency(&pfc_freq)) {
+		QueryPerformanceCounter(&pfc_time);
+		return static_cast<double>(pfc_time.QuadPart) * 1000 / static_cast<double>(pfc_freq.QuadPart);
 	}
 #endif // _WIN32
 

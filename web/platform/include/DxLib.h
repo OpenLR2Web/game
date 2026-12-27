@@ -205,7 +205,7 @@ int SetKeyInputStringFont(int FontHandle);
 int DrawKeyInputString(int x, int y, int InputHandle, int DrawCandidateList = TRUE);
 const IMEINPUTDATA* GetIMEInputData();
 
-// Movie playback (unsupported in the browser build; stubs return -1)
+// Movie playback (browser build supports browser-native local video formats)
 int PlayMovieToGraph(int GraphHandle, int PlayType = DX_PLAYTYPE_BACK, int SysPlay = 0);
 int PauseMovieToGraph(int GraphHandle, int SysPause = 0);
 int SeekMovieToGraph(int GraphHandle, int Time);

@@ -21,6 +21,7 @@
     textEvents: [],
     displayHz: 60,
     inputBlocked: false,
+    previewCancelSerial: 0,
   };
   globalThis.__lr2Host = host;
 
@@ -87,6 +88,7 @@
     // F11 is left to the browser/fullscreen button; avoid capturing it for LR2.
     if (ev.code === 'F11') return;
     if (code) {
+      host.previewCancelSerial = (host.previewCancelSerial + 1) >>> 0;
       setKey(code, true);
       // Navigation keys must not scroll the page while LR2 is focused.
       if (ev.code.startsWith('Arrow') || ev.code === 'Space' || ev.code === 'Tab' ||
@@ -180,6 +182,7 @@
   }
   function onMouseDown(ev) {
     if (host.inputBlocked) return;
+    host.previewCancelSerial = (host.previewCancelSerial + 1) >>> 0;
     if (canvasEl) canvasEl.focus();
     updateMouseFromEvent(ev);
     if (ev.button === 0) host.buttons |= 1;
@@ -194,6 +197,7 @@
   }
   function onWheel(ev) {
     if (host.inputBlocked) return;
+    host.previewCancelSerial = (host.previewCancelSerial + 1) >>> 0;
     ev.preventDefault();
     const dir = ev.deltaY < 0 ? -1 : 1;
     host.wheel += dir;

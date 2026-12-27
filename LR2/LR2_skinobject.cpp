@@ -1,18 +1,46 @@
 ﻿#include "LR2_skinobject.h"
+
+#include <DxLib.h>
+
+#include <cmath>
+#include <cstdlib>
+
 #include "Engine.h"
-#include "LR2_skindraw.h"
-#include "LR2_replay.h"
 #include "LR2_audio.h"
 #include "LR2_configsave.h"
-#include "LR2_statplay.h"
+#include "LR2_replay.h"
 #include "LR2_scene.h"
+#include "LR2_skindraw.h"
+#include "LR2_statplay.h"
 #include "Scenes.h"
 #include "filesystem.h"
-#include <DxLib.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+
+static void PersistNativeSkinConfig(game* g) {
+	const auto path = fs::make_preferred("LR2files/Config/config.xml");
+	WriteConfigXml(g, path.data());
+	EM_ASM({
+		if (globalThis.LR2Storage && typeof globalThis.LR2Storage.persist === 'function') {
+			globalThis.LR2Storage.persist().catch(function (error) {
+				console.warn('[openlr2-web] native skin config persistence failed', error);
+			});
+		}
+	});
+}
+#endif
 
 #ifndef _WIN32
 #include "En_dxlibstub.h"
 #endif // _WIN32
+
+// aka fractional part aka after the dot part
+static int DecimalPart(double n)
+{
+	double integralPart;
+	return static_cast<int>(std::abs(std::modf(n, &integralPart)) * 100);
+}
 
 //  _mRet __mRet : return ret, ret : return !ret
 bool GetOptionFlag_dst(game *gs, int option) {
@@ -169,11 +197,9 @@ bool GetOptionFlag_dst(game *gs, int option) {
 			return ret;
 
 		case 46:
-			if (!gs->config.select.disableDifficultyFilter) return ret;
-			break;
+			return ret;
 
 		case 47:
-			if (gs->config.select.disableDifficultyFilter) return ret;
 			break;
 
 		case 50:
@@ -538,27 +564,21 @@ bool GetOptionFlag_dst(game *gs, int option) {
 			break;
 
 		case 150:
-			if (gs->config.select.disableDifficultyFilter) return ret;
 			if (gs->sSelect.metaSelected.difficulty == 0) return ret;
 			break;
 		case 151:
-			if (gs->config.select.disableDifficultyFilter) return !ret;
 			if (gs->sSelect.metaSelected.difficulty == 1) return ret;
 			break;
 		case 152:
-			if (gs->config.select.disableDifficultyFilter) return !ret;
 			if (gs->sSelect.metaSelected.difficulty == 2) return ret;
 			break;
 		case 153:
-			if (gs->config.select.disableDifficultyFilter) return !ret;
 			if (gs->sSelect.metaSelected.difficulty == 3) return ret;
 			break;
 		case 154:
-			if (gs->config.select.disableDifficultyFilter) return !ret;
 			if (gs->sSelect.metaSelected.difficulty == 4) return ret;
 			break;
 		case 155:
-			if (gs->config.select.disableDifficultyFilter) return !ret;
 			if (gs->sSelect.metaSelected.difficulty == 5) return ret;
 			break;
 
@@ -2141,10 +2161,43 @@ uint SetObjectValue_Num(game *g, int op) {
 				return (g->net.rankingData.clearPlayers[5] * 100) / g->net.rankingData.rankingCount;
 			}
 			break;
+		case 234: // Extension: beatoraja
+			if (g->net.rankingData.rankingCount != 0) {
+				return DecimalPart(static_cast<double>(g->net.rankingData.clearPlayers[1] * 100)
+								   / g->net.rankingData.rankingCount);
+			}
+			break;
+		case 235: // Extension: beatoraja
+			if (g->net.rankingData.rankingCount != 0) {
+				return DecimalPart(static_cast<double>(g->net.rankingData.clearPlayers[2] * 100)
+								   / g->net.rankingData.rankingCount);
+			}
+			break;
+		case 236: // Extension: beatoraja
+			if (g->net.rankingData.rankingCount != 0) {
+				return DecimalPart(static_cast<double>(g->net.rankingData.clearPlayers[3] * 100)
+								   / g->net.rankingData.rankingCount);
+			}
+			break;
+		case 237: // Extension: beatoraja
+			if (g->net.rankingData.rankingCount != 0) {
+				return DecimalPart(static_cast<double>(g->net.rankingData.clearPlayers[4] * 100)
+								   / g->net.rankingData.rankingCount);
+			}
+			break;
+		case 238: // Extension: beatoraja
+			if (g->net.rankingData.rankingCount != 0) {
+				return DecimalPart(static_cast<double>(g->net.rankingData.clearPlayers[5] * 100)
+								   / g->net.rankingData.rankingCount);
+			}
+			break;
 
 		case 220:
 			if (g->net.IRstatus != 3) return  -1;
 			return (g->net.waitTime - GetTimeLapse(177, &g->timer1)) / 1000.0;
+
+		case 241: // Extension: beatoraja
+			return DecimalPart(songData.mybest.IRclearRate);
 
 		case 250:
 			return songData.courseLevel[0];
@@ -2235,11 +2288,42 @@ uint SetObjectValue_Num(game *g, int op) {
 			//293 is same 180
 		case 294: //TOFIX : IR clear rate
 			break;
-		case 301: return g->gameplay.totalForDisplay[PLAYER_1]; // Extension: LR2HelperG and fast-slow #TOTAL
 		case 295: return g->gameplay.randomLayoutForDisplay[PLAYER_1]; // Extension: LR2OOL SP and DP 1P random
+		case 301: return g->gameplay.totalForDisplay[PLAYER_1];		   // Extension: LR2HelperG and fast-slow #TOTAL
+		case 405:													   // Extension: LR2OOL (select only for now)
+			if (mybest.total_notes)
+				return DecimalPart(static_cast<double>(mybest.stat_pgreat * 100) / mybest.total_notes);
+			break;
+		case 407: // Extension: LR2OOL (select only for now)
+			if (mybest.total_notes)
+				return DecimalPart(static_cast<double>(mybest.stat_great * 100) / mybest.total_notes);
+			break;
+		case 409: // Extension: LR2OOL (select only for now)
+			if (mybest.total_notes)
+				return DecimalPart(static_cast<double>(mybest.stat_good * 100) / mybest.total_notes);
+			break;
+		case 411: // Extension: LR2OOL (select only for now)
+			if (mybest.total_notes)
+				return DecimalPart(static_cast<double>(mybest.stat_bad * 100) / mybest.total_notes);
+			break;
+		case 413: // Extension: LR2OOL (select only for now)
+			if (mybest.total_notes)
+				return DecimalPart(static_cast<double>(mybest.stat_poor * 100) / mybest.total_notes);
+			break;
 		case 418: return g->gameplay.randomLayoutForDisplay[PLAYER_2]; // Extension: LR2OOL DP 2P random
-		case 421: return g->config.play.liftv[PLAYER_1]; // Extension: OpenLR2 lift
-		case 422: return (g->config.play.battle == OPTION_BATTLE_BATTLE) ? g->config.play.liftv[PLAYER_2] : g->config.play.liftv[PLAYER_1]; // Extension: OpenLR2 lift
+		case 421: return g->config.play.liftv[PLAYER_1]; // Extension: OpenLR2 lift // FIXME: LR2OOL collision
+		case 422:										 // Extension: OpenLR2 lift // FIXME: LR2OOL collision
+			return (g->config.play.battle == OPTION_BATTLE_BATTLE) ? g->config.play.liftv[PLAYER_2]
+																   : g->config.play.liftv[PLAYER_1];
+		case 429: // Extension: LR2OOL rate
+			if (mybest.total_notes)
+				return DecimalPart(static_cast<double>(mybest.stat_exscore * 100) / (mybest.total_notes * 2));
+			break;
+		case 430: // Extension: LR2OOL rival rate
+			if (songData.rivalRecord.total_notes)
+				return DecimalPart(static_cast<double>(songData.rivalRecord.stat_exscore * 100)
+								   / (songData.rivalRecord.total_notes * 2));
+			break;
 	}
 	return 0;
 }
@@ -3041,7 +3125,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 						g->sSelect.panel = -1;
 						ResetTimeLapse(op + 20, T);
 						SetTimeLapse(op + 30, T);
-						PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 					}
 					else {
 						if (g->sSelect.panel >= 0) {
@@ -3052,7 +3136,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 						SetTimeLapse(op + 20, T);
 						g->sSelect.panel = op;
 						g->sSelect.panel_unk = op;
-						PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.panel_open, g->audio.chnKey);
 					}
 					if(g->sSelect.panel == -1) g->sSelect.panel_unk = op;
 				}
@@ -3146,7 +3230,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 						if (g->txtStruct.readme.show) {
 							ResetTimeLapse(16, T);
 							SetTimeLapse(15, T);
-							PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+							PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						}
 					}
 				}
@@ -3156,7 +3240,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 0, g->sSelect.panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						g->sSelect.is_clicked_tagedit = 1;
 					}
 				}
@@ -3330,7 +3414,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 					ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->gameplay.player[PLAYER_1].gaugeType, OPTION_GAUGE_GROOVE, OPTION_GAUGE_END, g->sSelect.panel) :
 					ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.gaugeType[PLAYER_1], OPTION_GAUGE_GROOVE, OPTION_GAUGE_END, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3341,7 +3425,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 						ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->gameplay.player[PLAYER_2].gaugeType, OPTION_GAUGE_GROOVE, OPTION_GAUGE_END, g->sSelect.panel) :
 						ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.gaugeType[PLAYER_2], OPTION_GAUGE_GROOVE, OPTION_GAUGE_END, g->sSelect.panel);
 					if (isClickSuccess == 2) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -3351,7 +3435,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 42:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.random[PLAYER_1], OPTION_RANDOM_OFF, OPTION_RANDOM_END, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3359,7 +3443,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 43:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.random[PLAYER_2], OPTION_RANDOM_OFF, OPTION_RANDOM_END, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3367,7 +3451,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 44:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.assist[PLAYER_1], 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3375,7 +3459,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 45:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.assist[PLAYER_2], 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break; 
@@ -3383,7 +3467,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 46:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.lanecover[PLAYER_1], 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->config.play.lanecover[PLAYER_2] = g->config.play.lanecover[PLAYER_1];
 					SetObjectStrings_SongSelect(g);
 				}
@@ -3392,7 +3476,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 50:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.m_HIDSUD[PLAYER_1], 0, 3, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3400,7 +3484,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 51:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.m_HIDSUD[PLAYER_2], 0, 3, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3410,7 +3494,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 1, g->sSelect.panel);
 				g->config.play.dpFlip = (iTmp > 0);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3418,7 +3502,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 55:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.hsfix, OPTION_HSFIX_OFF, OPTION_HSFIX_END, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3426,7 +3510,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 56:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.battle, OPTION_BATTLE_OFF, OPTION_BATTLE_END, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3435,7 +3519,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = 1;
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 				}
 
 				if (iTmp == 2) LoopInRange(g->config.play.hsmin, g->config.play.hsmax, g->config.play.hsmargin, &g->config.play.hiSpeed[PLAYER_1]);
@@ -3445,7 +3529,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = 1;
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 				}
 
 				if (iTmp == 2) LoopInRange(g->config.play.hsmin, g->config.play.hsmax, g->config.play.hsmargin, &g->config.play.hiSpeed[PLAYER_2]);
@@ -3457,7 +3541,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 1, g->sSelect.panel);
 				g->config.play.scoreGraph = (iTmp > 0);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3465,7 +3549,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 71:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.play_ghost, 0, 3, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3473,7 +3557,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 72:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.bga, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3481,7 +3565,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 73:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.bgasize, 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3489,7 +3573,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 74:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.judgetiming, -199, 199, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3497,7 +3581,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 75:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.autojudge, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3505,7 +3589,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 76:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.target_percent, 50, 100, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3513,7 +3597,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 77:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.p1_target, 0, 8, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetTarget(g);
 					SetObjectStrings_SongSelect(g);
 				}
@@ -3523,24 +3607,25 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 80:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.system.screenmode, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->is_clicked_screenModeChange = 1;
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
 
-			case 81:
-				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.system.highcolor, 0, 1, g->sSelect.panel);
-				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
-					SetObjectStrings_SongSelect(g);
-				}
+			case 81: {
+				int dummy{};
+				isClickSuccess = ButtonByInput(
+					&sk->drBuf, &sk->otherObject[1].src[i],
+					&sk->otherObject[1].dst[i], T, &g->KeyInput,
+					&dummy, 0, 0, g->sSelect.panel);
 				break;
+			}
 
 			case 82:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.system.vsync, 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetWaitVSyncFlag(g->config.system.vsync);
 					SetObjectStrings_SongSelect(g);
 				}
@@ -3549,7 +3634,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 83:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.replay, 0, 4, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetObjectStrings_SongSelect(g);
 				}
 				break;
@@ -3557,7 +3642,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 90:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->sSelect.bmsList[g->sSelect.cur_song].favorite, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->sSelect.is_tag_edited = 1;
 					g->sSelect.is_coursemaking_done = 1;
 				}
@@ -3634,7 +3719,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = (g->KeyInput.config_button_inMap == op - 100);
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->KeyInput.config_button_inMap = op - 100;
 					if (g->KeyInput.config_keymode == 0) {
 						g->KeyInput.config_button = ConfigButtonFromKeyID7(op - 100);
@@ -3652,7 +3737,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 140:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->KeyInput.config_button, 0, 22, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->KeyInput.config_button_inMap  = ConfigButtonToKeyID7(g->KeyInput.config_button);
 					ProcS_Keyconfig(g);
 				}
@@ -3661,7 +3746,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 141:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->KeyInput.config_button, 0, 11, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->KeyInput.config_button_inMap = ConfigButtonToKeyID9(g->KeyInput.config_button);
 					ProcS_Keyconfig(g);
 				}
@@ -3670,7 +3755,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 142:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->KeyInput.config_button, 0, 18, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->KeyInput.config_button_inMap = ConfigButtonToKeyID5(g->KeyInput.config_button);
 					ProcS_Keyconfig(g);
 				}
@@ -3679,7 +3764,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 143:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->KeyInput.config_keymode, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->KeyInput.config_button_inMap = 0;
 					g->KeyInput.config_button = 0;
 					g->KeyInput.config_key = -1;
@@ -3713,7 +3798,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = (g->KeyInput.config_key == op - 150);
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->KeyInput.config_key = op - 150;
 					ProcS_Keyconfig(g);
 				}
@@ -3742,12 +3827,12 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = (g->skinData.select == op - 170);
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 1, g->sSelect.panel);
 				if(isClickSuccess == 2){
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->skinData.select = op - 170;
 					g->skinData.previewID = g->skinData.skinID[op - 170];
 					if (g->skinData.select == 10) {
 						ReadLR2SoundSet(g, g->skinData.Data[g->skinData.previewID].skinFile, 0);
-						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm);
 					}
 
 					if (g->skinData.select == 5) { 
@@ -3762,19 +3847,22 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = (g->KeyInput.config_key == op - 150);
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, -1, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					if (iTmp == 1) SkinPreviewNext(&g->skinData, (SKINTYPE)g->skinData.select);
 					else if (iTmp == -1) SkinPreviewPrev(&g->skinData, (SKINTYPE)g->skinData.select);
 					SelectSkin(&g->skinData, &g->config.skin.skinFilePath[g->skinData.select]);
 					if (g->skinData.select == 10) { // SOUNDSET
 						ReadLR2SoundSet(g, g->skinData.Data[g->skinData.previewID].skinFile, 0);
-						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm);
 					}
 					else if (g->skinData.select == 11) { // THEME
 						SkinSelect_SoundSet(g,g->skinData.Data[g->skinData.previewID].skinFile);
 						ReadLR2SoundSet(g, g->config.skin.skinFilePath[10], 0);
-						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm);
 					}
+					#ifdef __EMSCRIPTEN__
+					PersistNativeSkinConfig(g);
+					#endif
 					reload_skin_customize_or_something();
 				}
 				break;
@@ -3783,8 +3871,11 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				iTmp = (g->KeyInput.config_key == op - 150);
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &iTmp, 0, 5, (g->sSelect).panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SelectSkin(&g->skinData, g->config.skin.skinFilePath + g->skinData.select);
+					#ifdef __EMSCRIPTEN__
+					PersistNativeSkinConfig(g);
+					#endif
 				}
 				break;
 			case 200:
@@ -3804,7 +3895,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 						if (g->txtStruct.readme.show) {
 							ResetTimeLapse(16, &g->timer1);
 							SetTimeLapse(15, &g->timer1);
-							PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+							PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						}
 					}
 				}
@@ -3857,9 +3948,9 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 					SetTimeLapse(0, &g->timer2);
 					if (g->skinData.select == 10) {
 						ReadLR2SoundSet(g, g->skinData.Data[g->skinData.previewID].skinFile, 0);
-						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.select, g->audio.chnBgm);
 					}
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 				}
 				break;
 			}
@@ -3870,7 +3961,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 					if (g->sSelect.course.count > 0 && g->sSelect.course.isMakingCourse == 1) {
 						ResetTimeLapse(17, &g->timer1);
 						SetTimeLapse(18, &g->timer1);
-						PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 						SetTimeLapse(5, &g->timer1);
 						g->sSelect.cur = 1;
 						g->sSelect.stack_query[1] = g->sSelect.course.return_query;
@@ -3893,7 +3984,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 					if (g->sSelect.course.isMakingCourse == 1) {
 						ResetTimeLapse(17, &g->timer1);
 						SetTimeLapse(18, &g->timer1);
-						PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.panel_close, g->audio.chnKey);
 						g->sSelect.course.count = -1;
 						g->sSelect.course.isMakingCourse = 0;
 						SetTimeLapse(5, &g->timer1);
@@ -3935,7 +4026,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				else {
 					isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->sSelect.bmsList[g->sSelect.cur_song].courseKeys[op-240], 0, 5, g->sSelect.panel);
 					if (isClickSuccess == 2) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						g->sSelect.course.isCourseCreated = 1;
 					}
 				}
@@ -3951,7 +4042,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				else {
 					isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->sSelect.bmsList[g->sSelect.cur_song].courseIR, 0, 1, g->sSelect.panel);
 					if (isClickSuccess == 2) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						g->sSelect.course.isCourseCreated = 1;
 					}
 				}
@@ -3961,7 +4052,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.course.optimumlevel_7, 0, 99, g->sSelect.panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -3970,7 +4061,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.course.maxlevel, 0, 99, g->sSelect.panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -3979,7 +4070,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.course.minlevel, 0, 99, g->sSelect.panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -3988,7 +4079,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.course.bpmrange, 0, 99, g->sSelect.panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -3999,7 +4090,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				g->config.course.maxbpm = iTmp * 10;
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -4010,7 +4101,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				g->config.course.minbpm = iTmp * 10;
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -4019,7 +4110,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.course.stage, 0, 5, g->sSelect.panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -4029,7 +4120,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.course.defaultconnection, 0, 5, (g->sSelect).panel);
 				if (isClickSuccess == 2) {
 					if (g->procSelecter == SCENE_SELECT) {
-						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+						PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 						SetObjectStrings_SongSelect(g);
 					}
 				}
@@ -4037,7 +4128,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 331: // Extension: raja lift
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.play.lift[PLAYER_1], 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->config.play.lift[PLAYER_2] = g->config.play.lift[PLAYER_1];
 					SetObjectStrings_SongSelect(g);
 				}
@@ -4045,7 +4136,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 			case 400:
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &g->config.system.fullscreenfilter, 0, 2, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					SetFullScreenScalingMode(g->config.system.fullscreenfilter, g->config.system.fullscreenfitstretch ? 1 : 0);
 					SetObjectStrings_SongSelect(g);
 				}
@@ -4054,7 +4145,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				int tmp = g->config.system.fullscreenfitstretch ? 1 : 0;
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &tmp, 0, 1, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					g->config.system.fullscreenfitstretch = !g->config.system.fullscreenfitstretch;
 					SetFullScreenScalingMode(g->config.system.fullscreenfilter, g->config.system.fullscreenfitstretch ? 1 : 0);
 					SetObjectStrings_SongSelect(g);
@@ -4069,7 +4160,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 				tmp = hasBindSelected ? g->config.input.axisType[button][bind] : 0;
 				isClickSuccess = ButtonByInput(&sk->drBuf, &sk->otherObject[1].src[i], &sk->otherObject[1].dst[i], T, &g->KeyInput, &tmp, AXISTYPE_STICK, AXISTYPE_LOOPING, g->sSelect.panel);
 				if (isClickSuccess == 2) {
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 					if (hasBindSelected) {
 						g->config.input.axisType[button][bind] = [](int val) {
 							switch (val) {
@@ -4103,7 +4194,7 @@ int SetObjectValue_Button(game *g, skstruct *sk, Timer *T, char flag) {
 						g->net.customIR.SwitchToNextDisplayIr();
 					}
 					SongSelectReloadIrRankings(*g);
-					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey, -1);
+					PlaySound(&g->audio, &g->audio.sysSound.option_change, g->audio.chnKey);
 				}
 				break;
 			}

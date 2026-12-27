@@ -4,6 +4,10 @@
 #include "En_fileutil.h"
 #include "filesystem.h"
 #include "filesystem.h"
+
+#ifdef __EMSCRIPTEN__
+#define fopen web_fopen
+#endif
 bool IsMultibyte(byte ch){
 	/*if (0x80 < ch) {
 		if (ch < 0xa0) return true;

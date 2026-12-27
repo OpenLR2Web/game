@@ -127,6 +127,19 @@ int ReadPlayerScore(CSTR id, CSTR pass, PLAYERSTATISTIC *pstat) {
 	}
 
 	if (MakePlayerStatHash(pstat).isDiff(&MD5inDB)) {
+#ifdef __EMSCRIPTEN__
+		// 1.0.32 seeded an empty checksum on a pristine web profile.
+		// Accept only that exact legacy state. Never reset a damaged profile.
+		PLAYERSTATISTIC empty{};
+		empty.passMD5.assign(&pstat->passMD5);
+		empty.trial = empty.systemversion = 1;
+		if (MD5inDB.length() || MakePlayerStatHash(pstat).isDiff(MakePlayerStatHash(&empty).body)) {
+			MessageBoxA(NULL, "Player statistics failed validation. Restore a known good backup.", "Score error", 0);
+			sqlite3_finalize(stmt);
+			sqlite3_close(scoreDB);
+			return 0;
+		}
+#else
 		pstat->playcount = 0;
 		pstat->clear = 0;
 		pstat->fail = 0;
@@ -149,6 +162,7 @@ int ReadPlayerScore(CSTR id, CSTR pass, PLAYERSTATISTIC *pstat) {
 		pstat->gradeversion = 0;
 		pstat->trialversion = 0;
 		ErrorLogAdd("ハッシュが不正です。プレイヤースコアデータを初期化しました。\n");
+#endif
 	}
 	else {
 		if (pstat->gradeversion != 0) {

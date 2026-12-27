@@ -6,6 +6,11 @@
 #include <string>
 #include <string_view>
 
+#ifdef __EMSCRIPTEN__
+#include <cstdio>
+extern "C" FILE* web_fopen(const char* path, const char* mode);
+#endif
+
 #ifdef _WIN32
 
 #include <windows.h>

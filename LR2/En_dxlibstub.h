@@ -99,16 +99,6 @@ inline int ChangeWindowMode(int Flag) {
   return -1;
 }
 
-inline int GetDirectDrawDeviceNum(void) {
-  ErrorLogFmtAdd("STUB!!! GetDirectDrawDeviceNum()");
-  return -1;
-}
-
-inline int SetUseDirectDrawDeviceIndex(int Index) {
-  ErrorLogFmtAdd("STUB!!! SetUseDirectDrawDeviceIndex(Index=%d)", Index);
-  return -1;
-}
-
 inline int SetMultiThreadFlag(int Flag) {
   ErrorLogFmtAdd("STUB!!! SetMultiThreadFlag(Flag=%d)", Flag);
   return -1;
@@ -136,11 +126,6 @@ inline int SetUseTimeStampFlag(int UseFlag) {
 
 inline int SetUseDirect3DVersion(int Version) {
   ErrorLogFmtAdd("STUB!!! SetUseDirect3DVersion(Version=%d)", Version);
-  return -1;
-}
-
-inline int SetSysCommandOffFlag(int Flag, const char *HookDllPath = nullptr) {
-  ErrorLogFmtAdd("STUB!!! SetSysCommandOffFlag(Flag=%d, HookDllPath=%s)", Flag, HookDllPath ? HookDllPath : "(null)");
   return -1;
 }
 

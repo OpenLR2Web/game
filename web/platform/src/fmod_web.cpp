@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "web_audio_fallback.h"
 #include "web_fs.h"
 
 // ---------------------------------------------------------------------------
@@ -32,6 +33,17 @@ EM_ASYNC_JS(int, js_audio_decode, (const unsigned char* data, int len), {
         return -1;
     }
 });
+EM_ASYNC_JS(void, js_audio_fallback_yield, (), {
+    await new Promise(resolve => setTimeout(resolve, 0));
+});
+EM_ASYNC_JS(int, js_audio_decode_pcm, (const float* interleaved, int frames, int channels, int sampleRate), {
+    const A = globalThis.__lr2Audio;
+    if (!A || !interleaved || frames <= 0 || channels < 1 || channels > 2) return -1;
+    try {
+        const start = interleaved >> 2;
+        return await A.decodePcm(HEAPF32.subarray(start, start + frames * channels), frames, channels, sampleRate);
+    } catch (e) { console.warn('[fmod_web] PCM fallback rejected', e); return -1; }
+});
 EM_JS(int, js_audio_init, (), {
     const A = globalThis.__lr2Audio;
     if (!A) return 0;
@@ -45,6 +57,16 @@ EM_JS(double, js_audio_buffer_duration_ms, (int bufferId), {
     const A = globalThis.__lr2Audio;
     if (!A) return 0.0;
     return A.bufferDurationMs(bufferId);
+});
+EM_JS(double, js_audio_buffer_sample_rate, (int bufferId), {
+    const A = globalThis.__lr2Audio;
+    if (!A) return 44100.0;
+    return A.bufferSampleRate(bufferId);
+});
+EM_JS(int, js_audio_buffer_channels, (int bufferId), {
+    const A = globalThis.__lr2Audio;
+    if (!A) return 2;
+    return A.bufferChannels(bufferId);
 });
 EM_JS(void, js_audio_release, (int bufferId), {
     const A = globalThis.__lr2Audio;
@@ -84,7 +106,7 @@ EM_JS(void, js_audio_channel_group, (int voiceId, int groupId), {
 EM_JS(int, js_audio_group_create, (const char* name), {
     const A = globalThis.__lr2Audio;
     if (!A) return 0;
-    return A.createGroup(name ? UTF8ToString(name) : '');
+    return A.createGroup(name ? UTF8ToString(name) : "");
 });
 EM_JS(void, js_audio_group_parent, (int parentId, int childId), {
     const A = globalThis.__lr2Audio;
@@ -117,6 +139,8 @@ struct FMOD_SYSTEM {
 struct FMOD_SOUND {
     int jsBufferId = -1;
     double lengthMs = 0.0;
+    double sampleRate = 44100.0;
+    int channels = 2;
     bool loop = false;
 };
 
@@ -264,11 +288,32 @@ FMOD_RESULT F_API FMOD_System_CreateSound(FMOD_SYSTEM* system, const char* name_
     if (!name_or_data || !sound) return FMOD_ERR_INVALID_PARAM;
     std::vector<uint8_t> bytes;
     if (!web::ReadFile(name_or_data, bytes)) return FMOD_ERR_FILE_NOTFOUND;
+    if (bytes.size() > 64u * 1024u * 1024u) {
+        fprintf(stderr, "[fmod_web] local audio exceeds 64 MiB decode limit\n");
+        return FMOD_ERR_FORMAT;
+    }
     int bufferId = js_audio_decode(bytes.data(), int(bytes.size()));
-    if (bufferId < 0) return FMOD_ERR_FORMAT;
+    if (bufferId < 0) {
+        openlr2_web::DecodedAudioFallback decoded;
+        std::string error;
+        if (openlr2_web::DecodeAudioFallback(bytes.data(), bytes.size(), decoded, error, []() { js_audio_fallback_yield(); })) {
+            bufferId = js_audio_decode_pcm(decoded.interleaved.data(), int(decoded.frames), int(decoded.channels), int(decoded.sampleRate));
+            if (bufferId >= 0) {
+                fprintf(stderr, "[fmod_web] decoded local fallback %s (%u Hz, %u ch)\n", decoded.format.c_str(), decoded.sampleRate, decoded.channels);
+            } else {
+                error = "Web Audio rejected decoded PCM buffer";
+            }
+        }
+        if (bufferId < 0) {
+            fprintf(stderr, "[fmod_web] unsupported/failed local audio decode: %s\n", error.c_str());
+            return FMOD_ERR_FORMAT;
+        }
+    }
     auto* s = new FMOD_SOUND();
     s->jsBufferId = bufferId;
     s->lengthMs = js_audio_buffer_duration_ms(bufferId);
+    s->sampleRate = js_audio_buffer_sample_rate(bufferId);
+    s->channels = js_audio_buffer_channels(bufferId);
     s->loop = (mode & FMOD_LOOP_NORMAL) != 0;
     *sound = s;
     return FMOD_OK;
@@ -360,8 +405,8 @@ FMOD_RESULT F_API FMOD_Sound_Unlock(FMOD_SOUND* sound, void* ptr1, void* ptr2, u
 
 FMOD_RESULT F_API FMOD_Sound_GetDefaults(FMOD_SOUND* sound, float* frequency, int* priority)
 {
-    (void)sound;
-    if (frequency) *frequency = 44100.0f;
+    if (!sound) return FMOD_ERR_INVALID_PARAM;
+    if (frequency) *frequency = static_cast<float>(sound->sampleRate);
     if (priority) *priority = 128;
     return FMOD_OK;
 }
@@ -370,7 +415,13 @@ FMOD_RESULT F_API FMOD_Sound_GetLength(FMOD_SOUND* sound, unsigned int* length, 
 {
     if (!sound || !length) return FMOD_ERR_INVALID_PARAM;
     if (lengthtype == FMOD_TIMEUNIT_MS) *length = static_cast<unsigned int>(sound->lengthMs + 0.5);
-    else *length = static_cast<unsigned int>(sound->lengthMs * 44.1 + 0.5);
+    else if (lengthtype == FMOD_TIMEUNIT_PCM) {
+        *length = static_cast<unsigned int>(sound->lengthMs * sound->sampleRate / 1000.0 + 0.5);
+    }
+    else if (lengthtype == FMOD_TIMEUNIT_PCMBYTES) {
+        *length = static_cast<unsigned int>(sound->lengthMs * sound->sampleRate / 1000.0 * sound->channels * 2.0 + 0.5);
+    }
+    else *length = static_cast<unsigned int>(sound->lengthMs * sound->sampleRate / 1000.0 + 0.5);
     return FMOD_OK;
 }
 
@@ -380,7 +431,7 @@ FMOD_RESULT F_API FMOD_Sound_GetFormat(FMOD_SOUND* sound, FMOD_SOUND_TYPE* type,
     (void)sound;
     if (type) *type = FMOD_SOUND_TYPE_UNKNOWN;
     if (format) *format = FMOD_SOUND_FORMAT_PCM16;
-    if (channels) *channels = 2;
+    if (channels) *channels = sound ? sound->channels : 2;
     if (bits) *bits = 16;
     return FMOD_OK;
 }
@@ -429,7 +480,13 @@ FMOD_RESULT F_API FMOD_Channel_GetPosition(FMOD_CHANNEL* channel, unsigned int* 
     if (!channel || !position) return FMOD_ERR_INVALID_PARAM;
     double ms = channel->voiceId > 0 ? js_audio_voice_position_ms(channel->voiceId) : 0.0;
     if (postype == FMOD_TIMEUNIT_MS) *position = static_cast<unsigned int>(ms < 0 ? 0 : ms);
-    else *position = static_cast<unsigned int>(ms * 44.1);
+    else if (postype == FMOD_TIMEUNIT_PCMBYTES && channel->sound) {
+        *position = static_cast<unsigned int>(ms * channel->sound->sampleRate / 1000.0 * channel->sound->channels * 2.0);
+    }
+    else if (channel->sound) {
+        *position = static_cast<unsigned int>(ms * channel->sound->sampleRate / 1000.0);
+    }
+    else *position = 0;
     return FMOD_OK;
 }
 

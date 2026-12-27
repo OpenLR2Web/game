@@ -1,0 +1,696 @@
+"""Private loopback regression. Python >=3.11, playwright, sandboxed Chromium."""
+
+import argparse, base64, functools, io, json, os, shutil, sqlite3, tempfile, threading, time, zipfile
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from PIL import Image
+import numpy as np
+from preview_fixture import (
+    PREVIEW_STRESS_PATH,
+    build_preview_stress_chart,
+    find_indexed_preview_chart,
+)
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("stock", type=Path)
+parser.add_argument("--fonts", type=Path)
+parser.add_argument(
+    "--site", type=Path, default=Path(__file__).resolve().parents[1] / "web/site"
+)
+parser.add_argument("--out", type=Path, default=Path("smoke-results"))
+parser.add_argument(
+    "--profile", choices=["legacy", "fresh", "settings"], default="legacy"
+)
+parser.add_argument(
+    "--play", choices=["5", "7"], help="also drive stock selection with Enter"
+)
+parser.add_argument(
+    "--chromium", type=Path,
+    default=Path(os.environ["PLAYWRIGHT_CHROMIUM"]) if os.environ.get("PLAYWRIGHT_CHROMIUM") else None,
+    help="sandboxed Chromium executable (defaults to system chromium)",
+)
+parser.add_argument(
+    "--menu-tests", action="store_true",
+    help="click the stock native key-config and skin/sound menu entries and capture their scenes",
+)
+parser.add_argument(
+    "--preview-stress", action="store_true",
+    help="load a large synthetic silent BMS in the stock select scene and sample presented frames",
+)
+args = parser.parse_args()
+args.out.mkdir(parents=True, exist_ok=True)
+start = time.monotonic()
+result = {"profile": args.profile, "pass": False, "stage": "fixture"}
+logs = []
+score = "LR2files/Database/Score/player.db"
+with zipfile.ZipFile(args.stock) as stock_zip:
+    result["available_soundsets"] = sum(
+        name.lower().endswith(".lr2ss") for name in stock_zip.namelist()
+    )
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def read(page, path):
+    return bytes(page.evaluate("p=>Array.from(LR2Storage.readFile(p))", path))
+
+
+def db(data):
+    con = sqlite3.connect(":memory:")
+    con.deserialize(data)
+    require(
+        con.execute("pragma integrity_check").fetchone() == ("ok",), "SQLite integrity"
+    )
+    return con
+
+
+def run(page, url, archive):
+    page.on("console", lambda m: logs.append(m.text))
+    page.on("console", lambda m: print(m.text[:180], flush=True))
+    page.on("pageerror", lambda e: logs.append("PAGEERROR " + str(e) + str(e.stack)))
+    page.on(
+        "response",
+        lambda r: (
+            result.update(wasm=[r.status, r.headers.get("content-type")])
+            if r.url.endswith("/openlr2.wasm")
+            else None
+        ),
+    )
+    page.set_default_timeout(30000)
+    result["stage"] = "launcher"
+    page.goto(url)
+    page.wait_for_selector("#boot-import")
+    result["webgl2"] = page.evaluate(
+        "!!document.createElement('canvas').getContext('webgl2')"
+    )
+    if args.profile != "fresh":
+        page.click("#btn-settings")
+        page.get_by_text("Save native settings", exact=True).click()
+        page.get_by_text("Saved to LR2files/Config.", exact=False).wait_for()
+        page.get_by_text("Close", exact=True).click()
+        if args.profile == "legacy":
+            # Recreate settings saved by 1.0.32 before first startup.
+            page.evaluate("""() => {
+              const p='LR2files/Config/config.xml';
+              const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile(p));
+              if(!LR2App.module.ccall('web_write_config_utf8','number',['string','string'],
+                [p,xml.replace(/<player>[\\s\\S]*?<\\/player>/i,'')])) throw Error('config');
+            }""")
+    result["stage"] = "stock ZIP import"
+    with page.expect_file_chooser() as picker:
+        page.click("#boot-import")
+    picker.value.set_files(archive)
+    page.wait_for_selector("#boot-start", timeout=60000)
+    result["missing"] = page.evaluate("LR2Storage.missingAssetFiles()")
+    result["theme_audio_files"] = page.evaluate("""() => [
+      'LR2files/Bgm/LR2 ver sta/select.wav',
+      'LR2files/Bgm/LR2 ver sta/decide.wav',
+      'LR2files/Sound/lr2.lr2ss'
+    ].map(path => ({path, exists: LR2Storage.exists(path)}))""")
+    require(
+        not result["missing"] and not page.evaluate("p=>LR2Storage.exists(p)", score),
+        "fixture not fresh",
+    )
+    require(all(item["exists"] for item in result["theme_audio_files"]), "stock theme audio fixture")
+    if args.preview_stress:
+        stress_path, stress_chart, stress_slots = build_preview_stress_chart()
+        page.evaluate(
+            "([p,s])=>LR2Storage.writeFile(p,new TextEncoder().encode(s))",
+            [stress_path, stress_chart],
+        )
+        result["preview_stress_fixture"] = {
+            "path": stress_path,
+            "title": "000 PreviewStress",
+            "lines": len(stress_chart.splitlines()),
+            "bytes": len(stress_chart.encode("utf-8")),
+            "synthetic_note_slots": stress_slots,
+        }
+    # Write stress file first so the native folder scanner inserts it ahead of
+    # the two smoke charts; its numeric title also sorts first in title order.
+    for mode in [5, 7]:
+        chart = f"#PLAYER 1\n#TITLE CloudSmoke{mode}\n#BPM 120\n#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n#0021{5 if mode==5 else 9}:0001\n"
+        page.evaluate(
+            "([p,s])=>LR2Storage.writeFile(p,new TextEncoder().encode(s))",
+            [f"LR2files/BMS/Smoke/{mode}.bms", chart],
+        )
+    for attempt in range(1 if args.preview_stress else 2):
+        result["stage"] = f"native start {attempt+1}"
+        offset = len(logs)
+        page.click("#boot-start")
+        for _ in range(180):
+            page.wait_for_timeout(250)
+            if any(
+                any(
+                    x in line
+                    for x in [
+                        "MessageBoxA:",
+                        "PAGEERROR",
+                        "Aborted(",
+                        "engine failed",
+                        "ハッシュが不正",
+                    ]
+                )
+                for line in logs[offset:]
+            ):
+                raise RuntimeError("native error: " + str(logs[-6:]))
+            if any("Database check finished" in line for line in logs[offset:]):
+                break
+        else:
+            raise RuntimeError("database scan timeout")
+        result["stage"] = "SQLite verification"
+        data = read(page, score)
+        con = db(data)
+        require(
+            con.execute(
+                "select id,systemversion,length(scorehash) from player"
+            ).fetchall()
+            == [("player", 1, 32)],
+            "player",
+        )
+        for name, count in [("player", 27), ("score", 24), ("imported_score", 24)]:
+            require(
+                len(con.execute(f"pragma table_info({name})").fetchall()) == count, name
+            )
+        songs = db(read(page, "LR2files/Database/song.db"))
+        if args.preview_stress:
+            stress_rows = songs.execute(
+                "select title,path,mode from song where path=?",
+                (PREVIEW_STRESS_PATH,),
+            ).fetchall()
+            stress_row = find_indexed_preview_chart(stress_rows)
+            require(stress_row is not None, "synthetic preview chart missing from native song database")
+            result["preview_stress_database_row"] = stress_row
+        result["charts"] = songs.execute(
+            "select title,mode from song where title like 'CloudSmoke%' order by title"
+        ).fetchall()
+        require(
+            result["charts"] == [("CloudSmoke5", 5), ("CloudSmoke7", 7)],
+            "silent BMS scan",
+        )
+        result["stage"] = "WebGL frames"
+        require(result["webgl2"], "WebGL2 unavailable")
+        page.keyboard.press("Enter", delay=450)
+        page.wait_for_function("() => (window.__lr2Perf.getStats()?.frames||0)>10")
+        result["audio"] = page.evaluate("__lr2Audio.state")
+        result["audio_runtime"] = page.evaluate("__lr2Audio.inspectState()")
+        audio_errors = [line for line in logs[offset:] if "音声ファイルが見つかりません。LR2files/Bgm/*/select.wav" in line]
+        result["select_bgm_resolution"] = "missing" if audio_errors else "loaded"
+        require(not audio_errors, "native select BGM wildcard was not resolved")
+        active_voices = [voice for voice in result["audio_runtime"]["voices"] if voice["active"]]
+        require(result["audio_runtime"]["buffers"], "local BGM/soundset did not decode any audio buffers")
+        require(active_voices, "native select scene has no active Web Audio source")
+        initial_voice = active_voices[0]
+        page.wait_for_timeout(220)
+        advanced = page.evaluate("id => __lr2Audio.voicePositionMs(id)", initial_voice["id"])
+        result["audio_timeline"] = {
+            "buffer_id": initial_voice["bufferId"], "group": initial_voice["group"],
+            "loop": initial_voice["loop"], "duration_ms": initial_voice["durationMs"],
+            "position_before_ms": initial_voice["positionMs"], "position_after_ms": advanced,
+        }
+        require(advanced != initial_voice["positionMs"], "native BGM source timeline did not advance")
+        result["scene"] = json.loads(read(page, "nowstate.json"))["state"]
+        require(result["scene"] == "select", "native select")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(1800)
+        page.screenshot(path=args.out / f"start{attempt}.png")
+        result["frames"] = page.evaluate("__lr2Perf.getStats().frames")
+        # Rapid native row changes provoke preview cancellation/reparse. Sample
+        # the actual WebGL canvas and reject a near-black flash during the work.
+        page.keyboard.press("ArrowDown", delay=60)
+        canvas_box = page.locator("canvas").bounding_box()
+        frame_samples = []
+        for sample in range(12):
+            shot = Image.open(io.BytesIO(page.screenshot(type="png"))).convert("RGB")
+            crop = shot.crop((int(canvas_box["x"]), int(canvas_box["y"]),
+                              int(canvas_box["x"] + canvas_box["width"]),
+                              int(canvas_box["y"] + canvas_box["height"])))
+            pixels = np.asarray(crop)
+            frame_samples.append(round(float(np.mean(np.max(pixels, axis=2) <= 12)), 4))
+            if sample % 2 == 0:
+                page.keyboard.press("ArrowDown", delay=30)
+            page.wait_for_timeout(80)
+        result["preview_frame_samples"] = frame_samples
+        result["preview_black_frame_max_fraction"] = max(frame_samples)
+        result["preview_frame_timing"] = page.evaluate("__lr2Perf.getStats()")
+        require(max(frame_samples) < 0.98, "native select canvas rendered a near-black frame during preview/rapid-scroll work")
+        if attempt:
+            require(data == seed, "existing database changed")
+            break
+        con.execute("insert into score(hash,playcount) values('smoke',17)")
+        con.commit()
+        seed = con.serialize()
+        await_persist = """async ([path,bytes])=>{LR2Storage.writeFile(path,new Uint8Array(bytes));await LR2Storage.persist()}"""
+        page.evaluate(await_persist, [score, list(seed)])
+        result["stage"] = "IndexedDB reload"
+        page.reload()
+        page.wait_for_selector("#boot-start")
+        require(read(page, score) == seed, "score did not persist")
+        logs.append("--- reload ---")
+    result["passed_reload"] = True
+    if args.preview_stress:
+        result["stage"] = "native preview stress route"
+        def state_now():
+            return json.loads(read(page, "nowstate.json"))
+        def click_logical(x, y):
+            point = page.evaluate("""([x,y]) => {
+              const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+              return {x:r.left+(v.x+x*v.w/640)*r.width/c.width,
+                y:r.top+(v.y+y*v.h/480)*r.height/c.height};
+            }""", [x, y])
+            page.mouse.click(point["x"], point["y"], delay=100)
+        # The regular reload regression ends at the launcher. Re-enter the
+        # native engine so this stress case exercises the rendered select scene.
+        start_offset = len(logs)
+        page.click("#boot-start")
+        for _ in range(180):
+            page.wait_for_timeout(250)
+            if any("Database check finished" in line for line in logs[start_offset:]):
+                break
+        else:
+            raise RuntimeError("native start for preview stress timed out")
+        page.wait_for_timeout(700)
+        page.keyboard.press("Enter", delay=450)
+        page.wait_for_timeout(800)
+        require(state_now()["state"] == "select", "preview stress native select did not open")
+        # Select the stock BMS category and open its folder using the actual
+        # rendered native controls. The stress path/title was inserted first
+        # and is asserted in the native song DB before entering this route.
+        click_logical(470, 45)
+        page.wait_for_timeout(250)
+        route = [state_now()]
+        cdp = page.context.new_cdp_session(page)
+        screencast_frames = []
+        def capture_native_frame(event):
+            if len(screencast_frames) < 600:
+                screencast_frames.append({
+                    "at": time.monotonic(),
+                    "data": event["data"],
+                })
+            cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+        cdp.on("Page.screencastFrame", capture_native_frame)
+        cdp.send("Page.startScreencast", {
+            "format": "png", "maxWidth": 320, "maxHeight": 240, "everyNthFrame": 1,
+        })
+        page.evaluate("""() => {
+          window.__previewLongTasks=[];
+          window.__previewObserverReady=false;
+          if('PerformanceObserver' in window) {
+            const observer=new PerformanceObserver(list=>window.__previewLongTasks.push(
+              ...list.getEntries().map(entry=>({
+                startTime:entry.startTime,
+                duration:entry.duration,
+                attribution:(entry.attribution||[]).map(a=>({
+                  name:a.name,containerType:a.containerType,
+                  containerName:a.containerName,containerId:a.containerId
+                }))
+              }))));
+            try {
+              observer.observe({type:'longtask',buffered:true});
+              window.__previewObserver=observer;
+              window.__previewObserverReady=true;
+            } catch (_) {}
+          }
+        }""")
+        preview_log_start = len(logs)
+        # Open the actual native BMS root and then its visible Smoke folder;
+        # the stress chart sorts first in that folder. These are rendered
+        # select-scene keyboard actions, not direct engine calls.
+        page.keyboard.press("Enter", delay=100)
+        page.wait_for_timeout(400)
+        route.append(state_now())
+        page.keyboard.press("Enter", delay=100)
+        page.wait_for_timeout(400)
+        route.append(state_now())
+        parse_finished = False
+        for _ in range(1200):
+            page.wait_for_timeout(50)
+            fresh_preview_logs = logs[preview_log_start:]
+            stress_index = next((i for i, line in enumerate(fresh_preview_logs)
+                                 if f"ParseBmsFile({PREVIEW_STRESS_PATH})" in line), -1)
+            if (stress_index >= 0 and
+                    any("BMSを読み込みました。" in line for line in fresh_preview_logs[stress_index + 1:])):
+                parse_finished = True
+                break
+        cancel_serial_before = page.evaluate("__lr2Host.previewCancelSerial")
+        cancel_log_start = len(logs)
+        page.keyboard.press("ArrowDown", delay=50)
+        page.wait_for_timeout(100)
+        page.keyboard.press("ArrowDown", delay=50)
+        page.wait_for_timeout(500)
+        cancel_serial_after = page.evaluate("__lr2Host.previewCancelSerial")
+        cdp.send("Page.stopScreencast")
+        result["preview_route"] = route
+        result["preview_selected_state"] = state_now()
+        page.screenshot(path=args.out / "preview-stress-selected.png")
+        viewport = page.viewport_size
+        canvas_box = page.locator("canvas").bounding_box()
+        frame_samples = []
+        for sample in screencast_frames:
+            shot = Image.open(io.BytesIO(base64.b64decode(sample["data"]))).convert("RGB")
+            sx = shot.width / viewport["width"]
+            sy = shot.height / viewport["height"]
+            crop = shot.crop((int(canvas_box["x"] * sx), int(canvas_box["y"] * sy),
+                              int((canvas_box["x"] + canvas_box["width"]) * sx),
+                              int((canvas_box["y"] + canvas_box["height"]) * sy)))
+            pixels = np.asarray(crop)
+            frame_samples.append({
+                "elapsed_ms": round((sample["at"] - screencast_frames[0]["at"]) * 1000, 1),
+                "near_black_fraction": round(float(np.mean(np.max(pixels, axis=2) <= 12)), 4),
+            })
+        result["preview_stress_samples"] = frame_samples
+        result["preview_stress_black_max_fraction"] = max(x["near_black_fraction"] for x in frame_samples)
+        result["preview_stress_parse_finished"] = parse_finished
+        result["preview_stress_parse_outcome"] = (
+            "completed before scroll" if parse_finished
+            else "still active at the end of the preview wait window; rapid native scroll cancellation was issued"
+        )
+        result["preview_cancel_serial"] = {
+            "before": cancel_serial_before, "after": cancel_serial_after,
+            "delta": (cancel_serial_after - cancel_serial_before) & 0xFFFFFFFF,
+        }
+        result["preview_cancel_logs"] = logs[cancel_log_start:]
+        result["preview_stress_screencast_frames"] = len(frame_samples)
+        intervals = [b["elapsed_ms"] - a["elapsed_ms"] for a, b in zip(frame_samples, frame_samples[1:])]
+        result["preview_stress_frame_interval_ms"] = {
+            "mean": round(float(np.mean(intervals)), 1) if intervals else None,
+            "p95": round(float(np.percentile(intervals, 95)), 1) if intervals else None,
+            "max": round(float(max(intervals)), 1) if intervals else None,
+        }
+        long_tasks = page.evaluate("window.__previewLongTasks || []")
+        result["preview_longtask_observer_ready"] = page.evaluate("window.__previewObserverReady === true")
+        durations = [entry["duration"] for entry in long_tasks]
+        result["preview_stress_long_tasks"] = {
+            "count": len(durations),
+            "max_ms": round(max(durations, default=0), 1),
+            "p95_ms": round(float(np.percentile(durations, 95)), 1) if durations else 0,
+        }
+        result["preview_stress_long_task_max_ms"] = result["preview_stress_long_tasks"]["max_ms"]
+        result["preview_stress_frame_timing"] = page.evaluate("__lr2Perf.getStats()")
+        result["preview_stress_parse_lines"] = [
+            line for line in logs if f"ParseBmsFile({PREVIEW_STRESS_PATH})" in line
+        ]
+        page.screenshot(path=args.out / "preview-stress-after.png")
+        require(result["preview_stress_parse_lines"], "native preview did not parse the stress chart")
+        require(result["preview_cancel_serial"]["delta"] >= 2,
+                "native rapid scroll did not issue preview cancellation inputs")
+        require(len(frame_samples) >= 10, "native compositor screencast did not capture preview frames")
+        require(state_now()["state"] == "select", "preview stress left the native select scene")
+        require(result["preview_longtask_observer_ready"], "browser long-task observer is unavailable")
+        require(result["preview_stress_black_max_fraction"] < 0.98,
+                "native preview presented a near-black frame during heavy parsing")
+        require(result["preview_stress_long_task_max_ms"] < 50,
+                "a browser long task of 50 ms or more occurred during preview stress")
+    if args.play:
+        result["stage"] = "keyboard play"
+        play_offset = len(logs)
+        if args.play == "5":
+            # Fresh profile may start on TABLES; select visible BMS then descend.
+            point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+              return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")
+            page.mouse.click(point["x"], point["y"], delay=100)
+            page.wait_for_timeout(250)
+            for _ in range(3):
+                page.keyboard.press("Enter", delay=130)
+                page.wait_for_timeout(650)
+                if json.loads(read(page, "nowstate.json"))["state"] == "play":
+                    break
+        else:
+            # The stock New Song folder advances to 7-key on the second row.
+            page.keyboard.press("Enter", delay=130)
+            page.wait_for_timeout(1100)
+            page.keyboard.press("ArrowDown", delay=100)
+            page.wait_for_timeout(600)
+            page.keyboard.press("Enter", delay=130)
+            page.wait_for_timeout(1100)
+            if json.loads(read(page, "nowstate.json"))["state"] != "play":
+                page.keyboard.press("ArrowDown", delay=100)
+                page.wait_for_timeout(250)
+                page.keyboard.press("Enter", delay=130)
+                page.wait_for_timeout(1100)
+        page.screenshot(path=args.out / "selected-play-entry.png")
+        for _ in range(40):
+            state = json.loads(read(page, "nowstate.json"))
+            result["play_state"] = state
+            if state["state"] == "play":
+                break
+            page.wait_for_timeout(250)
+        require(state["state"] == "play", "play scene not reached")
+        # Main.cpp writes bmsList[0] metadata even when another song is active.
+        # Verify the selected parser input and key-specific stock skin instead.
+        page.wait_for_timeout(3000)
+        played = logs[play_offset:]
+        parsed = [line for line in played if "ParseBmsFile(" in line]
+        require(parsed and f"Smoke/{args.play}.bms)" in parsed[-1], "wrong chart")
+        require(
+            any(f"play_{args.play}.lr2skin" in line for line in played),
+            "wrong play skin",
+        )
+        require(
+            not any("PAGEERROR" in line or "Aborted(" in line for line in played),
+            "play error",
+        )
+        result["verified_mode"] = int(args.play)
+        page.screenshot(path=args.out / "play.png")
+    if args.menu_tests:
+        result["stage"] = "native menu scenes"
+        def click_logical(x, y):
+            point = page.evaluate("""([x,y]) => {
+              const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+              return {x:r.left+(v.x+x*v.w/640)*r.width/c.width,
+                y:r.top+(v.y+y*v.h/480)*r.height/c.height,view:v};
+            }""", [x, y])
+            page.mouse.click(point["x"], point["y"], delay=160)
+            point["input"] = page.evaluate("({x:__lr2Input.host.mouseX,y:__lr2Input.host.mouseY,buttons:__lr2Input.host.mouseButtons})")
+            return point
+        def state_name():
+            return json.loads(read(page, "nowstate.json"))["state"]
+        def wait_state(expected):
+            for _ in range(40):
+                if state_name() == expected:
+                    return
+                page.wait_for_timeout(250)
+            raise RuntimeError("native scene did not reach " + expected + "; current=" + state_name())
+        # Match the rendered stock panel labels: left Key Config is op 13;
+        # right Skin/Sound is op 14. Verify the real scene after each click.
+        result["system_option_click"] = click_logical(97, 435)
+        page.wait_for_timeout(900)
+        result["native_pointer_after_system_click"] = page.evaluate("({x:__lr2Input.host.mouseX,y:__lr2Input.host.mouseY,buttons:__lr2Input.host.mouseButtons})")
+        page.screenshot(path=args.out / "system-option-open.png")
+        # The rendered 1P Key Config button sits left of Skin/Sound. Use its
+        # center after the panel has completed its open animation.
+        click_logical(132, 365)
+        page.wait_for_timeout(300)
+        page.screenshot(path=args.out / "system-option-keyconfig-click.png")
+        wait_state("keyconfig")
+        page.screenshot(path=args.out / "keyconfig-labeled-button.png")
+        result["keyconfig_label_scene"] = state_name()
+        keymap_path = "LR2files/Config/openlr2-keyconfig.xml"
+        keymap_before = read(page, keymap_path) if page.evaluate("p=>LR2Storage.exists(p)", keymap_path) else b""
+        click_logical(90, 337)  # native 1P key 1 cell in the visible stock grid
+        page.keyboard.press("a")
+        page.wait_for_timeout(400)
+        keymap_after = read(page, keymap_path)
+        result["key_mapping_changed"] = len(keymap_after) > 0 and keymap_after != keymap_before
+        require(result["key_mapping_changed"], "native key mapping edit did not persist to the key config file")
+        page.keyboard.press("Escape")
+        wait_state("select")
+        # Re-open the native system panel after returning from Key Config.
+        click_logical(97, 435)
+        page.wait_for_timeout(600)
+        page.screenshot(path=args.out / "system-option-after-keyconfig.png")
+        click_logical(240, 365)
+        wait_state("skinselect")
+        page.wait_for_timeout(500)
+        page.screenshot(path=args.out / "skinselect.png")
+        result["skinselect_scene"] = state_name()
+        config_value = lambda name: page.evaluate("""name => {
+          const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          const match=xml.match(new RegExp('<'+name+'>([^<]*)</'+name+'>','i'));
+          return match ? match[1] : '';
+        }""", name)
+        decide_before = config_value("decide")
+        result["decide_skin_before"] = decide_before
+        click_logical(95, 329)  # stock Decide row
+        page.wait_for_timeout(300)
+        page.screenshot(path=args.out / "skinselect-decide-before.png")
+        click_logical(500, 160)  # right half of native preview: next decide skin
+        page.wait_for_timeout(500)
+        decide_after = config_value("decide")
+        result["decide_skin_after"] = decide_after
+        require(decide_before != decide_after, "native Decide skin selection did not change")
+        require("decide" in decide_after.lower(), "native Decide skin path is unexpected")
+        page.screenshot(path=args.out / "skinselect-decide-after.png")
+        click_logical(95, 431)  # stock Soundset row
+        page.wait_for_timeout(400)
+        result["soundset_path"] = config_value("soundset")
+        require("lr2.lr2ss" in result["soundset_path"].lower(), "stock soundset was not selected")
+        page.screenshot(path=args.out / "skinselect-soundset.png")
+        soundset_custom_path = page.evaluate("""path => {
+          const bytes=LR2Storage.readFile(path);
+          const xml=new TextDecoder('shift_jis').decode(bytes);
+          const match=xml.match(/#CUSTOMFILE,[^,]*SELECT BGM,([^,]*),([^,]*),/i);
+          if(!match) throw Error('stock soundset has no SELECT BGM custom file');
+          const hash=LR2MD5.hex(path);
+          const customPath=`LR2files/SkinCustomize/${hash}.xml`;
+          const custom=LR2Storage.exists(customPath)
+            ? new TextDecoder('shift_jis').decode(LR2Storage.readFile(customPath)) : '';
+          const selected=custom.match(/<filename_0>([^<]*)<\\/filename_0>/i);
+          return {path:customPath, wildcard:match[1], initial:selected?selected[1]:'', xml};
+        }""", result["soundset_path"])
+        result["soundset_bgm_custom"] = {
+            "path": soundset_custom_path["path"],
+            "wildcard": soundset_custom_path["wildcard"],
+            "initial": soundset_custom_path["initial"],
+        }
+        require("Bgm" in soundset_custom_path["wildcard"], "unexpected stock BGM wildcard")
+        # This is the visible native SELECT BGM row's right-arrow. The native
+        # menu, not a test-only operation ID, chooses the next directory.
+        for _ in range(5):
+            page.mouse.click(*(
+                lambda point: (point["x"], point["y"])
+            )(page.evaluate("""([x,y]) => {
+              const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+              return {x:r.left+(v.x+x*v.w/640)*r.width/c.width,
+                y:r.top+(v.y+y*v.h/480)*r.height/c.height};
+            }""", [480, 363])), delay=120)
+            page.wait_for_timeout(250)
+            custom_xml = page.evaluate("p=>new TextDecoder('shift_jis').decode(LR2Storage.readFile(p))", soundset_custom_path["path"])
+            match = __import__("re").search(r"<filename_0>([^<]*)</filename_0>", custom_xml, __import__("re").I)
+            result["soundset_bgm_selected"] = match.group(1) if match else ""
+            if result["soundset_bgm_selected"] and result["soundset_bgm_selected"].lower() not in ("random", soundset_custom_path["initial"].lower()):
+                break
+        require(result.get("soundset_bgm_selected", "").lower() not in ("", "random"),
+                "native SELECT BGM control did not choose a local folder")
+        require(result["soundset_bgm_selected"].lower() != soundset_custom_path["initial"].lower(),
+                "native SELECT BGM control did not change the saved variant")
+        page.evaluate("() => LR2Storage.persist()")
+        page.keyboard.press("Escape")
+        wait_state("select")
+        page.wait_for_timeout(800)
+        def active_bgm():
+            return page.evaluate("""() => {
+              const state=__lr2Audio.inspectState();
+              return state.voices.find(v=>v.active && v.group==='bgm') || null;
+            }""")
+        bgm = active_bgm()
+        result["active_bgm_after_native_selection"] = bgm
+        require(bgm and result["soundset_bgm_selected"].lower() in bgm["sourcePath"].lower(),
+                "native BGM choice did not resolve to its local select.wav")
+        require(bgm["loop"], "native select BGM is not looping")
+        loop_wait_ms = int(bgm["durationMs"]) + 500
+        expected_loop_position = (bgm["positionMs"] + loop_wait_ms) % bgm["durationMs"]
+        page.wait_for_timeout(loop_wait_ms)
+        bgm_later = active_bgm()
+        result["active_bgm_after_loop_wait"] = bgm_later
+        result["expected_bgm_position_after_loop_ms"] = round(expected_loop_position, 1)
+        require(bgm_later and bgm_later["sourcePath"] == bgm["sourcePath"] and bgm_later["loop"],
+                "native BGM path changed during a loop")
+        require(bgm_later["bufferId"] == bgm["bufferId"] and
+                abs(bgm_later["positionMs"] - expected_loop_position) < 1200,
+                "native BGM source did not remain fixed through a loop boundary")
+        page.evaluate("() => LR2Storage.persist()")
+        page.reload()
+        page.wait_for_selector("#boot-start")
+        result["persisted_decide_skin"] = config_value("decide")
+        result["persisted_soundset"] = config_value("soundset")
+        require(result["persisted_decide_skin"] == decide_after, "selected Decide skin did not persist across reload")
+        require(result["persisted_soundset"] == result["soundset_path"], "selected soundset did not persist across reload")
+        custom_after_reload = page.evaluate("p=>new TextDecoder('shift_jis').decode(LR2Storage.readFile(p))", soundset_custom_path["path"])
+        reload_match = __import__("re").search(r"<filename_0>([^<]*)</filename_0>", custom_after_reload, __import__("re").I)
+        result["persisted_bgm_variant"] = reload_match.group(1) if reload_match else ""
+        require(result["persisted_bgm_variant"] == result["soundset_bgm_selected"],
+                "native BGM variant did not persist across reload")
+        start_offset = len(logs)
+        page.click("#boot-start")
+        for _ in range(180):
+            page.wait_for_timeout(250)
+            if any("Database check finished" in line for line in logs[start_offset:]):
+                break
+        else:
+            raise RuntimeError("native restart after skin persistence timed out")
+        page.wait_for_timeout(700)
+        page.keyboard.press("Enter", delay=450)
+        page.wait_for_timeout(1200)
+        wait_state("select")
+        page.wait_for_timeout(1200)
+        result["active_bgm_after_engine_reload"] = active_bgm()
+        require(result["active_bgm_after_engine_reload"] and
+                result["soundset_bgm_selected"].lower() in result["active_bgm_after_engine_reload"]["sourcePath"].lower(),
+                "persisted native BGM variant did not play after engine reload")
+        # The launcher starts in song select with the system panel closed.
+        click_logical(97, 435)
+        page.wait_for_timeout(600)
+        page.screenshot(path=args.out / "system-option-after-reload.png")
+        click_logical(130, 365)
+        wait_state("keyconfig")
+        page.wait_for_timeout(500)
+        page.screenshot(path=args.out / "keyconfig.png")
+        result["keyconfig_scene"] = state_name()
+        page.keyboard.press("Escape")
+        wait_state("select")
+    result["stage"] = "damaged database"
+    page.reload()
+    page.wait_for_selector("#boot-start")
+    damaged = b"not a database"
+    page.evaluate(await_persist, [score, list(damaged)])
+    page.click("#boot-start")
+    page.wait_for_selector("#boot-body .error", timeout=6000)
+    require(read(page, score) == damaged, "damaged file was overwritten")
+    result.update(stage="complete", rejected_corrupt=True)
+    result["pass"] = True
+
+
+try:
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        root = Path(tmp) / "www"
+        root.mkdir()
+        (root / "OpenLR2-Web").symlink_to(args.site.resolve())
+        archive = Path(tmp) / "stock.zip"
+        if args.fonts:
+            shutil.copyfile(args.stock, archive)
+            with zipfile.ZipFile(archive, "a") as out, zipfile.ZipFile(
+                args.fonts
+            ) as fonts:
+                for name in fonts.namelist():
+                    if name.lower().endswith((".lr2font", ".tga")):
+                        out.writestr(
+                            name, fonts.read(name), compress_type=zipfile.ZIP_DEFLATED
+                        )
+        else:
+            archive = args.stock.resolve()
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            functools.partial(SimpleHTTPRequestHandler, directory=root),
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        result["stage"] = "browser"
+        browser = pw.chromium.launch(
+            executable_path=str(args.chromium) if args.chromium else shutil.which("chromium"),
+            chromium_sandbox=True,
+        )
+        page = browser.new_page()
+        try:
+            run(
+                page,
+                f"http://127.0.0.1:{server.server_port}/OpenLR2-Web/index.html?debugperf=1",
+                archive,
+            )
+        except Exception:
+            if not page.is_closed():
+                page.screenshot(path=args.out / "failure.png", timeout=5000)
+            raise
+        finally:
+            browser.close()
+            server.shutdown()
+except Exception as error:
+    result["error"] = str(error)
+finally:
+    result["seconds"] = round(time.monotonic() - start, 2)
+    (args.out / "console.log").write_text("\n".join(logs))
+    (args.out / "result.json").write_text(json.dumps(result, indent=2))
+    print(json.dumps(result))
+raise SystemExit(0 if result["pass"] else 1)

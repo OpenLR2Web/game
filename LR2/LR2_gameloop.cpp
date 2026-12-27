@@ -58,7 +58,7 @@ void ReactInput(game *g) {
 	GetTimeWrap();
 
 	GetTimeWrap();
-	if (!g->audio.disableFmod) FMOD_System_Update(g->audio.fmodSys);
+	FMOD_System_Update(g->audio.fmodSys);
 	SetVolumeByFade(&g->audio);
 	GetTimeWrap();
 
@@ -294,18 +294,22 @@ void ReactInput(game *g) {
 			else {
 				if (startOrSelectP1 && p1[6] == INPUT_PRESS) {
 					g->config.play.hiSpeed[PLAYER_1] += g->config.play.hsmargin;
+					g->gameplay.isSpeedChanged = true;
 				}
 
 				if (startOrSelectP1 && p1[7] == INPUT_PRESS) {
 					g->config.play.hiSpeed[PLAYER_1] -= g->config.play.hsmargin;
+					g->gameplay.isSpeedChanged = true;
 				}
 
 				if (startOrSelectP2 && p2[6] == INPUT_PRESS && g->config.play.battle != OPTION_BATTLE_BATTLE) {
 					g->config.play.hiSpeed[PLAYER_1] += g->config.play.hsmargin;
+					g->gameplay.isSpeedChanged = true;
 				}
 
 				if (startOrSelectP2 && p2[7] == INPUT_PRESS && g->config.play.battle != OPTION_BATTLE_BATTLE) {
 					g->config.play.hiSpeed[PLAYER_1] -= g->config.play.hsmargin;
+					g->gameplay.isSpeedChanged = true;
 				}
 			}
 
@@ -321,10 +325,12 @@ void ReactInput(game *g) {
 			else {
 				if (startOrSelectP2 && p2[6] == INPUT_PRESS && g->config.play.battle == OPTION_BATTLE_BATTLE) {
 					g->config.play.hiSpeed[PLAYER_2] += g->config.play.hsmargin;
+					g->gameplay.isSpeedChanged = true;
 				}
 
 				if (startOrSelectP2 && p2[7] == INPUT_PRESS && g->config.play.battle == OPTION_BATTLE_BATTLE) {
 					g->config.play.hiSpeed[PLAYER_2] -= g->config.play.hsmargin;
+					g->gameplay.isSpeedChanged = true;
 				}
 			}
 		}

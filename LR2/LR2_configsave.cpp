@@ -196,32 +196,33 @@ int WriteConfigXml(game *g, const char *filename){
 	fputs("<?xml version=\"1.0\" encoding=\"shift_jis\"?>\n", pFile);
 	fputs("<config>\n", pFile);
 
+	// Legacy launchers require retired keys in config.xml. Write fixed values and ignore them on load.
 	fputs("\t<system>\n", pFile);
 	WriteXML_Tab2Int(pFile, "screenmode", (g->config).system.oldConfigScreenMode);
 	WriteXML_Tab2Int(pFile, "vsync", (g->config).system.vsync);
-	WriteXML_Tab2Int(pFile, "directdraw", (g->config).system.directdraw);
-	WriteXML_Tab2Int(pFile, "highcolor", (g->config).system.highcolor);
+	WriteXML_Tab2Int(pFile, "directdraw", 0);
+	WriteXML_Tab2Int(pFile, "highcolor", 0);
 	WriteXML_Tab2Int(pFile, "autoreload", (g->config).jukebox.autoreload);
 	WriteXML_Tab2Int(pFile, "customfolder", (g->config).jukebox.customfolder);
-	WriteXML_Tab2Int(pFile, "mainsleep", (g->config).system.mainsleep);
-	WriteXML_Tab2Int(pFile, "bmssleep", (g->config).system.bmssleep);
-	WriteXML_Tab2Int(pFile, "screenexrate", (g->config).system.screenexrate);
+	WriteXML_Tab2Int(pFile, "mainsleep", 3);
+	WriteXML_Tab2Int(pFile, "bmssleep", 3);
+	WriteXML_Tab2Int(pFile, "screenexrate", 100);
 	WriteXML_Tab2Int(pFile, "inputinterval", (g->config).input.sys_inputinterval);
-	WriteXML_Tab2Int(pFile, "disablesystemkey", (g->config).system.disablesystemkey);
-	WriteXML_Tab2Int(pFile, "outputlog", (g->config).system.outputlog);
-	WriteXML_Tab2Int(pFile, "thread", (g->config).system.thread);
+	WriteXML_Tab2Int(pFile, "disablesystemkey", 0);
+	WriteXML_Tab2Int(pFile, "outputlog", 1);
+	WriteXML_Tab2Int(pFile, "thread", 0);
 	WriteXML_Tab2Int(pFile, "eventmode", (g->config).system.eventmode);
 	WriteXML_Tab2Int(pFile, "disableskinpreview", (g->config).system.disableskinpreview);
 	WriteXML_Tab2Str(pFile, "newsongfolder", (g->config).jukebox.newsongfolder);
 	WriteXML_Tab2Int(pFile, "titleflash", (g->config).jukebox.titleflash);
-	WriteXML_Tab2Int(pFile, "hptimer", (g->config).system.hptimer);
-	WriteXML_Tab2Int(pFile, "disablebmsthread", (g->config).system.isablebmsthread);
-	WriteXML_Tab2Int(pFile, "disablefolderthread", (g->config).system.disablefolderthread);
-	WriteXML_Tab2Int(pFile, "maindisplay", (g->config).system.maindisplay);
+	WriteXML_Tab2Int(pFile, "hptimer", 1);
+	WriteXML_Tab2Int(pFile, "disablebmsthread", 0);
+	WriteXML_Tab2Int(pFile, "disablefolderthread", 0);
+	WriteXML_Tab2Int(pFile, "maindisplay", 0);
 	WriteXML_Tab2Int(pFile, "language", (g->config).system.language);
 	WriteXML_Tab2Int(pFile, "windowsize_x", (g->config).system.windowsize_x);
 	WriteXML_Tab2Int(pFile, "windowsize_y", (g->config).system.windowsize_y);
-	WriteXML_Tab2Int(pFile, "softwarerendering", (g->config).system.softwarerendering);
+	WriteXML_Tab2Int(pFile, "softwarerendering", 0);
 	fputs("\t</system>\n", pFile);
 
 	fputs("\t<jukebox>\n", pFile);
@@ -306,8 +307,7 @@ int WriteConfigXml(game *g, const char *filename){
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "gomiscore", (g->config).play.gomiscore, "gomiscore");
 	fputs(buf, pFile);
 
-	sprintf(buf, "\t\t<%s>%d</%s>\n", "disableleftclickexit", (int)(g->config).play.disableLeftClickExit, "disableleftclickexit");
-	fputs(buf, pFile);
+	WriteXML_Tab2Int(pFile, "disableleftclickexit", 0);
 
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "disablecurspeedchange", (int)(g->config).play.disableCurSpeedChange, "disablecurspeedchange");
 	fputs(buf, pFile);
@@ -329,8 +329,7 @@ int WriteConfigXml(game *g, const char *filename){
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "driver", (g->config).sound.driver, "driver");
 	fputs(buf, pFile);
 
-	sprintf(buf, "\t\t<%s>%d</%s>\n", "disablefmod", (int)(g->config).sound.disableFmod, "disablefmod");
-	fputs(buf, pFile);
+	WriteXML_Tab2Int(pFile, "disablefmod", 0);
 
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "volumeflag", (g->config).sound.volumeflag, "volumeflag");
 	fputs(buf, pFile);
@@ -462,8 +461,7 @@ int WriteConfigXml(game *g, const char *filename){
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "folderlamp", (g->config).select.folderlamp, "folderlamp");
 	fputs(buf, pFile);
 
-	sprintf(buf, "\t\t<%s>%d</%s>\n", "difficultychangetype", (int)(g->config).select.difficultyChangeType, "difficultychangetype");
-	fputs(buf, pFile);
+	WriteXML_Tab2Int(pFile, "difficultychangetype", 0);
 
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "ignorekeyall", (int)(g->config).select.ignoreKeyAll, "ignorekeyall");
 	fputs(buf, pFile);
@@ -495,8 +493,7 @@ int WriteConfigXml(game *g, const char *filename){
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "levelbarflash_9", (g->config).select.levelbarflash_9, "levelbarflash_9");
 	fputs(buf, pFile);
 
-	sprintf(buf, "\t\t<%s>%d</%s>\n", "disabledifficultyfilter", (int)(g->config).select.disableDifficultyFilter, "disabledifficultyfilter");
-	fputs(buf, pFile);
+	WriteXML_Tab2Int(pFile, "disabledifficultyfilter", 0);
 
 	sprintf(buf, "\t\t<%s>%d</%s>\n", "preview", (int)(g->config).select.isPreview, "preview");
 	fputs(buf, pFile);
@@ -998,26 +995,14 @@ int ReadConfig(game* g, const char* filepath) {
 	if (g->config.system.oldConfigScreenMode < 0 || g->config.system.oldConfigScreenMode > 1)
 		g->config.system.oldConfigScreenMode = 0;
 	ReadXml_Int("config", "system", "vsync", 0, &g->config.system.vsync, hXml);
-	ReadXml_Int("config", "system", "directdraw", 0, &g->config.system.directdraw, hXml);
-	ReadXml_Int("config", "system", "maindisplay", 0, &g->config.system.maindisplay, hXml);
 	Read_JukeboxPath(&g->config.jukebox, hXml);
 	ReadXml_Str("config", "system", "newsongfolder", "NEW SONG/", &g->config.jukebox.newsongfolder, hXml);
 	adjust_input_filepath(g->config.jukebox.newsongfolder);
 	ReadXml_Int("config", "system", "titleflash", 24, &g->config.jukebox.titleflash, hXml);
-	ReadXml_Int("config", "system", "softwarerendering", 0, &g->config.system.softwarerendering, hXml);
 	ReadXml_Int("config", "system", "autoreload", 2, &g->config.jukebox.autoreload, hXml);
 	ReadXml_Int("config", "system", "customfolder", 0, &g->config.jukebox.customfolder, hXml);
-	ReadXml_Int("config", "system", "mainsleep", 3, &g->config.system.mainsleep, hXml);
-	ReadXml_Int("config", "system", "bmssleep", 3, &g->config.system.bmssleep, hXml); //what?? but never used
-	ReadXml_Int("config", "system", "screenexrate", 100, &g->config.system.screenexrate, hXml);
 	ReadXml_Int("config", "system", "inputinterval", 16, &g->config.input.sys_inputinterval, hXml);
-	ReadXml_Int("config", "system", "highcolor", 0, &g->config.system.highcolor, hXml);
-	ReadXml_Int("config", "system", "disablesystemkey", 0, &g->config.system.disablesystemkey, hXml);
 	ReadXml_Int("config", "system", "disableskinpreview", 0, &g->config.system.disableskinpreview, hXml);
-	ReadXml_Int("config", "system", "hptimer", 0, &g->config.system.hptimer, hXml);
-	ReadXml_Int("config", "system", "disablefolderthread", 0, &g->config.system.disablefolderthread, hXml);
-	ReadXml_Int("config", "system", "disablebmsthread", 0, &g->config.system.isablebmsthread, hXml);
-	ReadXml_Int("config", "system", "outputlog", 0, &g->config.system.outputlog, hXml);
 	ReadXml_Int("config", "system", "eventmode", 0, &g->config.system.eventmode, hXml);
 	ReadXml_Int("config", "system", "language", 0, &g->config.system.language, hXml);
 	ReadXml_Int("config", "system", "windowsize_x", 640, &g->config.system.windowsize_x, hXml);
@@ -1050,15 +1035,11 @@ int ReadConfig(game* g, const char* filepath) {
 	ReadXml_Int("config", "select", "levelbarflash_9", 42, &g->config.select.levelbarflash_9, hXml);
 	ReadXml_PositiveIntAsBool("config", "select", "preview", true, &g->config.select.isPreview, hXml);
 	ReadXml_PositiveIntAsBool("config", "select", "disablesubtitle", false, &g->config.select.disableSubtitle, hXml);
-	ReadXml_PositiveIntAsBool("config", "select", "difficultychangetype", false, &g->config.select.difficultyChangeType, hXml);
 	ReadXml_Int("config", "select", "folderlamp", 0, &g->config.select.folderlamp, hXml);
-	ReadXml_PositiveIntAsBool("config", "select", "disabledifficultyfilter", false, &g->config.select.disableDifficultyFilter, hXml);
-	ReadXml_Int("config", "system", "thread", 0, &g->config.system.thread, hXml);
 	ReadXml_Int("config", "sound", "bufferlength", 384, &g->config.sound.bufferlength, hXml);
 	ReadXml_Int("config", "sound", "numbuffers", 4, &g->config.sound.numbuffers, hXml);
 	ReadXml_Int("config", "sound", "output", 0, &g->config.sound.output, hXml);
 	ReadXml_Int("config", "sound", "driver", 0, &g->config.sound.driver, hXml);
-	ReadXml_PositiveIntAsBool("config", "sound", "disablefmod", false, &g->config.sound.disableFmod, hXml);
 	ReadXml_Int("config", "sound", "volumeflag", 1, &g->config.sound.volumeflag, hXml);
 	ReadXml_Int("config", "sound", "volumekey", 100, &g->config.sound.volumekey, hXml);
 	ReadXml_Int("config", "sound", "volumebgm", 100, &g->config.sound.volumebgm, hXml);
@@ -1123,7 +1104,6 @@ int ReadConfig(game* g, const char* filepath) {
 	ReadXml_Int("config", "play", "target", 0, &g->config.play.p1_target, hXml);
 	ReadXml_Int("config", "play", "basespeed", 100, &g->config.play.basespeed, hXml);
 	ReadXml_Int("config", "play", "gomiscore", 0, &g->config.play.gomiscore, hXml);
-	ReadXml_PositiveIntAsBool("config", "play", "disableleftclickexit", false, &g->config.play.disableLeftClickExit, hXml);
 	ReadXml_PositiveIntAsBool("config", "play", "disablecurspeedchange", false, &g->config.play.disableCurSpeedChange, hXml);
 	ReadXml_Str("config", "skin", "play_7", "", &g->config.skin.skinFilePath[0], hXml);
 	ReadXml_Str("config", "skin", "play_5", "", &g->config.skin.skinFilePath[1], hXml);
@@ -1143,6 +1123,10 @@ int ReadConfig(game* g, const char* filepath) {
 	ReadXml_Str("config", "skin", "fontname", "Ariel", &g->config.skin.fontname, hXml);
 	ReadXml_PositiveIntAsBool("config", "skin", "disableimagefont", false, &g->config.skin.disableImageFont, hXml);
 	ReadXml_Str("config", "player", "id", "", &g->config.player.id, hXml);
+#ifdef __EMSCRIPTEN__
+	// Settings saved before first boot can omit the desktop player section.
+	if (!g->config.player.id.length()) g->config.player.id.assign("player");
+#endif
 	ReadXml_Str("config", "player", "pass", "", &g->config.player.pass, hXml);
 	g->config.player.passMD5 = MD5str(g->config.player.pass) ;
 

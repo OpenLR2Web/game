@@ -23,6 +23,9 @@ cmake --build "$BUILD_DIR" --parallel
 # Copy the Emscripten artifacts next to the static site so the site directory
 # can be served directly by web/backend/server.mjs or any static host.
 cp "$BUILD_DIR/openlr2.js" "$BUILD_DIR/openlr2.wasm" "$BUILD_DIR/openlr2.data" "$ROOT/web/site/"
+chmod 644 "$ROOT/web/site/openlr2.js" "$ROOT/web/site/openlr2.wasm" "$ROOT/web/site/openlr2.data"
+bash "$ROOT/tools/build_web_legacy_mpeg.sh"
+bash "$ROOT/tools/build_web_legacy_av.sh" "$EMSDK_ENV"
 
 echo "Built: $BUILD_DIR/openlr2.js"
 echo "Site:  $ROOT/web/site"

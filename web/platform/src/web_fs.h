@@ -3,6 +3,7 @@
 // transparent reading from DXA archives (<prefix>.dxa) next to the real file.
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,6 +26,9 @@ bool ResolvePath(const std::string& path, ResolvedPath& out);
 
 bool ReadFile(const std::string& path, std::vector<uint8_t>& out);
 bool FileExists(const std::string& path);
+// fopen equivalent that resolves path components case-insensitively, matching
+// the Windows filesystem semantics expected by native LR2 skin resources.
+FILE* OpenFileCaseInsensitive(const std::string& path, const char* mode);
 long long FileSize(const std::string& path);
 bool IsDirectory(const std::string& path);
 

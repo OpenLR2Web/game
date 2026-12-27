@@ -1,6 +1,7 @@
 ﻿#include "structure.h"
 #include "Engine.h"
 #include "LR2.h"
+#include "Scene02_Songselect.h"
 #include "Scenes.h"
 #include "filesystem.h"
 #include "LR2_customir.h"
@@ -23,11 +24,111 @@
 
 #include <DxLib.h>
 #ifdef __EMSCRIPTEN__
+#include "web_settings_schedule.h"
 #include <emscripten.h>
 #endif
 extern "C" {
 #include <sqlite3.h>
 }
+
+static void SyncRuntimeAudioConfig(game* g)
+{
+    g->config.sound.volumeflag = g->audio.param.fx_volume_on;
+    g->config.sound.volumebgm = g->audio.param.volume_BGM;
+    g->config.sound.volumekey = g->audio.param.volume_key;
+    g->config.sound.volumemaster = g->audio.param.volume_master;
+    g->config.sound.eqflag = g->audio.param.eq_on;
+    g->config.sound.eqp0 = g->audio.param.eq_gain[0];
+    g->config.sound.eqp1 = g->audio.param.eq_gain[1];
+    g->config.sound.eqp2 = g->audio.param.eq_gain[2];
+    g->config.sound.eqp3 = g->audio.param.eq_gain[3];
+    g->config.sound.eqp4 = g->audio.param.eq_gain[4];
+    g->config.sound.eqp5 = g->audio.param.eq_gain[5];
+    g->config.sound.eqp6 = g->audio.param.eq_gain[6];
+    g->config.sound.pitchp = g->audio.param.pitch_amount;
+    g->config.sound.pitchflag = g->audio.param.pitch_on;
+    g->config.sound.pitchtype = g->audio.param.pitch_type;
+    g->config.sound.fxflag_0 = g->audio.param.fx_on[0];
+    g->config.sound.fxtype_0 = g->audio.param.fxType[0];
+    g->config.sound.fxtarget_0 = g->audio.param.fxChannel[0];
+    g->config.sound.fxp1_0 = g->audio.param.fxParam[0][PLAYER_1];
+    g->config.sound.fxp2_0 = g->audio.param.fxParam[0][PLAYER_2];
+    g->config.sound.fxflag_1 = g->audio.param.fx_on[1];
+    g->config.sound.fxtype_1 = g->audio.param.fxType[1];
+    g->config.sound.fxtarget_1 = g->audio.param.fxChannel[1];
+    g->config.sound.fxp1_1 = g->audio.param.fxParam[1][PLAYER_1];
+    g->config.sound.fxp2_1 = g->audio.param.fxParam[1][PLAYER_2];
+    g->config.sound.fxflag_2 = g->audio.param.fx_on[2];
+    g->config.sound.fxtype_2 = g->audio.param.fxType[2];
+    g->config.sound.fxtarget_2 = g->audio.param.fxChannel[2];
+    g->config.sound.fxp1_2 = g->audio.param.fxParam[0][PLAYER_1];
+    g->config.sound.fxp2_2 = g->audio.param.fxParam[0][PLAYER_2];
+}
+
+#ifdef __EMSCRIPTEN__
+static game* g_webActiveGame = nullptr;
+static openlr2_web::SettingsSaveThrottle g_webSettingsSaveThrottle;
+EM_JS(void, web_request_settings_persist, (), {
+    const storage = globalThis.LR2Storage;
+    if (storage && typeof storage.persist === 'function') {
+        if (typeof storage.markDirty === 'function') {
+            storage.markDirty('LR2files/Config/config.xml');
+            storage.markDirty('LR2files/Config/openlr2-config.xml');
+        }
+        storage.persist().catch(function (e) {
+            console.warn('[openlr2-web] native settings persistence failed', e);
+        });
+    }
+});
+
+static int WebSaveCurrentSettings()
+{
+    if (!g_webActiveGame) return 0;
+    SyncRuntimeAudioConfig(g_webActiveGame);
+    auto replaceIfChanged = [](const char* target, auto writer) {
+        const std::string temporary = std::string(target) + ".openlr2tmp";
+        if (!writer(temporary.c_str())) {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return -1;
+        }
+        auto readBytes = [](const std::string& path, std::string& bytes) {
+            std::ifstream file(path, std::ios::binary);
+            if (!file) return false;
+            bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+            return !file.bad();
+        };
+        std::string oldBytes, newBytes;
+        const bool oldExists = readBytes(target, oldBytes);
+        if (!readBytes(temporary, newBytes)) return -1;
+        if (oldExists && oldBytes == newBytes) {
+            std::error_code ignored;
+            std::filesystem::remove(temporary, ignored);
+            return 0;
+        }
+        std::error_code ec;
+        std::filesystem::rename(temporary, target, ec);
+        if (ec) {
+            std::filesystem::remove(temporary, ec);
+            return -1;
+        }
+        return 1;
+    };
+    const int mainConfig = replaceIfChanged("LR2files/Config/config.xml", [](const char* path) {
+        return WriteConfigXml(g_webActiveGame, path) != 0;
+    });
+    const int openConfig = replaceIfChanged("LR2files/Config/openlr2-config.xml", [](const char* path) {
+        return WriteOpenLr2ConfigXml(g_webActiveGame, path) != 0;
+    });
+    return (mainConfig < 0 || openConfig < 0) ? -1 : (mainConfig || openConfig ? 1 : 0);
+}
+
+static void MaybeSaveCurrentSettings()
+{
+    if (!g_webSettingsSaveThrottle.due(emscripten_get_now())) return;
+    if (WebSaveCurrentSettings() > 0) web_request_settings_persist();
+}
+#endif
 
 #ifdef _WIN32
 
@@ -161,6 +262,23 @@ static void assert_true_impl(const bool res, const char* expr,
 
 static void run_tests_or_die()
 {
+	{
+		SONGDATA song{};
+		CONFIG_SELECT selection{};
+		song.difficultyExist[1] = 2;
+		song.difficultyExist[4] = 1;
+		song.difficulty = selection.difficulty = 2;
+		const auto second = openlr2::nextDifficulty(song, selection);
+		ASSERT_EQ(second.filter, 26);
+		ASSERT_EQ(second.chartIndex, 1);
+		song.difficultyCount = 1;
+		ASSERT_EQ(openlr2::nextDifficulty(song, selection).filter, 5);
+		song.difficulty = selection.difficulty = 5;
+		song.difficultyCount = 0;
+		ASSERT_EQ(openlr2::nextDifficulty(song, selection).filter, 0);
+		selection.ignoreDifficultyAll = true;
+		ASSERT_EQ(openlr2::nextDifficulty(song, selection).filter, 2);
+	}
 #ifdef _WIN32
 	ASSERT_EQ(ws2utf(utf2ws("/テスト/")), "/テスト/");
 #endif
@@ -361,6 +479,9 @@ int main(int argc, char** argv) {
 	}
 
 	game gs;
+#ifdef __EMSCRIPTEN__
+	g_webActiveGame = &gs;
+#endif
 
 	gs.config.system.coreCount = std::thread::hardware_concurrency();
 	if (gs.config.system.coreCount == 0) gs.config.system.coreCount = 2;
@@ -398,10 +519,9 @@ int main(int argc, char** argv) {
 	}
 	ErrorLogAdd("成功しました\n");
 	if (gs.is_starter) {
-		gs.config.sound.disableFmod = true;
 		gs.config.skin.fontname.assign("HG丸ｺﾞｼｯｸM-PRO");
 		gs.config.skin.disableImageFont = true;
-		gs.config.system.isablebmsthread = 1;
+		gs.gameplay.loadResourcesSynchronously = true;
 		gs.config.play.gaugeType[PLAYER_1] = OPTION_GAUGE_GROOVE;
 		gs.config.play.random[PLAYER_1] = OPTION_RANDOM_OFF;
 		gs.config.play.hsfix = OPTION_HSFIX_CONSTANT;
@@ -445,19 +565,18 @@ int main(int argc, char** argv) {
 			gs.directoryFilename.assign(&tStr1);
 			gs.config.system.vsync = 1;
 			gs.config.system.screenmode = 1;
-			gs.config.system.screenexrate = 100;
 			gs.config.play.autojudge = 0;
 			if (IsSndFile(tStr1)) {
 				gs.cmd_nosave = 1;
 				gs.auto2avi = 1;
 				gs.cmd_auto = 1;
-				gs.config.system.isablebmsthread = 1;
+				gs.gameplay.loadResourcesSynchronously = true;
 				gs.audio.cmd_mediaOut = true;
 			}
 			else if (IsAviFile(tStr1)) {
 				gs.cmd_nosave = 1;
 				gs.cmd_auto = 1;
-				gs.config.system.isablebmsthread = 1;
+				gs.gameplay.loadResourcesSynchronously = true;
 				gs.gameplay.isPreviewLoad = 0;
 				gs.config.play.bga = 1;
 				gs.audio.cmd_mediaOut = true;
@@ -504,7 +623,6 @@ int main(int argc, char** argv) {
 			test_mode = true;
 		}
 	}
-	gs.config.system.thread = 0;
 	if (test_mode) {
 		run_tests_or_die();
 		ErrorLogAdd("tests passed\n");
@@ -538,7 +656,6 @@ int main(int argc, char** argv) {
 	gs.sSelect.titleflash = gs.config.jukebox.titleflash;
 	gs.config.select.titleflash = gs.config.jukebox.titleflash;
 	if (gs.config.play.bga == 3) gs.config.play.bga = 1;
-	if (gs.config.select.disableDifficultyFilter) gs.config.select.ignoreDifficultyAll = false;
 	gs.sSelect.filter = gs.config.select;
 	{
 		CSTR newPath;
@@ -555,24 +672,17 @@ int main(int argc, char** argv) {
 	gs.is_clicked_screenModeChange = 0;
 	gs.flag_Screenshot = false;
 	ReadOptionstrFile(gs.txtStruct, fs::make_preferred("LR2files/Config/optionstr.csv").data());
-	gs.audio.disableFmod = gs.config.sound.disableFmod;
-	if (gs.config.sound.disableFmod) {
-		gs.config.select.isPreview = false;
-	}
-	SetHPtimerFlag(gs.config.system.hptimer == 1);
 	SetManualTimerFlag(&gs.timer1, 0);
 	gs.timer1.movieFramerate = (double)gs.config.tools.movie_framerate;
 	gs.timer1.movieTimer = 0.0;
 
 	auto [resX, resY] = ParseResolution(gs.config.system.resolution).value_or({640, 480});
-	SetGraphMode(resX, resY, (gs.config.system.highcolor == 0) ? 32 : 16, GetRefreshRate());
+	SetGraphMode(resX, resY, 32, GetRefreshRate());
 	if (gs.rec.recMode == 3) {
 		SetGraphMode(256, 256, 32, 60);
 	}
 	SetWindowSizeChangeEnableFlag(1, 1);
-	if (!gs.audio.disableFmod) {
-		SetNotSoundFlag(1);
-	}
+	SetNotSoundFlag(1);
 
 	if (gs.is_starter) {
 		if (MessageBoxA(NULL, "フルスクリーンモードで起動しますか？", "確認", 4) == 6) {
@@ -593,16 +703,9 @@ int main(int argc, char** argv) {
 		SetWaitVSyncFlag(0); //VSYNC
 	}
 
-	if ((gs.config.system.maindisplay < 1) || (GetDirectDrawDeviceNum() <= gs.config.system.maindisplay)) {
-		gs.config.system.maindisplay = 0;
-	}
-	else {
-		SetUseDirectDrawDeviceIndex(gs.config.system.maindisplay);
-	}
-
 	// DxLib-for-Linux can only set title of an already existing window
 	if constexpr (!is_linux()) { SetMainWindowText(openlr2::versionName); }
-	SetOutApplicationLogValidFlag(gs.config.system.outputlog);
+	SetOutApplicationLogValidFlag(1);
 	SetMultiThreadFlag(1);
 	if ((gs.is_recordmode == 0) && (gs.rec.recMode == 0)) {
 		SetWaitVSyncFlag(0); //VSYNC
@@ -619,18 +722,13 @@ int main(int argc, char** argv) {
 	SetUseTSFFlag(FALSE);
 	SetUseFPUPreserveFlag(1);
 	SetUseDirectInputFlag(1); //DXLIBVER: not in original, but we need it to make same reaction.
-	if (gs.config.system.softwarerendering == 1) {
-		SetUse3DFlag(0);
-	} else {
-		SetUseDirect3DVersion(use_dx);
-	}
+	SetUseDirect3DVersion(use_dx);
 	SetUseDisplayIndex(-1);
 	SetFullScreenScalingMode(gs.config.system.fullscreenfilter, gs.config.system.fullscreenfitstretch ? 1 : 0);
 	if (DxLib_Init() == -1) return 0;
 	if constexpr (is_linux()) { SetMainWindowText(openlr2::versionName); }
 	ChangeFont("", 0);
 	SetLogFontSize(14); //DXLIBVER: change this for further dxlib version
-	SetSysCommandOffFlag(gs.config.system.disablesystemkey, 0);
 	SetDrawScreen(DX_SCREEN_BACK);
 	SetAlwaysRunFlag(1);
 	SetMouseDispFlag(0);
@@ -867,7 +965,6 @@ int main(int argc, char** argv) {
 	gs.gameplay.courseType = -1;
 	gs.gameplay.courseStageNow = 0;
 	gs.gameplay.timetick = GetTimeWrap();
-	gs.gameplay.flag_threadDoingProcGame = 0;
 	InitSkin(&gs.skstruct, 0, 0);
 	gs.skstruct.fontname.assign(&gs.config.skin.fontname);
 	for (int i = 0; i < SLOTS; i++) gs.gameplay.keysound->load = 0;
@@ -952,7 +1049,7 @@ int main(int argc, char** argv) {
 		gs.gameplay.isPreviewLoad = 0;
 		gs.gameplay.flag_gameinput = 0;
 		for (int i = 0; i < SLOTS; i++) {
-			StopSound(&gs.audio, &gs.gameplay.keysound[i]);
+			StopSound(&gs.gameplay.keysound[i]);
 		}
 		gs.gameplay.previewStatus = 0;
 		gs.gameplay.isCourse = 0;
@@ -1265,7 +1362,7 @@ int main(int argc, char** argv) {
 			}
 		}
 		GetTimeWrap();
-		if (gs.procSelecter == SCENE_PLAY && gs.procPhase == 1 && GetTimeLapse(41,&gs.timer1) > 0 && gs.config.system.thread ==0){
+		if (gs.procSelecter == SCENE_PLAY && gs.procPhase == 1 && GetTimeLapse(41,&gs.timer1) > 0){
 			ProcGame(&gs);
 		}
 		GetTimeWrap();
@@ -1513,7 +1610,7 @@ int main(int argc, char** argv) {
 				quake_y = (double)gs.gameplay.earthquake_y;
 			}
 			LRDraw(&gs.skstruct.drBuf, &gs.txtStruct, &gs.sSelect, &gs.skstruct, i, quake_x, quake_y);
-			if (gs.config.system.thread == 0 && gs.gameplay.flag_gameinput != 0) {
+			if (gs.gameplay.flag_gameinput != 0) {
 				//ProcGame(&gs); //why this is here
 			}
 		}
@@ -1527,7 +1624,7 @@ int main(int argc, char** argv) {
 			SetDrawBlendMode(oldMode, oldParam);
 		}
 		//TEST
-		if (gs.config.system.thread == 0 && gs.gameplay.flag_gameinput != 0) {
+		if (gs.gameplay.flag_gameinput != 0) {
 			ProcGame(&gs); //why this is here
 		}
 		//TEST END
@@ -1608,7 +1705,7 @@ int main(int argc, char** argv) {
 					for (int i = 0; i < 10; i++) {
 						gs.skstruct.ImageFonts[i].filepath[0] = 0;
 					}
-					SetGraphMode(resX, resY, (gs.config.system.highcolor == 0 ? 32 : 16), GetRefreshRate()); //redundant?
+					SetGraphMode(resX, resY, 32, GetRefreshRate()); //redundant?
 					SetWaitVSyncFlag(0); //VSYNC
 					ChangeWindowMode(gs.config.system.screenmode);
 					SetWaitVSyncFlag(0); //VSYNC
@@ -1662,7 +1759,7 @@ int main(int argc, char** argv) {
 					for (int i = 0; i < 10; i++) {
 						gs.skstruct.ImageFonts[i].filepath[0] = 0;
 					}
-					SetGraphMode(resX, resY, (gs.config.system.highcolor == 0 ? 32 : 16), GetRefreshRate()); //redundant?
+					SetGraphMode(resX, resY, 32, GetRefreshRate()); //redundant?
 					SetWaitVSyncFlag(0); //VSYNC
 					ChangeWindowMode(gs.config.system.screenmode);
 					SetWaitVSyncFlag(0); //VSYNC
@@ -1701,10 +1798,9 @@ int main(int argc, char** argv) {
 					}
 				}
 				else {
-					if (!gs.config.select.disableDifficultyFilter) printfDx("カーソルキー↑↓ 難度カテゴリの変更\nカーソルキー←→ レベルの変更\n");
-					else printfDx("カーソルキー←→ レベルの変更\n");
+					printfDx("カーソルキー↑↓ 難度カテゴリの変更\nカーソルキー←→ レベルの変更\n");
 
-					if (gs.KeyInput.inputID[KEY_INPUT_UP] == 1 && !gs.config.select.disableDifficultyFilter) {
+					if (gs.KeyInput.inputID[KEY_INPUT_UP] == 1) {
 						gs.sSelect.bmsList[gs.sSelect.cur_song].difficulty--;
 
 						if (gs.sSelect.bmsList[gs.sSelect.cur_song].difficulty >= 6)
@@ -1718,7 +1814,7 @@ int main(int argc, char** argv) {
 						if (gs.sSelect.bmsList[gs.sSelect.cur_song].difficulty != gs.config.select.difficulty && gs.config.select.difficulty)
 							gs.config.select.difficulty = gs.sSelect.bmsList[gs.sSelect.cur_song].difficulty;
 					}
-					else if (gs.KeyInput.inputID[KEY_INPUT_DOWN] == 1 && !gs.config.select.disableDifficultyFilter) {
+					else if (gs.KeyInput.inputID[KEY_INPUT_DOWN] == 1) {
 						gs.sSelect.bmsList[gs.sSelect.cur_song].difficulty++;
 
 						if (gs.sSelect.bmsList[gs.sSelect.cur_song].difficulty >= 6)
@@ -1764,7 +1860,7 @@ int main(int argc, char** argv) {
 
 		GetTimeWrap();
 		if (gs.isSkipDrawTick == 0) {
-			if (gs.gameplay.flag_gameinput != 0 && gs.config.system.thread == 0 && gs.config.system.vsync == 1 && gs.is_recordmode == 0) {
+			if (gs.gameplay.flag_gameinput != 0 && gs.config.system.vsync == 1 && gs.is_recordmode == 0) {
 				const double a = GetFrameLimiterRefreshRate();
 				const double m_lMillisecPerFrame = 1000 / a - 1.0;
 
@@ -1780,7 +1876,7 @@ int main(int argc, char** argv) {
 				CSTR captureFilename;
 				cstrSprintf(&captureFilename, "screenshot/LR2 %04d-%02d-%02d %02d-%02d-%02d.png", date.Year, date.Mon, date.Day, date.Hour, date.Min, date.Sec);
 				SaveDrawScreenToPNG(0, 0, skinSizeX, skinSizeY, captureFilename, -1);
-				PlaySound(&gs.audio, &gs.audio.sysSound.screenshot, gs.audio.chnKey, -1);
+				PlaySound(&gs.audio, &gs.audio.sysSound.screenshot, gs.audio.chnKey);
 			}
 
 			if (gs.is_recordmode) {
@@ -1900,7 +1996,7 @@ int main(int argc, char** argv) {
 			for (int i = 0; i < 10; i++) {
 				gs.skstruct.ImageFonts[i].filepath[0] = 0;
 			}
-			SetGraphMode(resX, resY, (gs.config.system.highcolor == 0 ? 32 : 16), GetRefreshRate()); //redundant?
+			SetGraphMode(resX, resY, 32, GetRefreshRate()); //redundant?
 			SetWaitVSyncFlag(0); //VSYNC
 			ApplyScreenMode(gs.config.system.screenmode);
 			SetWaitVSyncFlag(0); //VSYNC
@@ -1930,7 +2026,7 @@ int main(int argc, char** argv) {
 			for (int i = 0; i < 10; i++) {
 				gs.skstruct.ImageFonts[i].filepath[0] = 0;
 			}
-			SetGraphMode(resX, resY, (gs.config.system.highcolor == 0 ? 32 : 16), GetRefreshRate()); //redundant?
+			SetGraphMode(resX, resY, 32, GetRefreshRate()); //redundant?
 			SetDrawScreen(DX_SCREEN_BACK);
 			LoadSceneG(&gs, &gs.skstruct, SKINTYPE_SELECT);
 			SetWaitVSyncFlag(0); //VSYNC
@@ -1947,6 +2043,11 @@ int main(int argc, char** argv) {
 			gs.procSelecter = 0;
 			ErrorLogAdd("選曲中ESCが押されました。LR2を終了します\n");
 		}
+#ifdef __EMSCRIPTEN__
+		// Snapshot only after this iteration's input, scene and config changes
+		// are complete. The JS side never re-enters a suspended Asyncify stack.
+		MaybeSaveCurrentSettings();
+#endif
 	}
 	//main loop end
 
@@ -1962,7 +2063,7 @@ int main(int argc, char** argv) {
 	gs.gameplay.isPreviewLoad = 0;
 	gs.gameplay.flag_gameinput = 0;
 	for (int i = 0; i < SLOTS; i++) {
-		StopSound(&gs.audio, &gs.gameplay.keysound[i]);
+		StopSound(&gs.gameplay.keysound[i]);
 	}
 	gs.procPhase = 3;
 	gs.procSelecter = 0;
@@ -1979,36 +2080,7 @@ int main(int argc, char** argv) {
 	SQL_Run("DETACH rivaldb", sql3);
 	sqlite3_close(sql3);
 
-	gs.config.sound.volumeflag = gs.audio.param.fx_volume_on;
-	gs.config.sound.volumebgm = gs.audio.param.volume_BGM;
-	gs.config.sound.volumekey = gs.audio.param.volume_key;
-	gs.config.sound.volumemaster = gs.audio.param.volume_master;
-	gs.config.sound.eqflag = gs.audio.param.eq_on;
-	gs.config.sound.eqp0 = gs.audio.param.eq_gain[0];
-	gs.config.sound.eqp1 = gs.audio.param.eq_gain[1];
-	gs.config.sound.eqp2 = gs.audio.param.eq_gain[2];
-	gs.config.sound.eqp3 = gs.audio.param.eq_gain[3];
-	gs.config.sound.eqp4 = gs.audio.param.eq_gain[4];
-	gs.config.sound.eqp5 = gs.audio.param.eq_gain[5];
-	gs.config.sound.eqp6 = gs.audio.param.eq_gain[6];
-	gs.config.sound.pitchp = gs.audio.param.pitch_amount;
-	gs.config.sound.pitchflag = gs.audio.param.pitch_on;
-	gs.config.sound.pitchtype = gs.audio.param.pitch_type;
-	gs.config.sound.fxflag_0 = gs.audio.param.fx_on[0];
-	gs.config.sound.fxtype_0 = gs.audio.param.fxType[0];
-	gs.config.sound.fxtarget_0 = gs.audio.param.fxChannel[0];
-	gs.config.sound.fxp1_0 = gs.audio.param.fxParam[0][PLAYER_1];
-	gs.config.sound.fxp2_0 = gs.audio.param.fxParam[0][PLAYER_2];
-	gs.config.sound.fxflag_1 = gs.audio.param.fx_on[1];
-	gs.config.sound.fxtype_1 = gs.audio.param.fxType[1];
-	gs.config.sound.fxtarget_1 = gs.audio.param.fxChannel[1];
-	gs.config.sound.fxp1_1 = gs.audio.param.fxParam[1][PLAYER_1];
-	gs.config.sound.fxp2_1 = gs.audio.param.fxParam[1][PLAYER_2];
-	gs.config.sound.fxflag_2 = gs.audio.param.fx_on[2];
-	gs.config.sound.fxtype_2 = gs.audio.param.fxType[2];
-	gs.config.sound.fxtarget_2 = gs.audio.param.fxChannel[2];
-	gs.config.sound.fxp1_2 = gs.audio.param.fxParam[2][PLAYER_1];
-	gs.config.sound.fxp2_2 = gs.audio.param.fxParam[2][PLAYER_2];
+	SyncRuntimeAudioConfig(&gs);
 	if (gs.auto2avi == 0 && gs.is_recordmode == 0 && gs.rec.recMode == 0) {
 		gs.config.network.displayIr = gs.net.customIR.GetDisplayIrName().c_str();
 		WriteConfigXml(&gs, fs::make_preferred("LR2files/Config/config.xml").data());
@@ -2017,15 +2089,18 @@ int main(int argc, char** argv) {
 	}
 	CloseMIDI();
 	for (int i = 0; i < SLOTS; i++) {
-		StopSound(&gs.audio, &gs.gameplay.keysound[i]);
+		StopSound(&gs.gameplay.keysound[i]);
 	}
 	for (int i = 0; i < SLOTS; i++) {
-		StopSound(&gs.audio, &gs.gameplay.keysound[i]);
-		ReleaseSound(&gs.audio, &gs.gameplay.keysound[i]);
+		StopSound(&gs.gameplay.keysound[i]);
+		ReleaseSound(&gs.gameplay.keysound[i]);
 	}
 	StopSysSound(&gs);
 	ReleaseSysSound(&gs);
 	EndSound(&gs.audio);
+#ifdef __EMSCRIPTEN__
+	g_webActiveGame = nullptr;
+#endif
 	return 0;
 	//phase_exit game end
 }

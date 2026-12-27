@@ -388,8 +388,17 @@ CSTR GetRandomFileOnDir(CSTR path, char fOnlyName) {
 	return CSTR("ERROR");
 #elif defined(__EMSCRIPTEN__)
 	const std::string p = WebNormalizeSlashes(path.body ? path.body : "");
+	// Windows FindFirstFile accepts a wildcard in a parent directory, for
+	// example LR2files/Bgm/*/select.wav. Resolve the first wildcard component
+	// as a directory, then preserve the remainder of the native path. Splitting
+	// only at the final slash loses that parent wildcard and searches for
+	// "select.wav" inside a literal directory named "*".
+	const size_t star = p.find('*');
+	if (star == std::string::npos) return CSTR("ERROR");
+	const std::string prefix = p.substr(0, star);
+	const std::string suffix = p.substr(star + 1);
 	std::string dir, pat;
-	WebSplitDirPattern(p, dir, pat);
+	WebSplitDirPattern(prefix + "*", dir, pat);
 	std::vector<std::string> matches;
 	for (const auto& e : WebListDir(dir)) {
 		std::error_code ec;
@@ -399,13 +408,16 @@ CSTR GetRandomFileOnDir(CSTR path, char fOnlyName) {
 	}
 	if (matches.empty()) return CSTR("ERROR");
 	std::sort(matches.begin(), matches.end());
-	const std::string& chosen = matches[GetRand(static_cast<int>(matches.size()) - 1)];
+	// BGM wildcard folders are a user-selectable soundset collection, not a new
+	// random choice whenever LR2 reloads the soundset. Keep that web selection
+	// stable across restarts; preserve random wildcard behavior elsewhere.
+	const bool stableBgmWildcard = p.find("LR2files/Bgm/*/") != std::string::npos ||
+		p.find("LR2files/bgm/*/") != std::string::npos;
+	const std::string& chosen = stableBgmWildcard
+		? matches.front()
+		: matches[GetRand(static_cast<int>(matches.size()) - 1)];
 	if (fOnlyName) return CSTR(chosen.c_str());
-	std::string out = dir;
-	if (!out.empty()) out.push_back('/');
-	out += chosen;
-	const size_t star = pat.find('*');
-	if (star != std::string::npos) out += pat.substr(star + 1);
+	std::string out = prefix + chosen + suffix;
 	return CSTR(out.c_str());
 #else
 	// FIXME(linux): stub

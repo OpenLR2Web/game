@@ -154,7 +154,10 @@ int ProcS_subCourseResult(game *g, sqlite3 *sql) {
 				g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRranking = g->net.rankingData.myRanking;
 				g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRplayercount = g->net.rankingData.rankingCount;
 				if (g->net.rankingData.rankingCount > 0) {
-					g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate = (g->net.rankingData.rankingCount + g->net.rankingData.clearPlayers[1] - g->net.rankingData.clearPlayers[0]) / g->net.rankingData.rankingCount;
+					g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate =
+						static_cast<double>(g->net.rankingData.rankingCount + g->net.rankingData.clearPlayers[1]
+											- g->net.rankingData.clearPlayers[0])
+						/ g->net.rankingData.rankingCount;
 				}
 			}
 		}
@@ -179,9 +182,9 @@ int ProcB_CourseResult(game *g, sqlite3 *sql) {
 	}
 
 	if ((g->gameplay).player[PLAYER_1].clearType > 1) 
-		PlaySound(&g->audio, &g->audio.sysSound.courseclear, g->audio.chnBgm, -1); 
+		PlaySound(&g->audio, &g->audio.sysSound.courseclear, g->audio.chnBgm);
 	else 
-		PlaySound(&g->audio, &g->audio.sysSound.coursefail, g->audio.chnBgm, -1);
+		PlaySound(&g->audio, &g->audio.sysSound.coursefail, g->audio.chnBgm);
 	
 	return 1;
 }

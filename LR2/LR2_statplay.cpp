@@ -3,6 +3,7 @@
 #include "LR2_statlong.h"
 #include "LR2.h"
 #include "Scene02_Songselect.h" //objstr in CheckMission()
+#include <cmath>
 
 bool CheckCourseScoreSaveCondition(const game& g) { //TOFIX : p2_assist == 1 but no battle, doesn't match with actual condition
 	if (g.config.play.battle != OPTION_BATTLE_OFF && g.config.play.battle != OPTION_BATTLE_GBATTLE)	return false;
@@ -291,8 +292,6 @@ int CheckMission(game *g){
 
 	if (g->gameplay.player[PLAYER_1].gaugeType == OPTION_GAUGE_EASY)
 		return 0;
-	if (g->gameplay.player[PLAYER_2].gaugeType == OPTION_GAUGE_EASY)
-		return 0;
 
 	//converge 7 14 25 35 40
 	//constant 15 23 24 34 39
@@ -359,11 +358,13 @@ int CheckMission(game *g){
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
-		case 9:
-			if (g->gameplay.player[PLAYER_1].exscore >= (g->gameplay.player[PLAYER_1].totalnotes * 2)* 8/9) {
+		case 9: {
+			const auto& player = g->gameplay.player[PLAYER_1];
+			if (player.totalnotes > 0 && player.exscore * 9LL >= player.totalnotes * 2LL * 8) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
+		}
 		case 10:
 			if (g->gameplay.playerstat.combo >= 2000) {
 				g->gameplay.playerstat.trial = level + 1;
@@ -376,13 +377,13 @@ int CheckMission(game *g){
 			break;
 		case 12:
 			if ((g->config.play.m_HIDSUD[PLAYER_1] == g->config.play.m_HIDSUD[PLAYER_2] || g->sSelect.bmsList[g->sSelect.cur_song].keymode < 10) 
-				&& 3 < g->gameplay.player[PLAYER_1].clearType && g->gameplay.player[PLAYER_1].totalnotes >= 500 && gauge == 1 && g->config.play.m_HIDSUD[PLAYER_1] == 1) {
+				&& g->gameplay.player[PLAYER_1].totalnotes >= 500 && gauge == OPTION_GAUGE_HARD && g->config.play.m_HIDSUD[PLAYER_1] == 1) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
 		case 13:
 			if ((g->config.play.m_HIDSUD[PLAYER_1] == g->config.play.m_HIDSUD[PLAYER_2] || g->sSelect.bmsList[g->sSelect.cur_song].keymode < 10)
-				&& 3 < g->gameplay.player[PLAYER_1].clearType && g->gameplay.player[PLAYER_1].totalnotes >= 500 && gauge == 1 && g->config.play.m_HIDSUD[PLAYER_1] == 2) {
+				&& g->gameplay.player[PLAYER_1].totalnotes >= 500 && gauge == OPTION_GAUGE_HARD && g->config.play.m_HIDSUD[PLAYER_1] == 2) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
@@ -433,11 +434,13 @@ int CheckMission(game *g){
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
-		case 21:
-			if (gauge == 1 && g->gameplay.player[PLAYER_1].HP[gauge] < 4.0) {
+		case 21: {
+			const auto hp = g->gameplay.player[PLAYER_1].HP[OPTION_GAUGE_HARD];
+			if (gauge == OPTION_GAUGE_HARD && hp >= 2.0 && hp < 4.0) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
+		}
 		case 22:
 			if ((g->config.play.random[PLAYER_1] != g->config.play.random[PLAYER_2] && 9 < g->sSelect.bmsList[g->sSelect.cur_song].keymode) || gauge != 2) break;
 			if (g->config.play.random[PLAYER_1] == OPTION_RANDOM_SRANDOM) {
@@ -447,6 +450,7 @@ int CheckMission(game *g){
 			}
 			break;
 		case 23:
+			if (g->gameplay.isSpeedChanged) break;
 			if ((g->config.play.m_HIDSUD[PLAYER_1] != g->config.play.m_HIDSUD[PLAYER_2] && 9 < g->sSelect.bmsList[g->sSelect.cur_song].keymode)
 				|| g->config.play.m_HIDSUD[PLAYER_1] != 1 || g->config.play.hsfix != OPTION_HSFIX_CONSTANT || g->config.play.hiSpeed[PLAYER_1] != 150)
 				break;
@@ -455,6 +459,7 @@ int CheckMission(game *g){
 			}
 			break;
 		case 24:
+			if (g->gameplay.isSpeedChanged) break;
 			if ((g->config.play.m_HIDSUD[PLAYER_1] != g->config.play.m_HIDSUD[PLAYER_2] && 9 < g->sSelect.bmsList[g->sSelect.cur_song].keymode)
 				|| g->config.play.m_HIDSUD[PLAYER_1] != 2 || g->config.play.hsfix != OPTION_HSFIX_CONSTANT) break;
 			if (g->config.play.hiSpeed[PLAYER_1] == 250) {
@@ -495,11 +500,13 @@ int CheckMission(game *g){
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
-		case 29:
-			if ((g->gameplay.player[PLAYER_1].exscore == g->gameplay.player[PLAYER_1].totalnotes *2 *8 / 9) && g->gameplay.player[PLAYER_1].totalnotes >= 1000) {
+		case 29: {
+			const auto& player = g->gameplay.player[PLAYER_1];
+			if (player.totalnotes >= 1000 && player.exscore == std::ceil(player.totalnotes * 2.0 * 8 / 9)) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
+		}
 		case 30:
 			if (g->gameplay.player[PLAYER_1].totalnotes == 9 && g->gameplay.player[PLAYER_1].judgetime[5] == 8 && g->gameplay.player[PLAYER_1].judgecount[5] == 9) {
 				g->gameplay.playerstat.trial = level + 1;
@@ -526,7 +533,9 @@ int CheckMission(game *g){
 			}
 			break;
 		case 35:
-			if (g->gameplay.player[PLAYER_1].totalnotes >= 1200 && g->gameplay.song_runtime < 150000.0 && gauge == 1 && g->config.play.random[PLAYER_1] == OPTION_RANDOM_CONVERGE) {
+			if (g->config.play.random[PLAYER_1] != g->config.play.random[PLAYER_2] && 9 < g->sSelect.bmsList[g->sSelect.cur_song].keymode) break;
+			if (g->gameplay.player[PLAYER_1].totalnotes >= 1200 && g->gameplay.song_runtime < 150000.0 &&
+				gauge == OPTION_GAUGE_HARD && g->config.play.random[PLAYER_1] == OPTION_RANDOM_CONVERGE) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
@@ -553,10 +562,16 @@ int CheckMission(game *g){
 				g->gameplay.playerstat.trial = level + 1;
 			}
 			break;
-		case 40:
-			if (g->gameplay.player[PLAYER_1].totalnotes >= 1500 && g->gameplay.song_runtime < 150000.0 && g->config.play.random[PLAYER_1] == OPTION_RANDOM_CONVERGE && 0 < g->config.play.randFix[PLAYER_1]) {
+		case 40: {
+			const auto& play = g->config.play;
+			if (g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 10 &&
+				(play.random[PLAYER_2] != OPTION_RANDOM_CONVERGE || play.randFix[PLAYER_2] <= 0)) break;
+			if (g->gameplay.player[PLAYER_1].totalnotes >= 1500 && g->gameplay.song_runtime < 150000.0 &&
+				gauge == OPTION_GAUGE_HARD && play.random[PLAYER_1] == OPTION_RANDOM_CONVERGE && play.randFix[PLAYER_1] > 0) {
 				g->gameplay.playerstat.trial = level + 1;
 			}
+			break;
+		}
 	}
 	SetObjectStrings_SongSelect(g);
 	g->gameplay.trialClear = level < g->gameplay.playerstat.trial;
@@ -741,7 +756,10 @@ int SaveResult(game *g, sqlite3* sql) {
 					bms.mybest.IRranking = g->net.rankingData.myRanking;
 					bms.mybest.IRplayercount = g->net.rankingData.rankingCount;
 					if (g->net.rankingData.rankingCount > 0) {
-						bms.mybest.IRclearRate = (g->net.rankingData.rankingCount + g->net.rankingData.clearPlayers[1] - g->net.rankingData.clearPlayers[0]) / g->net.rankingData.rankingCount;
+						bms.mybest.IRclearRate =
+							static_cast<double>(g->net.rankingData.rankingCount + g->net.rankingData.clearPlayers[1]
+												- g->net.rankingData.clearPlayers[0])
+							/ g->net.rankingData.rankingCount;
 					}
 				}
 			}
@@ -1075,7 +1093,11 @@ int SaveResult(game *g, sqlite3* sql) {
 								g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRranking = g->net.rankingData.myRanking;
 								g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRplayercount = g->net.rankingData.rankingCount;
 								if (g->net.rankingData.rankingCount > 0) {
-									g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate = (g->net.rankingData.rankingCount + g->net.rankingData.clearPlayers[1] - g->net.rankingData.clearPlayers[0]) / g->net.rankingData.rankingCount;
+									g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate =
+										static_cast<double>(g->net.rankingData.rankingCount
+															+ g->net.rankingData.clearPlayers[1]
+															- g->net.rankingData.clearPlayers[0])
+										/ g->net.rankingData.rankingCount;
 								}
 							}
 						}
@@ -1122,7 +1144,11 @@ int SaveResult(game *g, sqlite3* sql) {
 								g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRranking = g->net.rankingData.myRanking;
 								g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRplayercount = g->net.rankingData.rankingCount;
 								if (g->net.rankingData.rankingCount > 0) {
-									g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate = (g->net.rankingData.rankingCount + g->net.rankingData.clearPlayers[1] - g->net.rankingData.clearPlayers[0]) / g->net.rankingData.rankingCount;
+									g->sSelect.bmsList[g->sSelect.cur_song].mybest.IRclearRate =
+										static_cast<double>(g->net.rankingData.rankingCount
+															+ g->net.rankingData.clearPlayers[1]
+															- g->net.rankingData.clearPlayers[0])
+										/ g->net.rankingData.rankingCount;
 								}
 							}
 						}

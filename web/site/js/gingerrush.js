@@ -3,8 +3,8 @@
 // The provider is isolated behind a small interface (id/name/lookup/download)
 // so other song sources can be added without touching the engine or tables.
 //
-// Actual GingerRush endpoint (no CORS headers, so it is fetched through the
-// optional local proxy backend):
+// Actual GingerRush endpoint. Requests use the browser directly when CORS is
+// permitted, or an explicitly configured proxy / optional local backend.
 //   GET https://gingerrush.com/download/package/{md5}
 // Response JSON: id, fileName, fileSize, banned, downloadURL (pixeldrain),
 // songs[{md5, sha256, title, ...}], songCount.
@@ -33,19 +33,7 @@
 
   async function fetchGingerText(url) {
     const st = storage();
-    if (st.backendAvailable) {
-      return await st.fetchText(url);
-    }
-    // Try a direct fetch (works if a CORS proxy or extension makes it
-    // available); otherwise surface a clear error.
-    try {
-      return await st.fetchText(url);
-    } catch (e) {
-      const err = new Error('GingerRush cannot be reached directly from the browser (CORS). ' +
-        'Start the optional local backend (node web/backend/server.mjs) and reload.');
-      err.code = 'NO_BACKEND';
-      throw err;
-    }
+    return await st.fetchText(url);
   }
 
   const gingerRushProvider = {
@@ -68,8 +56,10 @@
         if (e && e.status === 404) {
           return { available: false, reason: 'not found', status: 404, url };
         }
-        if (e && e.code === 'NO_BACKEND') throw e;
-        throw new Error('GingerRush lookup failed: ' + (e && e.message ? e.message : e));
+        const err = new Error('GingerRush metadata lookup failed: ' + (e && e.message ? e.message : e));
+        if (e && e.code) err.code = e.code;
+        if (e && e.status) err.status = e.status;
+        throw err;
       }
       let json;
       try {
@@ -122,14 +112,14 @@
     async download(pkg, opts) {
       const options = opts || {};
       const st = storage();
-      if (!st.backendAvailable) {
-        const err = new Error('Downloading packages needs the optional local backend (CORS).');
-        err.code = 'NO_BACKEND';
-        throw err;
-      }
-      return await st.fetchWithProgress(pkg.downloadURL, { signal: options.signal }, function (received, total) {
-        if (options.onProgress) options.onProgress(received, total || pkg.fileSize || 0);
+      const result = await st.downloadPublicFile(pkg.downloadURL, {
+        signal: options.signal,
+        maxBytes: Math.min(Number(pkg.fileSize) > 0 ? Number(pkg.fileSize) * 2 + 1024 * 1024 : 256 * 1024 * 1024, 256 * 1024 * 1024),
+        onProgress: function (progress) {
+          if (options.onProgress) options.onProgress(progress.received, progress.total || pkg.fileSize || 0);
+        },
       });
+      return result.buffer;
     },
   };
   registerProvider(gingerRushProvider);
@@ -512,9 +502,7 @@
     if (!backendOk) {
       const w = document.createElement('div');
       w.className = 'warn';
-      w.textContent =
-        'GingerRush and Pixeldrain do not send CORS headers for direct browser access. ' +
-        'Start the bundled lightweight backend (node web/backend/server.mjs) and open this site through it to use downloads.';
+      w.textContent = 'Direct downloads use the browser and any site-scoped CORS extension you have enabled. If the source blocks CORS, configure an approved public proxy in Settings or use the optional local backend.';
       container.appendChild(w);
     }
 
@@ -528,7 +516,7 @@
     const btn = document.createElement('button');
     btn.className = 'lr2btn';
     btn.textContent = 'Lookup + download';
-    btn.disabled = !backendOk;
+    btn.disabled = false;
     const lookupInfo = document.createElement('div');
     lookupInfo.className = 'note';
     const doLookup = async function () {

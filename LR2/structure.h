@@ -485,7 +485,6 @@ struct CONFIG_PLAY {
 	bool newRandomRestart{};
 	int gomiscore{};//unused
 	bool disableCurSpeedChange{};
-	bool disableLeftClickExit{};
 };
 
 struct CONFIG_PLAYER {
@@ -509,7 +508,6 @@ struct CONFIG_SELECT {
 	bool control{};//force 9key?
 	bool buttonselect{};
 	int folderlamp{};
-	bool difficultyChangeType{};
 	bool ignoreKeyAll{};
 	bool ignoreKeySingle{};
 	bool ignoreKeyDouble{};
@@ -521,7 +519,6 @@ struct CONFIG_SELECT {
 	int levelbarflash_7{};
 	int levelbarflash_5{};
 	int levelbarflash_9{};
-	bool disableDifficultyFilter{};
 	bool isPreview{};
 	bool disableSubtitle{};
 };
@@ -538,7 +535,6 @@ struct CONFIG_SOUND {
 	int numbuffers{};
 	int output{};
 	int driver{};
-	bool disableFmod{};
 	int volumemaster{};
 	int volumekey{};
 	int volumebgm{};
@@ -578,24 +574,11 @@ struct CONFIG_SYSTEM {
 	// 2 = borderless fullscreen (virtual, composited by the DWM)
 	int screenmode{};
 	int vsync{};
-	int directdraw{};
-	int mainsleep{};
-	int bmssleep{};
-	int screenexrate{};
-	int highcolor{};
-	int disablesystemkey{};
-	int outputlog{};
 	int eventmode{};
-	int thread{};
 	int disableskinpreview{};
-	int hptimer{};
-	int isablebmsthread{};
-	int disablefolderthread{};
 	int language{};
 	int windowsize_x{};
 	int windowsize_y{};
-	int maindisplay{};
-	int softwarerendering{};
 	int resolution{};   // 0=SD 640x480, 1=HD 1280x720, 2=FHD 1920x1080
 	unsigned int coreCount = 0;
 	bool fullscreenfitstretch{};
@@ -657,7 +640,7 @@ struct STATUS {
 	int op_history{};
 	int op_best{};
 	int IRranking{};
-	int IRclearRate{};
+	double IRclearRate{};
 	int IRplayercount{};
 	char IRthreadEnd{};
 	int complete{};
@@ -894,9 +877,7 @@ struct SOUNDDATA {
 	struct FMOD_CHANNEL * fmod_channel{};
 	CSTR filename{};
 	unsigned int length{};
-	int soundHandle{};
 	bool load{};
-	bool loop{};
 };
 
 struct inputStructure {
@@ -1198,7 +1179,6 @@ struct AUDIO {
 	int bitRate; /* Kbps */
 	struct SYSTEMSOUND sysSound;
 	struct AUDIO_PARAM param;
-	bool disableFmod;
 	bool cmd_mediaOut;
 	bool replay2avi;
 	double aviTimer;
@@ -1545,7 +1525,6 @@ struct gameplay {
 	int scratchSide;
 	int timetick;
 	char flag_gameinput;
-	char flag_threadDoingProcGame;
 	char flag_longsound;
 	char flag_0note;
 	float nabeatsu_x;
@@ -1575,6 +1554,7 @@ struct gameplay {
 	int fadeoutBGAstart[10];
 	int fadeoutBGAend[10];
 	int bgaMixer[10];
+	bool loadResourcesSynchronously{}; // Starter and offline media export only.
 	char isPreviewLoad;
 	int randomLayoutForDisplay[PLAYER_MAX]{};
 	int totalForDisplay[PLAYER_MAX]{};

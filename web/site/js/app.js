@@ -21,6 +21,7 @@
   const modalEl = $('modal');
   const modalPanel = $('modal-panel');
   const statusEl = $('status');
+  const browserWarning = $('browser-performance-warning');
   const filePicker = $('file-picker');
 
   // -------------------------------------------------------------------
@@ -136,11 +137,19 @@
     dl.id = 'boot-download';
     dl.textContent = 'Download + install from archive.org (54 MB)';
     const backendOk = globalThis.LR2Storage.backendAvailable;
-    if (!backendOk) {
-      dl.disabled = true;
-      dl.title = 'Requires the optional local download backend (node web/backend/server.mjs)';
-    }
+    let configuredProxy = false;
+    try { configuredProxy = !!globalThis.LR2Storage.getCorsProxyTemplate(); } catch (e) {}
+    dl.title = configuredProxy
+      ? 'Download the preset LR2 archive through the saved public-file proxy.'
+      : backendOk
+      ? 'Download the preset LR2 archive using the optional local download backend.'
+      : 'Download the preset LR2 archive directly in this browser, or through the saved public-file proxy.';
     row.appendChild(dl);
+    const cancelDownload = document.createElement('button');
+    cancelDownload.className = 'lr2btn';
+    cancelDownload.textContent = 'Cancel download';
+    cancelDownload.hidden = true;
+    row.appendChild(cancelDownload);
 
     const imp = document.createElement('button');
     imp.className = 'lr2btn';
@@ -151,16 +160,64 @@
 
     const note = document.createElement('div');
     note.className = 'note';
-    if (!backendOk) {
-      const base = window.location.origin;
+    note.id = 'boot-download-reason';
+    if (!backendOk || configuredProxy) {
       note.textContent =
-        'Automatic download is unavailable: the Internet Archive does not send CORS headers for browsers. ' +
-        'Run the bundled lightweight download proxy (node web/backend/server.mjs) and open ' + base + ', ' +
-        'or download LR2_100201.zip yourself and use "Import LR2_100201.zip manually...".';
+        'This button uses the preset archive.org URL and downloads it in your browser. It uses the saved public-file proxy when enabled, otherwise direct access. ' +
+        'Browsers may block the request unless the source or proxy allows CORS. You can also import an authorized local ZIP or individual LR2files; these local paths do not need a proxy.';
     } else {
-      note.textContent = 'Download uses the local proxy backend; asset files are stored in this browser (IndexedDB).';
+      note.textContent = 'This fixed download uses the optional local download backend. Asset files are stored in this browser (IndexedDB).';
     }
+    dl.setAttribute('aria-describedby', note.id);
     bootBody.appendChild(note);
+
+    const remoteHead = document.createElement('p');
+    remoteHead.textContent = 'Or download another authorized public ZIP from a URL you enter. This uses the same configured public-file proxy when enabled, otherwise direct browser access.';
+    bootBody.appendChild(remoteHead);
+    const remoteRow = document.createElement('div'); remoteRow.className = 'row';
+    const remoteUrl = document.createElement('input'); remoteUrl.type = 'url'; remoteUrl.id = 'boot-zip-url';
+    remoteUrl.placeholder = 'https://files.example/path/assets.zip';
+    remoteUrl.setAttribute('aria-label', 'Authorized public LR2 ZIP URL');
+    const remoteButton = document.createElement('button'); remoteButton.className = 'lr2btn';
+    remoteButton.id = 'boot-download-url'; remoteButton.textContent = 'Download and install ZIP from URL';
+    const cancelRemote = document.createElement('button'); cancelRemote.className = 'lr2btn';
+    cancelRemote.textContent = 'Cancel'; cancelRemote.hidden = true;
+    remoteRow.append(remoteUrl, remoteButton, cancelRemote); bootBody.appendChild(remoteRow);
+    const remoteStatus = document.createElement('div'); remoteStatus.className = 'note';
+    remoteStatus.textContent = 'Direct public HTTP(S) requests are used by default. Save an HTTPS proxy template in Settings to opt in. Maximum download size: 128 MiB. ZIP import is stored locally in this browser.';
+    bootBody.appendChild(remoteStatus);
+    let remoteAbort = null;
+    cancelRemote.addEventListener('click', function () { if (remoteAbort) remoteAbort.abort(); });
+    remoteButton.addEventListener('click', async function () {
+      remoteButton.disabled = true;
+      cancelRemote.hidden = false;
+      remoteStatus.className = 'progress-label'; remoteStatus.textContent = 'Starting user-requested ZIP download...';
+      remoteAbort = new AbortController();
+      try {
+        const file = await globalThis.LR2Storage.downloadPublicFile(remoteUrl.value, {
+          signal: remoteAbort.signal,
+          maxBytes: 128 * 1024 * 1024,
+          onProgress: function (p) {
+            remoteStatus.textContent = 'Downloading ' + formatBytes(p.received) +
+              (p.total ? ' / ' + formatBytes(p.total) : '') + (p.viaProxy ? ' through configured proxy...' : ' directly...');
+          },
+        });
+        if (!/\.zip$/i.test(file.filename)) throw new Error('The URL must point to a .zip file. Use Import files for other public files.');
+        upd({ phase: 'verify', name: 'Validating ' + file.filename + ' ...' });
+        const res = await globalThis.LR2Storage.installLr2AssetsFromZip(file.buffer, upd);
+        setStatus('LR2 assets installed from user-selected URL (' + res.files + ' files)');
+        remoteStatus.className = 'note'; remoteStatus.textContent = 'ZIP imported successfully. The native engine can now be started; no CORS proxy is needed for launch.';
+        finish();
+      } catch (e) {
+        remoteStatus.className = 'error';
+        remoteStatus.textContent = (e && e.code === 'CANCELLED' ? 'Download cancelled. ' : 'Download/import failed: ') +
+          (e && e.message ? e.message : String(e));
+      } finally {
+        remoteAbort = null;
+        cancelRemote.hidden = true;
+        remoteButton.disabled = false;
+      }
+    });
 
     const progress = document.createElement('div');
     progress.className = 'progress hidden';
@@ -218,24 +275,24 @@
         finish();
       } catch (e) {
         console.error(e);
-        dl.disabled = !globalThis.LR2Storage.backendAvailable;
+        dl.disabled = false;
         imp.disabled = false;
-        if (e && e.code === 'NO_BACKEND') {
-          err.textContent = 'Automatic download needs the optional local download backend. Use manual ZIP import instead.';
-        } else {
-          err.textContent = 'Installation failed: ' + (e && e.message ? e.message : String(e));
-        }
+        err.textContent = 'Installation failed: ' + (e && e.message ? e.message : String(e));
         renderBootInstaller('', '');
         const newErr = $('boot-error');
         if (newErr) newErr.textContent = 'Installation failed: ' + (e && e.message ? e.message : String(e));
       }
     };
 
+    let presetAbort = null;
+    cancelDownload.addEventListener('click', function () { if (presetAbort) presetAbort.abort(); });
     dl.addEventListener('click', function () {
       runInstall(async function () {
-        const res = await globalThis.LR2Storage.downloadAndInstallLr2Assets(upd);
+        presetAbort = new AbortController();
+        cancelDownload.hidden = false;
+        const res = await globalThis.LR2Storage.downloadAndInstallLr2Assets(upd, { signal: presetAbort.signal });
         setStatus('LR2 assets installed (' + res.files + ' files)');
-      });
+      }).finally(function () { presetAbort = null; cancelDownload.hidden = true; });
     });
     imp.addEventListener('click', function () {
       showFilePicker('.zip,application/zip', async function (file) {
@@ -286,6 +343,8 @@
       const b = $(id);
       if (b) b.disabled = !state.assetsInstalled && !state.engineStarted;
     }
+    const settings = $('btn-settings');
+    if (settings) settings.disabled = !state.Module;
   }
 
   // -------------------------------------------------------------------
@@ -296,8 +355,11 @@
       canvas: canvas,
       noInitialRun: true,
       locateFile: function (path) {
-        if (path.endsWith('.wasm')) return 'openlr2.wasm';
-        if (path.endsWith('.data')) return 'openlr2.data';
+        // Keep the loader, WASM module and data package on one release URL.
+        // Some older service-worker caches contain the same unversioned paths
+        // from a previous release, which can pair incompatible JS/WASM builds.
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.52';
+        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.52';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
@@ -356,6 +418,9 @@
       updateTopbar();
       canvas.focus();
       const ret = state.Module.callMain([]);
+      if (typeof ret === 'number' && ret !== 0) {
+        throw new Error('Native startup failed (' + ret + '). Back up your files and check Config/config.xml and Database/Score. See the console for details.');
+      }
       if (ret && typeof ret.then === 'function') {
         ret.then(function () {
           setStatus('OpenLR2 engine stopped');
@@ -391,7 +456,10 @@
     });
 
     $('btn-bms').addEventListener('click', openImportBmsModal);
-    $('btn-files').addEventListener('click', openImportFilesModal);
+    $('btn-settings').addEventListener('click', function () {
+      if (globalThis.LR2LauncherSettings) globalThis.LR2LauncherSettings.open({ app: globalThis.LR2App });
+    });
+    $('btn-files').addEventListener('click', function () { openImportFilesModal('LR2files/Theme'); });
     $('btn-tables').addEventListener('click', function () {
       if (globalThis.LR2Tables && globalThis.LR2Tables.open) {
         globalThis.LR2Tables.open({ app: globalThis.LR2App });
@@ -569,16 +637,19 @@
     });
   }
 
-  function openImportFilesModal() {
+  function openImportFilesModal(defaultDestination) {
     openModal('Import files into LR2files', function (el) {
       el.innerHTML =
-        '<p>Import a folder or archive into the persistent LR2 file tree. Use this for skins ' +
-        '(into <code>LR2files/Skin</code>) or any other <code>LR2files</code> data. Existing files with the same names are replaced.</p>' +
-        '<div class="row"><label>Destination folder</label><input type="text" id="files-dest" value="LR2files/Skin"></div>' +
+        '<p>Import a folder or archive into the persistent LR2 file tree. Native .lr2skin and .lr2ss files are scanned under <code>LR2files/Theme</code> and <code>LR2files/Sound</code>. Import key configuration into <code>LR2files/Config</code>. Existing files with the same names are replaced.</p>' +
+        '<div class="row"><label>Destination folder</label><input type="text" id="files-dest"></div>' +
         '<div class="row">' +
         '  <button class="lr2btn" id="files-archive">Import archive (.zip / .7z)...</button>' +
         '  <button class="lr2btn" id="files-folder">Import folder...</button>' +
         '</div>' +
+        '<div class="row"><input type="url" id="files-download-url" placeholder="https://files.example/path/package.zip" aria-label="Public file URL">' +
+        '<button class="lr2btn" id="files-download-start">Download public file to destination</button>' +
+        '<button class="lr2btn" id="files-download-cancel" hidden>Cancel</button></div>' +
+        '<div class="note">Enter a public HTTP(S) URL and start the request yourself. Direct access is the default; the saved HTTPS proxy template is used only when enabled in Settings. Maximum size: 256 MiB. Archives are extracted into the destination; other files are saved there.</div>' +
         '<div class="progress hidden" id="files-progress"><div class="bar"></div></div>' +
         '<div class="progress-label" id="files-label"></div>' +
         '<div class="error" id="files-error"></div>' +
@@ -589,6 +660,10 @@
       const label = el.querySelector('#files-label');
       const err = el.querySelector('#files-error');
       const destInput = el.querySelector('#files-dest');
+      const downloadUrl = el.querySelector('#files-download-url');
+      const downloadStart = el.querySelector('#files-download-start');
+      const downloadCancel = el.querySelector('#files-download-cancel');
+      destInput.value = defaultDestination || 'LR2files/Theme';
       const normalizeDest = function (v) {
         const s = String(v || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
         if (!s) return null;
@@ -608,6 +683,47 @@
           label.textContent = p.name;
         }
       };
+
+      let downloadController = null;
+      downloadCancel.addEventListener('click', function () { if (downloadController) downloadController.abort(); });
+      downloadStart.addEventListener('click', async function () {
+        const dest = normalizeDest(destInput.value);
+        if (!dest) { err.textContent = 'Invalid destination folder.'; return; }
+        err.textContent = '';
+        downloadStart.disabled = true;
+        downloadCancel.hidden = false;
+        downloadController = new AbortController();
+        try {
+          const downloaded = await globalThis.LR2Storage.downloadPublicFile(downloadUrl.value, {
+            signal: downloadController.signal,
+            maxBytes: 256 * 1024 * 1024,
+            onProgress: function (p) {
+              progress.classList.remove('hidden');
+              label.textContent = 'Downloading ' + formatBytes(p.received) +
+                (p.total ? ' / ' + formatBytes(p.total) : '') + (p.viaProxy ? ' through configured proxy...' : ' directly...');
+            },
+          });
+          const archive = /\.(?:zip|7z|rar)$/i.test(downloaded.filename);
+          if (archive) {
+            label.textContent = 'Downloaded ' + downloaded.filename + '; extracting...';
+            const res = await globalThis.LR2Storage.extractArchive(downloaded.buffer, downloaded.filename, { destDir: dest, onProgress: upd });
+            await globalThis.LR2Storage.persist();
+            label.textContent = 'Downloaded and installed ' + res.files + ' files into ' + dest;
+          } else {
+            globalThis.LR2Storage.writeFileAtomic(dest + '/' + downloaded.filename, new Uint8Array(downloaded.buffer));
+            await globalThis.LR2Storage.persist();
+            label.textContent = 'Downloaded ' + downloaded.filename + ' into ' + dest + ' (' + formatBytes(downloaded.bytes) + ')';
+          }
+          setStatus('Downloaded public file into ' + dest);
+        } catch (e) {
+          err.textContent = (e && e.code === 'CANCELLED' ? 'Download cancelled. ' : 'Download/import failed: ') +
+            (e && e.message ? e.message : String(e));
+        } finally {
+          downloadController = null;
+          downloadCancel.hidden = true;
+          downloadStart.disabled = false;
+        }
+      });
 
       el.querySelector('#files-archive').addEventListener('click', function () {
         showFilePicker('.zip,.7z,.rar', async function (file) {
@@ -694,11 +810,18 @@
     formatBytes,
     escapeHtml,
     showFilePicker,
+    importFiles: openImportFilesModal,
     get module() { return state.Module; },
     get engineStarted() { return state.engineStarted; },
+    get assetsInstalled() { return state.assetsInstalled; },
   };
 
   window.addEventListener('DOMContentLoaded', function () {
+    if (browserWarning && globalThis.LR2LauncherSettings &&
+        globalThis.LR2LauncherSettings.isGeckoEngine(navigator.userAgent, navigator.platform)) {
+      browserWarning.textContent = 'This browser uses the Gecko engine (Firefox-family). Some OpenLR2 Web graphics and audio work may run more slowly here. If performance is poor, try a Chromium or Safari browser.';
+      browserWarning.classList.remove('hidden');
+    }
     wireTopbar();
     boot().catch(function (e) {
       console.error(e);

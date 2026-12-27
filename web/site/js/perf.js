@@ -1,11 +1,9 @@
-// Performance measurement helper for OpenLR2 Web.
-// Activate with ?debugperf=1 (or ?perf=1) in the URL. Shows an overlay with
-// per-frame times and long-task counts. The engine's ScreenFlip path calls
-// window.__lr2Perf.record(t0, presentMs, vsyncMs) for each frame.
+// Opt-in browser frame/work diagnostic. Activate with ?debugperf=1 or ?perf=1.
+// ScreenFlip timings describe engine work and its rAF wait; the rAF callback gap
+// is a browser scheduling signal, not proof that the compositor displayed pixels.
 (function () {
   'use strict';
-  const params = new URLSearchParams(location.search);
-  const on = params.has('debugperf') || params.has('perf');
+  const on = new URLSearchParams(location.search).has('debugperf') || new URLSearchParams(location.search).has('perf');
   if (!on) {
     window.__lr2Perf = { record: function () {}, enabled: false };
     return;
@@ -15,80 +13,93 @@
   box.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;background:rgba(0,0,0,.75);color:#0f0;font:11px/1.3 monospace;padding:6px 8px;border-radius:4px;white-space:pre;pointer-events:none;';
   document.body.appendChild(box);
 
-  const frames = [];
   const MAX = 240;
-  const longTaskTimes = [];
-  let maxFrame = 0;
-  let lastT2 = 0;
-  let maxWork = 0;
-
+  const work = new Float32Array(MAX), present = new Float32Array(MAX), vsync = new Float32Array(MAX), total = new Float32Array(MAX);
+  const rafGap = new Float32Array(MAX);
+  const longTasks = [];
+  let count = 0, cursor = 0, lastT2 = 0, maxFrame = 0, maxWork = 0, maxWorkAt = 0, longTaskTotal = 0;
+  let previewYields = 0;
+  let rafCount = 0, rafCursor = 0, lastRaf = 0, lastOverlay = 0;
   try {
-    const po = new PerformanceObserver(function (list) {
-      const now = performance.now();
-      for (const e of list.getEntries()) {
-        if (e.duration >= 50) longTaskTimes.push({ t: now - (now - e.startTime < 0 ? 0 : 0), start: e.startTime, dur: e.duration });
+    const po = new PerformanceObserver(list => {
+      for (const e of list.getEntries()) if (e.duration >= 50) {
+        longTaskTotal++;
+        longTasks.push({ start: e.startTime, dur: e.duration });
       }
+      while (longTasks.length > 100) longTasks.shift();
     });
     po.observe({ entryTypes: ['longtask'] });
   } catch (e) {}
 
   function recentLongTasks(t2) {
-    // Count long tasks that started within the time span of the frame buffer.
-    const oldest = frames.length ? (t2 - frames.reduce(function (a, f) { return a + f.total; }, 0)) : t2;
-    let c = 0;
-    for (const lt of longTaskTimes) if (lt.start >= oldest) c++;
-    return c;
+    const oldest = count ? lastT2 - 4000 : t2;
+    let n = 0;
+    for (const lt of longTasks) if (lt.start <= t2 && lt.start + lt.dur >= oldest) n++;
+    return n;
   }
+  function average(values, n) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += values[i];
+    return n ? sum / n : 0;
+  }
+  function percentile(values, n, p) {
+    if (!n) return 0;
+    const copy = Array.from(values.subarray(0, n)).sort((a, b) => a - b);
+    return copy[Math.min(n - 1, Math.ceil(n * p) - 1)] || 0;
+  }
+  function stats() {
+    const n = count;
+    const order = new Float32Array(n);
+    for (let i = 0; i < n; i++) order[i] = work[(cursor - n + i + MAX) % MAX];
+    const gaps = new Float32Array(rafCount);
+    for (let i = 0; i < rafCount; i++) gaps[i] = rafGap[(rafCursor - rafCount + i + MAX) % MAX];
+    return {
+      frames: n,
+      avgWork: average(work, n), avgPresent: average(present, n), avgVsync: average(vsync, n), avgTotal: average(total, n),
+      p95Work: percentile(order, n, .95), maxFrame,
+      maxWorkWindow: order.length ? Math.max(...order) : 0,
+      maxWorkLifetime: maxWork, maxWorkAgeMs: maxWorkAt ? Math.max(0, lastT2 - maxWorkAt) : 0,
+      previewYields, documentHidden: document.visibilityState === 'hidden',
+      rafCallbacks: rafCount, rafGapP95: percentile(gaps, rafCount, .95), rafGapMax: gaps.length ? Math.max(...gaps) : 0,
+      longTasksTotal: longTaskTotal, longTasksRecent: recentLongTasks(lastT2)
+    };
+  }
+  function render(now) {
+    if (now - lastOverlay < 500) return;
+    lastOverlay = now;
+    const s = stats();
+    box.textContent = 'engine avg rate: ' + (s.avgTotal > 0 ? (1000 / s.avgTotal).toFixed(0) : '—') + ' /s (ScreenFlip timing)\n' +
+      'rAF callback rate: ' + (s.rafCallbacks && s.rafGapP95 > 0 ? (1000 / average(rafGap, rafCount)).toFixed(0) : '—') + ' /s\n' +
+      'engine frames: ' + s.frames + '\n' +
+      'work p95/window max: ' + s.p95Work.toFixed(1) + ' / ' + s.maxWorkWindow.toFixed(1) + ' ms\n' +
+      'work lifetime max/age: ' + s.maxWorkLifetime.toFixed(1) + ' / ' + (s.maxWorkAgeMs / 1000).toFixed(1) + ' s' + (s.documentHidden ? ' (hidden)' : '') + '\n' +
+      'present avg: ' + s.avgPresent.toFixed(1) + ' ms; rAF wait avg: ' + s.avgVsync.toFixed(1) + ' ms\n' +
+      'rAF callback gap p95/max: ' + s.rafGapP95.toFixed(1) + ' / ' + s.rafGapMax.toFixed(1) + ' ms\n' +
+      'long tasks >=50ms in window: ' + s.longTasksRecent;
+  }
+  function raf(now) {
+    if (lastRaf) {
+      rafGap[rafCursor] = now - lastRaf;
+      rafCursor = (rafCursor + 1) % MAX;
+      if (rafCount < MAX) rafCount++;
+    }
+    lastRaf = now;
+    render(now);
+    requestAnimationFrame(raf);
+  }
+  requestAnimationFrame(raf);
 
-  function record(t0, presentMs, vsyncMs) {
+  function record(t0, presentMs, vsyncMs, isScreenFlip) {
+    if (isScreenFlip === false) { previewYields++; return; }
     const t2 = t0 + presentMs + vsyncMs;
     const workMs = lastT2 ? t0 - lastT2 : 0;
+    const totalMs = workMs + presentMs + vsyncMs;
+    work[cursor] = workMs; present[cursor] = presentMs; vsync[cursor] = vsyncMs; total[cursor] = totalMs;
+    cursor = (cursor + 1) % MAX;
+    if (count < MAX) count++;
     lastT2 = t2;
-    const totalMs = presentMs + vsyncMs;
-    frames.push({ work: workMs, present: presentMs, vsync: vsyncMs, total: totalMs });
-    if (frames.length > MAX) frames.shift();
     if (totalMs > maxFrame) maxFrame = totalMs;
-    if (workMs > maxWork) maxWork = workMs;
-
-    const n = frames.length;
-    const avgWork = frames.reduce(function (a, f) { return a + f.work; }, 0) / n;
-    const avgPresent = frames.reduce(function (a, f) { return a + f.present; }, 0) / n;
-    const avgVsync = frames.reduce(function (a, f) { return a + f.vsync; }, 0) / n;
-    const avgTotal = frames.reduce(function (a, f) { return a + f.total; }, 0) / n;
-    const sorted = frames.map(function (f) { return f.work; }).sort(function (a, b) { return a - b; });
-    const p95Work = sorted[Math.floor(n * 0.95)] || 0;
-    const lt = recentLongTasks(t2);
-    const fps = totalMs > 0 ? 1000 / totalMs : 0;
-    const avgFps = avgTotal > 0 ? 1000 / avgTotal : 0;
-    box.textContent =
-      'fps: ' + fps.toFixed(0) + ' (avg ' + avgFps.toFixed(0) + ')\n' +
-      'frames: ' + n + '\n' +
-      'work: ' + workMs.toFixed(1) + ' (avg ' + avgWork.toFixed(1) + ', p95 ' + p95Work.toFixed(1) + ', max ' + maxWork.toFixed(1) + ')\n' +
-      'present: ' + presentMs.toFixed(1) + ' (avg ' + avgPresent.toFixed(1) + ')\n' +
-      'vsync: ' + vsyncMs.toFixed(1) + ' (avg ' + avgVsync.toFixed(1) + ')\n' +
-      'total: ' + totalMs.toFixed(1) + ' (max ' + maxFrame.toFixed(1) + ')\n' +
-      'long tasks(>=50ms) in window: ' + lt + ' (total ' + longTaskTimes.length + ')';
+    if (workMs > maxWork) { maxWork = workMs; maxWorkAt = t2; }
   }
-
-  window.__lr2Perf = {
-    record: record,
-    enabled: true,
-    getStats: function () {
-      const n = frames.length;
-      if (!n) return null;
-      const avg = function (k) { return frames.reduce(function (a, f) { return a + f[k]; }, 0) / n; };
-      const t2 = lastT2;
-      return {
-        frames: n,
-        avgWork: avg('work'),
-        avgPresent: avg('present'),
-        avgVsync: avg('vsync'),
-        avgTotal: avg('total'),
-        maxFrame: maxFrame,
-        maxWork: maxWork,
-        longTasksTotal: longTaskTimes.length,
-        longTasksRecent: recentLongTasks(t2)
-      };
-    }
-  };
+  window.__lr2Perf = { record, enabled: true, getStats: stats };
 })();

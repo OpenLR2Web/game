@@ -53,7 +53,22 @@ echo "Checking merge compatibility with $UPSTREAM_REF ($(git rev-parse --short "
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 MERGE_STATUS=0
-if git merge-tree --write-tree HEAD "$UPSTREAM_REF" >"$TMP/mergetree.txt" 2>&1; then
+MERGE_HEAD="$(git rev-parse -q --verify MERGE_HEAD 2>/dev/null || true)"
+if [[ -n "$MERGE_HEAD" ]] && [[ "$MERGE_HEAD" == "$(git rev-parse "$UPSTREAM_REF^{commit}")" ]]; then
+  # When validating an in-progress merge, merge-tree would recreate conflicts
+  # already resolved in the index. Validate the actual candidate merge tree.
+  if git diff --name-only --diff-filter=U | grep -q .; then
+    echo "CONFLICTS: the in-progress merge still has unresolved paths." >&2
+    git diff --name-only --diff-filter=U >&2
+    MERGE_STATUS=1
+  elif git write-tree >"$TMP/merge-tree-id.txt" 2>"$TMP/merge-tree-error.txt"; then
+    echo "OK: resolved merge candidate for $UPSTREAM_REF ($(cat "$TMP/merge-tree-id.txt"))."
+  else
+    echo "CONFLICTS: cannot write the in-progress merge tree:" >&2
+    cat "$TMP/merge-tree-error.txt" >&2
+    MERGE_STATUS=1
+  fi
+elif git merge-tree --write-tree HEAD "$UPSTREAM_REF" >"$TMP/mergetree.txt" 2>&1; then
   echo "OK: no merge conflicts between HEAD and $UPSTREAM_REF."
 else
   MERGE_STATUS=$?

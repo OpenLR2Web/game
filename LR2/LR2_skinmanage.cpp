@@ -329,8 +329,11 @@ int ParseLR2SkinCustom(SkinManage *skm, CSTR filepath) {
 					continue;
 				const bool is_directory = entry.is_directory();
 				fName = fp.filename().string().c_str();
-				if (!is_directory && fName.right(3).isDiff("txt")) {
-					fName.nullAtPos(fName.findStrPos("."));
+				// #CUSTOMFILE accepts directory choices as well as non-txt file
+				// choices. The Windows enumerator includes both; omitting folders
+				// here made soundset paths such as LR2files/Bgm/* expose only RANDOM.
+				if (is_directory || fName.right(3).isDiff("txt")) {
+					if (!is_directory) fName.nullAtPos(fName.findStrPos("."));
 					rCustom.op_label[rCustom.dst_op_count].assign(&fName);
 					rCustom.dst_op_count++;
 				}

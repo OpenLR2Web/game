@@ -46,7 +46,7 @@
   function saveManifest() {
     const m = loadManifest();
     storage().writeFileAtomic(MANIFEST_PATH, new TextEncoder().encode(JSON.stringify(m)));
-    storage().persist();
+    storage().persist().catch(function () {});
     notify();
   }
 

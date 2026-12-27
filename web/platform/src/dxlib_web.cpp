@@ -7,6 +7,7 @@
 #include "DxLib.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -25,6 +26,10 @@
 #include "stb_image_write.h"
 #include "stb_truetype.h"
 #include "web_fs.h"
+#include "web_present_frame.h"
+#include "web_draw_state_cache.h"
+#include "web_movie_state.h"
+#include "dxlib_web_image.h"
 #include "iconv.h"
 
 // Defined by the engine (Scene04_Play.cpp) when linked; weak so the platform
@@ -66,6 +71,35 @@ EM_JS(void, js_get_datetime, (int* out), {
     out[4] = d.getMinutes();
     out[5] = d.getSeconds();
 });
+EM_JS(int, js_movie_create, (const unsigned char* data, int length, const char* mime), {
+    const api = globalThis.__lr2MovieApi;
+    if (!api || !data || length <= 0) return 0;
+    try {
+        const result = api.create(HEAPU8.slice(data, data + length), UTF8ToString(mime));
+        if (!result.id) { console.warn('[OpenLR2 movie] ' + result.error); return 0; }
+        return result.id;
+    } catch (e) { console.warn('[OpenLR2 movie] local movie setup failed', e); return 0; }
+});
+EM_JS(int, js_movie_info, (int id, int* out), {
+    const api = globalThis.__lr2MovieApi;
+    const info = api && api.info(id);
+    if (!info) return -1;
+    HEAP32[out >> 2] = info.width | 0;
+    HEAP32[(out >> 2) + 1] = info.height | 0;
+    if (info.state === 'failed') return -1;
+    return info.state === 'loading' ? 0 : 1;
+});
+EM_JS(int, js_movie_upload, (int id, int texture), {
+    const api = globalThis.__lr2MovieApi;
+    try { return api && api.upload(id, GLctx, GL.textures[texture]) ? 1 : 0; }
+    catch (e) { console.warn('[OpenLR2 movie] frame upload failed', e); return -1; }
+});
+EM_JS(int, js_movie_play, (int id, int mode), { const a = globalThis.__lr2MovieApi; return a && a.play(id, mode) ? 1 : 0; });
+EM_JS(int, js_movie_pause, (int id), { const a = globalThis.__lr2MovieApi; return a && a.pause(id) ? 1 : 0; });
+EM_JS(int, js_movie_seek, (int id, int ms), { const a = globalThis.__lr2MovieApi; return a && a.seek(id, ms) ? 1 : 0; });
+EM_JS(int, js_movie_rate, (int id, double rate), { const a = globalThis.__lr2MovieApi; return a && a.rate(id, rate) ? 1 : 0; });
+EM_JS(int, js_movie_volume, (int id, int volume), { const a = globalThis.__lr2MovieApi; return a && a.volume(id, volume) ? 1 : 0; });
+EM_JS(int, js_movie_release, (int id), { const a = globalThis.__lr2MovieApi; return a && a.release(id) ? 1 : 0; });
 EM_JS(void, js_poll_host_input, (unsigned char* keyOut, int* mx, int* my, int* buttons, int* wheel, int* active,
                                  int* padOut), {
     const h = globalThis.__lr2Host;
@@ -124,20 +158,25 @@ EM_JS(int, js_poll_text_events, (unsigned char* out, int outSize), {
     if (consumed > 0) h.textEvents.splice(0, consumed);
     return pos;
 });
-EM_ASYNC_JS(void, web_await_next_frame, (), {
+EM_ASYNC_JS(void, web_await_next_frame, (int presentCurrent), {
     const t0 = performance.now();
-    if (Module._web_present_frame) Module._web_present_frame();
+    if (presentCurrent) {
+        if (Module._web_present_frame) Module._web_present_frame();
+    } else if (Module._web_present_cached_frame) {
+        Module._web_present_cached_frame();
+    }
     const t1 = performance.now();
     const params = new URLSearchParams(location.search);
     const unlocked = params.has('unlocked') || (window.__lr2Unlocked === true);
-    if (unlocked) {
-        // Unlocked mode: no rAF/vsync gate. Yield via setTimeout(0) so the
-        // browser keeps control, but pace as fast as the timer allows.
+    if (unlocked || !presentCurrent) {
+        // Preview work is cooperative, not a rendered game frame. Yield via a
+        // task so input/decode completions can run without waiting a full rAF
+        // interval after every small native work slice.
         return new Promise(function (resolve) {
             setTimeout(function () {
                 const t2 = performance.now();
                 if (window.__lr2Perf && typeof window.__lr2Perf.record === 'function') {
-                    window.__lr2Perf.record(t0, t1 - t0, t2 - t1);
+                    window.__lr2Perf.record(t0, t1 - t0, t2 - t1, presentCurrent === 1);
                 }
                 resolve();
             }, 0);
@@ -148,7 +187,7 @@ EM_ASYNC_JS(void, web_await_next_frame, (), {
         requestAnimationFrame(function () {
             const t2 = performance.now();
             if (window.__lr2Perf && typeof window.__lr2Perf.record === 'function') {
-                window.__lr2Perf.record(t0, t1 - t0, t2 - t1);
+                window.__lr2Perf.record(t0, t1 - t0, t2 - t1, true);
             }
             resolve();
         });
@@ -173,11 +212,16 @@ struct Graph {
     int vx = 0, vy = 0, vw = 0, vh = 0; // view rect in top-down pixels of the full texture
     bool flipV = false;                   // true for FBO-backed textures
     bool hasAlpha = false;                // source image had an alpha channel
+    WebImageTransKey transKey{};           // LR2's transparent color is captured at image load
+    int movieToken = 0;                   // local browser-decoded movie, if nonzero
+    bool movieErrorReported = false;
 };
 
 std::unordered_map<int, Graph> g_graphs;
 int g_nextGraphHandle = 1;
 Graph g_back; // backbuffer (screen mode)
+GLuint g_lastPresentedTex = 0;
+openlr2_web::PresentedFrameState g_presentedFrame;
 int g_graphModeW = 640, g_graphModeH = 480;
 int g_screenMode = 0;
 int g_windowSizeX = 640, g_windowSizeY = 480;
@@ -188,6 +232,7 @@ int g_mouseVisible = 1;
 
 // Draw state
 GLuint g_prog = 0;
+openlr2_web::DrawStateCache g_drawStateCache;
 GLuint g_vbo = 0;
 GLint g_locTargetSize = -1, g_locColor = -1, g_locMode = -1, g_locUseTrans = -1, g_locTransColor = -1,
              g_locInvert = -1, g_locTex = -1;
@@ -324,8 +369,6 @@ const char* kFragmentSrc =
     "    if (uUseTrans > 0.5) {\n"
     "      vec3 d = abs(c.rgb - uTransColor);\n"
     "      if (max(d.r, max(d.g, d.b)) < 0.02) discard;\n"
-    "      // LR2 reserves pure green as its global transparency colour.\n"
-    "      if (c.g > 0.92 && c.r < 0.08 && c.b < 0.08) discard;\n"
     "    }\n"
     "  }\n"
     "  if (uInvert > 0.5) o.rgb = vec3(1.0) - o.rgb;\n"
@@ -380,6 +423,9 @@ bool InitGL()
     g_locInvert = glGetUniformLocation(g_prog, "uInvert");
     g_locTex = glGetUniformLocation(g_prog, "uTex");
     glUseProgram(g_prog);
+    g_drawStateCache.programBound(g_prog);
+    glActiveTexture(GL_TEXTURE0);
+    g_drawStateCache.activeTextureSelected(GL_TEXTURE0);
     glUniform1i(g_locTex, 0);
 
     glGenBuffers(1, &g_vbo);
@@ -418,7 +464,10 @@ bool EnsureGL()
         attr.preserveDrawingBuffer = EM_FALSE;
         attr.powerPreference = EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;
         g_ctx = emscripten_webgl_create_context("#canvas", &attr);
-        if (g_ctx <= 0) g_ctx = emscripten_webgl_create_context(0, &attr);
+        // Emscripten resolves the canvas target as a CSS selector. Passing a
+        // null pointer here is converted to the selector "0" by current
+        // runtimes and throws before the renderer can report a context error.
+        if (g_ctx <= 0) g_ctx = emscripten_webgl_create_context("canvas", &attr);
         if (g_ctx <= 0) {
             fprintf(stderr, "[dxlib_web] failed to create WebGL context\n");
             return false;
@@ -509,11 +558,18 @@ void ApplyBlend(int mode, int param, bool& invert)
 }
 
 void DrawVerts(GLuint tex, const Vertex verts[4], int shaderMode, float r, float g, float b, float a, bool useTrans,
-               bool hasAlpha, int blendMode, int blendParam, bool invertColor, int drawMode)
+               bool hasAlpha, int blendMode, int blendParam, bool invertColor, int drawMode,
+               int transR = -1, int transG = -1, int transB = -1)
 {
     if (!EnsureGL()) return;
-    glUseProgram(g_prog);
-    glActiveTexture(GL_TEXTURE0);
+    if (g_drawStateCache.needsProgram(g_prog)) {
+        glUseProgram(g_prog);
+        g_drawStateCache.programBound(g_prog);
+    }
+    if (g_drawStateCache.needsActiveTexture(GL_TEXTURE0)) {
+        glActiveTexture(GL_TEXTURE0);
+        g_drawStateCache.activeTextureSelected(GL_TEXTURE0);
+    }
     glBindTexture(GL_TEXTURE_2D, tex);
     int wantFilter = (drawMode == DX_DRAWMODE_BILINEAR) ? GL_LINEAR : GL_NEAREST;
     if (tex != 0) {
@@ -524,8 +580,9 @@ void DrawVerts(GLuint tex, const Vertex verts[4], int shaderMode, float r, float
     glUniform4f(g_locColor, r, g, b, a);
     glUniform1f(g_locMode, shaderMode == 2 ? 2.0f : (shaderMode == 1 ? 1.0f : 0.0f));
     glUniform1f(g_locUseTrans, useTrans ? 1.0f : 0.0f);
-    glUniform3f(g_locTransColor, g_transR / 255.0f, g_transG / 255.0f, g_transB / 255.0f);
-    glUniform1f(g_locInvert, invertColor ? 1.0f : 0.0f);
+    glUniform3f(g_locTransColor, (transR < 0 ? g_transR : transR) / 255.0f,
+                (transG < 0 ? g_transG : transG) / 255.0f,
+                (transB < 0 ? g_transB : transB) / 255.0f);
     ApplyBlend(blendMode, blendParam, invertColor);
     // invertColor was possibly updated by ApplyBlend (INVSRC mode).
     glUniform1f(g_locInvert, invertColor ? 1.0f : 0.0f);
@@ -587,6 +644,9 @@ bool CreateBackbuffer(int w, int h)
     if (h < 1) h = 1;
     if (g_back.tex) glDeleteTextures(1, &g_back.tex);
     if (g_back.fbo) glDeleteFramebuffers(1, &g_back.fbo);
+    if (g_lastPresentedTex) glDeleteTextures(1, &g_lastPresentedTex);
+    g_lastPresentedTex = 0;
+    g_presentedFrame.invalidate();
     g_back = Graph{};
     GLuint tex = 0, fbo = 0;
     glGenTextures(1, &tex);
@@ -674,9 +734,32 @@ void GraphUVCorners(const Graph& g, float& uLeft, float& uRight, float& vTop, fl
     }
 }
 
-void DrawGraphRect(const Graph& g, float x1, float y1, float x2, float y2, int transFlag, float brightR, float brightG,
+void RefreshMovieGraph(Graph& g)
+{
+    if (!g.movieToken) return;
+    int dims[2] = {0, 0};
+    const int state = js_movie_info(g.movieToken, dims);
+    if (state < 0) {
+        if (!g.movieErrorReported) {
+            fprintf(stderr, "[dxlib_web] local BGA movie decode failed (handle token %d)\n", g.movieToken);
+            g.movieErrorReported = true;
+        }
+        return;
+    }
+    if (state > 0 && openlr2_web::MovieState::validDimensions(dims[0], dims[1])) {
+        g.texW = g.vw = dims[0];
+        g.texH = g.vh = dims[1];
+    }
+    if (state > 0 && js_movie_upload(g.movieToken, int(g.tex)) < 0 && !g.movieErrorReported) {
+        fprintf(stderr, "[dxlib_web] local BGA movie frame upload failed (handle token %d)\n", g.movieToken);
+        g.movieErrorReported = true;
+    }
+}
+
+void DrawGraphRect(Graph& g, float x1, float y1, float x2, float y2, int transFlag, float brightR, float brightG,
                    float brightB, int blendMode, int blendParam, int drawMode)
 {
+    RefreshMovieGraph(g);
     if (!g.tex || g.vw <= 0 || g.vh <= 0) return;
     float vt, vb, uLeft, uRight;
     GraphUVCorners(g, uLeft, uRight, vt, vb);
@@ -691,13 +774,15 @@ void DrawGraphRect(const Graph& g, float x1, float y1, float x2, float y2, int t
     float alpha = blendParam / 255.0f;
     int effectiveBlend = blendMode;
     if (effectiveBlend == DX_BLENDMODE_NOBLEND && (g.hasAlpha || transFlag)) effectiveBlend = DX_BLENDMODE_ALPHA;
-    DrawVerts(g.tex, verts, 0, brightR, brightG, brightB, alpha, useTrans, g.hasAlpha, effectiveBlend, blendParam, false,
-              drawMode);
+    const WebImageTransKey key = g.transKey.enabled ? g.transKey : CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
+    DrawVerts(g.tex, verts, 0, brightR, brightG, brightB, alpha, useTrans && key.enabled, g.hasAlpha, effectiveBlend, blendParam, false,
+              drawMode, key.red, key.green, key.blue);
 }
 
-void DrawGraphModi(const Graph& g, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4,
+void DrawGraphModi(Graph& g, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4,
                    int transFlag)
 {
+    RefreshMovieGraph(g);
     if (!g.tex) return;
     float vt, vb, uLeft, uRight;
     GraphUVCorners(g, uLeft, uRight, vt, vb);
@@ -710,8 +795,9 @@ void DrawGraphModi(const Graph& g, float x1, float y1, float x2, float y2, float
     float br = g_brightR / 255.0f, bg = g_brightG / 255.0f, bb = g_brightB / 255.0f;
     int effectiveBlend = g_drawBlendMode;
     if (effectiveBlend == DX_BLENDMODE_NOBLEND && (g.hasAlpha || transFlag)) effectiveBlend = DX_BLENDMODE_ALPHA;
-    DrawVerts(g.tex, verts, 0, br, bg, bb, g_drawBlendParam / 255.0f, useTrans, g.hasAlpha, effectiveBlend,
-              g_drawBlendParam, false, g_drawMode);
+    const WebImageTransKey key = g.transKey.enabled ? g.transKey : CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
+    DrawVerts(g.tex, verts, 0, br, bg, bb, g_drawBlendParam / 255.0f, useTrans && key.enabled, g.hasAlpha, effectiveBlend,
+              g_drawBlendParam, false, g_drawMode, key.red, key.green, key.blue);
 }
 
 // ---------------------------------------------------------------------------
@@ -1021,8 +1107,14 @@ void DrawTextInternal(int fontHandle, const char* str, int len, float x, float y
     }
     if (!batch.empty() && EnsureGL()) {
         // Set up GL state once for the whole batch.
-        glUseProgram(g_prog);
-        glActiveTexture(GL_TEXTURE0);
+        if (g_drawStateCache.needsProgram(g_prog)) {
+            glUseProgram(g_prog);
+            g_drawStateCache.programBound(g_prog);
+        }
+        if (g_drawStateCache.needsActiveTexture(GL_TEXTURE0)) {
+            glActiveTexture(GL_TEXTURE0);
+            g_drawStateCache.activeTextureSelected(GL_TEXTURE0);
+        }
         glBindTexture(GL_TEXTURE_2D, g_atlasTex);
         if (g_atlasTex != 0) {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -1252,17 +1344,15 @@ void DrawOverlayOnDefault()
 
 } // namespace
 
-extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
+extern "C" EMSCRIPTEN_KEEPALIVE void web_present_cached_frame();
+
+static void PresentTextureToDefault(GLuint texture, int texW, int texH)
 {
-    if (!g_ctxReady) return;
+    if (!g_ctxReady || !texture || texW <= 0 || texH <= 0) return;
     int cw = 640, ch = 480;
     js_get_canvas_size(&cw, &ch);
     if (cw <= 0 || ch <= 0) return;
-    // Presenting must not change the engine's current draw target: LR2 keeps
-    // drawing into DX_SCREEN_BACK (our FBO-backed 640x480 backbuffer) after
-    // ScreenFlip returns. Save and restore the target around the present pass.
     const int savedHandle = (g_targetHandle == -2) ? -1 : g_targetHandle;
-    // Bind default framebuffer.
     g_targetIsDefault = true;
     g_targetW = cw;
     g_targetH = ch;
@@ -1276,22 +1366,77 @@ extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    if (g_back.tex && g_back.texW > 0 && g_back.texH > 0) {
-        float scale = std::min(float(cw) / g_back.texW, float(ch) / g_back.texH);
-        float vw = g_back.texW * scale, vh = g_back.texH * scale;
-        float vx = (cw - vw) * 0.5f, vy = (ch - vh) * 0.5f;
-        js_set_view_rect(vx, vy, vw, vh);
-        // Backbuffer texture (FBO-backed): top-down UVs are flipped.
-        Vertex verts[4];
-        verts[0] = {vx, vy, 0.0f, 1.0f};
-        verts[1] = {vx + vw, vy, 1.0f, 1.0f};
-        verts[2] = {vx + vw, vy + vh, 1.0f, 0.0f};
-        verts[3] = {vx, vy + vh, 0.0f, 0.0f};
-        DrawVerts(g_back.tex, verts, 0, 1.0f, 1.0f, 1.0f, 1.0f, false, true, DX_BLENDMODE_NOBLEND, 255, false,
-                  DX_DRAWMODE_NEAREST);
-        DrawOverlayOnDefault();
-    }
+    float scale = std::min(float(cw) / texW, float(ch) / texH);
+    float vw = texW * scale, vh = texH * scale;
+    float vx = (cw - vw) * 0.5f, vy = (ch - vh) * 0.5f;
+    js_set_view_rect(vx, vy, vw, vh);
+    Vertex verts[4];
+    verts[0] = {vx, vy, 0.0f, 1.0f};
+    verts[1] = {vx + vw, vy, 1.0f, 1.0f};
+    verts[2] = {vx + vw, vy + vh, 1.0f, 0.0f};
+    verts[3] = {vx, vy + vh, 0.0f, 0.0f};
+    DrawVerts(texture, verts, 0, 1.0f, 1.0f, 1.0f, 1.0f, false, true, DX_BLENDMODE_NOBLEND, 255, false,
+              DX_DRAWMODE_NEAREST);
+    DrawOverlayOnDefault();
     BindTarget(savedHandle);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
+{
+    if (!g_ctxReady || !g_back.tex || g_back.texW <= 0 || g_back.texH <= 0) return;
+    const bool captured = g_presentedFrame.capture(
+        g_back.texW, g_back.texH,
+        [](int width, int height) {
+            GLint previousTexture = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+            if (g_lastPresentedTex) glDeleteTextures(1, &g_lastPresentedTex);
+            glGenTextures(1, &g_lastPresentedTex);
+            if (!g_lastPresentedTex) {
+                glBindTexture(GL_TEXTURE_2D, previousTexture);
+                return false;
+            }
+            glBindTexture(GL_TEXTURE_2D, g_lastPresentedTex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            const bool allocated = glGetError() == GL_NO_ERROR;
+            glBindTexture(GL_TEXTURE_2D, previousTexture);
+            return allocated;
+        },
+        [](int width, int height) {
+            GLint previousFramebuffer = 0;
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, g_back.fbo);
+            // DrawVerts binds its source texture before sampling it. Keeping
+            // the copied texture bound here is therefore safe and avoids a
+            // synchronous GL state query plus restore on every ScreenFlip.
+            glBindTexture(GL_TEXTURE_2D, g_lastPresentedTex);
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+            const bool copied = glGetError() == GL_NO_ERROR;
+            // Preserve the active render target even when capture fails.
+            glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+            return copied;
+        });
+    if (!captured) {
+        // ScreenFlip is a complete native frame even if a snapshot copy fails.
+        // Preserve ordinary presentation; preview yields still require a valid
+        // cached snapshot and never take this mutable-backbuffer fallback.
+        PresentTextureToDefault(g_back.tex, g_back.texW, g_back.texH);
+        return;
+    }
+    web_present_cached_frame();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void web_present_cached_frame()
+{
+    // Preview yields must not clear the canvas or draw from the mutable
+    // backbuffer until ScreenFlip has captured a complete frame.
+    if (!g_ctxReady) return;
+    g_presentedFrame.presentCached([&](int frameWidth, int frameHeight) {
+        if (g_lastPresentedTex) PresentTextureToDefault(g_lastPresentedTex, frameWidth, frameHeight);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1328,7 +1473,7 @@ int ProcessMessage()
 
 int ScreenFlip()
 {
-    web_await_next_frame();
+    web_await_next_frame(1);
     return 0;
 }
 
@@ -1809,34 +1954,36 @@ int GetDateTime(DATEDATA* DateBuf)
 
 int PlayMovieToGraph(int GraphHandle, int PlayType, int SysPlay)
 {
-    (void)GraphHandle;
-    (void)PlayType;
     (void)SysPlay;
-    return -1;
+    auto it = g_graphs.find(GraphHandle);
+    if (it == g_graphs.end() || !it->second.movieToken || !openlr2_web::MovieState::validPlayMode(PlayType)) return -1;
+    return js_movie_play(it->second.movieToken, PlayType) ? 0 : -1;
 }
 int PauseMovieToGraph(int GraphHandle, int SysPause)
 {
-    (void)GraphHandle;
     (void)SysPause;
-    return -1;
+    auto it = g_graphs.find(GraphHandle);
+    if (it == g_graphs.end() || !it->second.movieToken) return -1;
+    return js_movie_pause(it->second.movieToken) ? 0 : -1;
 }
 int SeekMovieToGraph(int GraphHandle, int Time)
 {
-    (void)GraphHandle;
-    (void)Time;
-    return -1;
+    auto it = g_graphs.find(GraphHandle);
+    if (it == g_graphs.end() || !it->second.movieToken) return -1;
+    return js_movie_seek(it->second.movieToken, openlr2_web::MovieState::boundedSeekMillis(Time)) ? 0 : -1;
 }
 int SetPlaySpeedRateMovieToGraph(int GraphHandle, double SpeedRate)
 {
-    (void)GraphHandle;
-    (void)SpeedRate;
-    return -1;
+    auto it = g_graphs.find(GraphHandle);
+    if (it == g_graphs.end() || !it->second.movieToken) return -1;
+    const double rate = openlr2_web::MovieState::boundedRate(SpeedRate);
+    return rate > 0.0 && js_movie_rate(it->second.movieToken, rate) ? 0 : -1;
 }
 int SetMovieVolumeToGraph(int Volume, int GraphHandle)
 {
-    (void)Volume;
-    (void)GraphHandle;
-    return -1;
+    auto it = g_graphs.find(GraphHandle);
+    if (it == g_graphs.end() || !it->second.movieToken) return -1;
+    return js_movie_volume(it->second.movieToken, Volume) ? 0 : -1;
 }
 
 int VectorRotationZ(VECTOR* Out, const VECTOR* In, double Angle)
@@ -1853,12 +2000,58 @@ int VectorRotationZ(VECTOR* Out, const VECTOR* In, double Angle)
 // ---------------------------------------------------------------------------
 // Graphics handles
 // ---------------------------------------------------------------------------
+static const char* MovieMimeForPath(const char* fileName)
+{
+    if (!fileName) return nullptr;
+    std::string path(fileName);
+    std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos) return nullptr;
+    const std::string ext = path.substr(dot);
+    if (ext == ".mp4" || ext == ".m4v") return "video/mp4";
+    if (ext == ".webm") return "video/webm";
+    if (ext == ".ogv" || ext == ".ogg") return "video/ogg";
+    if (ext == ".mov") return "video/quicktime";
+    if (ext == ".mpg" || ext == ".mpeg" || ext == ".mpe") return "video/mpeg";
+    if (ext == ".avi") return "video/x-msvideo";
+    if (ext == ".mkv") return "video/x-matroska";
+    if (ext == ".asf" || ext == ".wmv") return "video/x-ms-asf";
+    return nullptr;
+}
+
 int LoadGraph(const char* FileName, int NotUse3DFlag)
 {
     (void)NotUse3DFlag;
     if (!FileName || !EnsureGL()) return -1;
     std::vector<uint8_t> bytes;
     if (!web::ReadFile(FileName, bytes)) return -1;
+    if (const char* mime = MovieMimeForPath(FileName)) {
+        if (bytes.empty() || bytes.size() > 64u * 1024u * 1024u) {
+            fprintf(stderr, "[dxlib_web] local BGA movie rejected by empty/64 MiB asset limit: %s\n", FileName);
+            return -1;
+        }
+        const int token = js_movie_create(bytes.data(), int(bytes.size()), mime);
+        if (!token) {
+            fprintf(stderr, "[dxlib_web] browser has no usable local movie decoder for %s (%s)\n", FileName, mime);
+            return -1;
+        }
+        Graph movie;
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        movie.tex = tex; movie.ownTex = true; movie.movieToken = token;
+        movie.transKey = CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
+        movie.texW = movie.vw = 1; movie.texH = movie.vh = 1;
+        const int handle = g_nextGraphHandle++;
+        g_graphs[handle] = movie;
+        if (g_targetIsDefault) glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        else glBindFramebuffer(GL_FRAMEBUFFER, g_targetFbo);
+        return handle;
+    }
     int srcW = 0, srcH = 0, comp = 0;
     if (!stbi_info_from_memory(bytes.data(), int(bytes.size()), &srcW, &srcH, &comp)) return -1;
     int w = 0, h = 0, ch = 0;
@@ -1882,6 +2075,7 @@ int LoadGraph(const char* FileName, int NotUse3DFlag)
     g.texH = g.vh = h;
     g.flipV = false;
     g.hasAlpha = (comp == 4 || comp == 2);
+    g.transKey = CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
     int handle = g_nextGraphHandle++;
     g_graphs[handle] = g;
     // Restore target binding (texture upload doesn't change FBO binding, but keep it safe).
@@ -2018,6 +2212,7 @@ int DeleteGraph(int GrHandle)
     auto it = g_graphs.find(GrHandle);
     if (it == g_graphs.end()) return -1;
     Graph& g = it->second;
+    if (g.movieToken) js_movie_release(g.movieToken);
     if (g.ownTex && g.tex) glDeleteTextures(1, &g.tex);
     if (g.fbo) glDeleteFramebuffers(1, &g.fbo);
     if (g_targetHandle == GrHandle) {
@@ -2036,6 +2231,7 @@ int GetGraphSize(int GrHandle, int* SizeXBuf, int* SizeYBuf)
         if (SizeYBuf) *SizeYBuf = 0;
         return -1;
     }
+    RefreshMovieGraph(it->second);
     if (SizeXBuf) *SizeXBuf = it->second.vw;
     if (SizeYBuf) *SizeYBuf = it->second.vh;
     return 0;
@@ -2207,7 +2403,8 @@ int DrawGraph(int x, int y, int GrHandle, int TransFlag)
 {
     auto it = g_graphs.find(GrHandle);
     if (it == g_graphs.end()) return -1;
-    const Graph& g = it->second;
+    Graph& g = it->second;
+    RefreshMovieGraph(g);
     DrawGraphRect(g, float(x), float(y), float(x + g.vw), float(y + g.vh), TransFlag, g_brightR / 255.0f,
                   g_brightG / 255.0f, g_brightB / 255.0f, g_drawBlendMode, g_drawBlendParam, g_drawMode);
     return 0;

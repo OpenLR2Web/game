@@ -214,6 +214,14 @@ bool FileExists(const std::string& path)
     return ResolvePath(path, rp);
 }
 
+FILE* OpenFileCaseInsensitive(const std::string& path, const char* mode)
+{
+    const std::string normalized = NormalizePath(path);
+    const std::string absolute = AbsoluteFromCwd(normalized);
+    const std::string resolved = CaseResolveAbsolute(absolute);
+    return std::fopen(resolved.empty() ? path.c_str() : resolved.c_str(), mode);
+}
+
 long long FileSize(const std::string& path)
 {
     ResolvedPath rp;
@@ -243,3 +251,9 @@ void ClearArchiveCache()
 }
 
 } // namespace web
+
+extern "C" FILE* web_fopen(const char* path, const char* mode)
+{
+    if (!path || !mode) return nullptr;
+    return web::OpenFileCaseInsensitive(path, mode);
+}
