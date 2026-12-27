@@ -1,0 +1,1 @@
+FFmpeg 7.1.3 source and relink materials are served at this preview subpath in `ffmpeg-source-bundle-v1.0.51.tar.gz`. It is not pre-cached by the service worker. The bundle uses the exact official FFmpeg 7.1.3 source release, with only the upstream `tests/ref/` reference/fixture tree omitted; no decoder or build source files were changed.
