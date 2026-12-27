@@ -441,7 +441,14 @@ def run(page, url, archive):
         require(state["state"] == "play", "play scene not reached")
         # Main.cpp writes bmsList[0] metadata even when another song is active.
         # Verify the selected parser input and key-specific stock skin instead.
-        page.wait_for_timeout(3000)
+        for _ in range(240):
+            if any("BMSの音を初期化しました" in line for line in logs[play_offset:]):
+                break
+            page.wait_for_timeout(250)
+        else:
+            raise RuntimeError("native play audio initialization did not finish")
+        result["native_play_audio_ready"] = True
+        page.wait_for_timeout(800)
         played = logs[play_offset:]
         parsed = [line for line in played if "ParseBmsFile(" in line]
         require(parsed and f"Smoke/{args.play}.bms)" in parsed[-1], "wrong chart")
