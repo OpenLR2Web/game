@@ -1,0 +1,36 @@
+"""Validate deterministic ZIP layout and author-made silent LR2 assets."""
+import hashlib
+import io
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from generate_browser_fixture import make_fixture
+
+
+class BrowserFixtureTests(unittest.TestCase):
+    def test_zip_is_deterministic_and_preserves_lr2_root_after_import_strip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = make_fixture(Path(tmp) / "one.zip").read_bytes()
+            second = make_fixture(Path(tmp) / "two.zip").read_bytes()
+        self.assertEqual(hashlib.sha256(first).digest(), hashlib.sha256(second).digest())
+        with zipfile.ZipFile(io.BytesIO(first)) as archive:
+            self.assertIsNone(archive.testzip())
+            names = archive.namelist()
+            self.assertTrue(names)
+            self.assertTrue(all(name.startswith("BrowserFixtureAssets/LR2files/") for name in names))
+            retained = {name.removeprefix("BrowserFixtureAssets/") for name in names}
+            required = {
+                "LR2files/Theme/LR2/Select/select.csv",
+                "LR2files/Config/keyconfig_def.xml",
+                "LR2files/Sound/lr2/decide.wav",
+                "LR2files/Bgm/LR2 ver sta/select.wav",
+                "LR2files/Bgm/LR2 ver sta/decide.wav",
+                "LR2files/Sound/lr2.lr2ss",
+            }
+            self.assertTrue(required.issubset(retained))
+
+
+if __name__ == "__main__":
+    unittest.main()

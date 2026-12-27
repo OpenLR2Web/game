@@ -61,7 +61,9 @@ def make_fixture(destination):
     }
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for name, payload in sorted(entries.items()):
-            archive.writestr(name, payload)
+            # The native installer intentionally strips a single archive root.
+            # Keep LR2files as the first retained path component.
+            archive.writestr("BrowserFixtureAssets/" + name, payload)
     return destination
 
 
