@@ -1,6 +1,7 @@
 """Private loopback regression. Python >=3.11, playwright, sandboxed Chromium."""
 
-import argparse, base64, functools, io, json, os, shutil, sqlite3, tempfile, threading, time, zipfile
+import argparse, base64, functools, hashlib, io, json, os, shutil, sqlite3, tempfile, threading, time, zipfile
+from urllib.parse import parse_qs, urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -38,16 +39,56 @@ parser.add_argument(
     "--preview-stress", action="store_true",
     help="load a large synthetic silent BMS in the stock select scene and sample presented frames",
 )
+parser.add_argument(
+    "--table-play", action="store_true",
+    help="drive a missing native table chart through cancel, hash mismatch, correct import, resume, and reload",
+)
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 start = time.monotonic()
 result = {"profile": args.profile, "pass": False, "stage": "fixture"}
 logs = []
+SYNTHETIC_ARCHIVES = {}
 score = "LR2files/Database/Score/player.db"
 with zipfile.ZipFile(args.stock) as stock_zip:
     result["available_soundsets"] = sum(
         name.lower().endswith(".lr2ss") for name in stock_zip.namelist()
     )
+
+
+class SmokeHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        request = urlsplit(self.path)
+        if request.path == "/synthetic/table-chart.zip":
+            variant = parse_qs(request.query).get("variant", ["correct"])[0]
+            if variant == "cancel":
+                # Keep the real browser fetch pending until the native Cancel
+                # button aborts it. The test server never reads external data.
+                time.sleep(12)
+                data = SYNTHETIC_ARCHIVES["correct"]
+            else:
+                data = SYNTHETIC_ARCHIVES[variant]
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        super().do_GET()
+
+
+def chart_package(title):
+    chart = (f"#PLAYER 1\n#TITLE {title}\n#ARTIST OpenLR2 Fixture\n#BPM 120\n"
+             "#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n").encode("utf-8")
+    md5 = hashlib.md5(chart).hexdigest()
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("synthetic-silent/table-chart.bms", chart)
+    return md5, chart, stream.getvalue()
 
 
 def require(condition, reason):
@@ -68,6 +109,106 @@ def db(data):
     return con
 
 
+def wait_for_native_select(page, logs, result, label):
+    offset = len(logs)
+    page.click("#boot-start")
+    for _ in range(240):
+        page.wait_for_timeout(250)
+        if any("Database check finished" in line for line in logs[offset:]):
+            break
+    else:
+        raise RuntimeError(label + ": database scan timeout")
+    page.keyboard.press("Enter", delay=450)
+    for _ in range(80):
+        state = json.loads(read(page, "nowstate.json"))
+        if state["state"] == "select":
+            return
+        page.wait_for_timeout(250)
+    raise RuntimeError(label + ": native select did not open: " + str(state))
+
+
+def run_native_table_play(page, logs, result, out, table_md5):
+    result["stage"] = "native table placeholder Play"
+    page.reload()
+    page.wait_for_selector("#boot-start", timeout=30000)
+    # The app has installed files already; replace only the test provider with
+    # a controlled provider whose package bytes come from loopback HTTP.
+    page.evaluate("""() => {
+      globalThis.__nativeTableTest={variant:'cancel',events:[]};
+      globalThis.LR2GingerRush.provider={
+        async lookup(md5){__nativeTableTest.events.push({type:'lookup',md5});return {
+          available:true,package:{fileName:'synthetic-table.zip',containsRequested:true}};},
+        async download(pkg,opts){const variant=__nativeTableTest.variant;
+          __nativeTableTest.events.push({type:'download',variant});
+          const r=await fetch('/synthetic/table-chart.zip?variant='+variant,{signal:opts.signal});
+          if(!r.ok)throw Error('Synthetic fixture HTTP '+r.status);return r.arrayBuffer();}
+      };
+    }""")
+    wait_for_native_select(page, logs, result, "table test")
+    rows = db(read(page, "LR2files/Database/song.db"))
+    placeholder = rows.execute("select title,path,mode from song where lower(hash)=lower(?)", (table_md5,)).fetchone()
+    result["table_placeholder_row"] = placeholder
+    require(placeholder and placeholder[1].startswith("OPENLR2_TABLE_PENDING/"),
+            "synthetic catalog did not create a native missing-chart placeholder")
+
+    def test_state():
+        return page.evaluate("globalThis.__nativeTableTest")
+
+    # The clean profile starts at TABLES. Open TABLES → table → level, then
+    # press Play on the actual native chart row. Each Enter advances one
+    # native wheel level; retrieval events prove the sentinel intercepted Play.
+    for attempt in range(6):
+        page.keyboard.press("Enter", delay=180)
+        page.wait_for_timeout(450)
+        if any(e["type"] == "lookup" for e in test_state()["events"]):
+            break
+        state = json.loads(read(page, "nowstate.json"))
+        require(state["state"] == "select", "native table navigation left song select")
+    else:
+        raise RuntimeError("native TABLES wheel did not reach the missing chart Play action")
+    page.wait_for_selector("#lr2-native-table-download:not([hidden]) button:not([hidden])", timeout=10000)
+    page.screenshot(path=out / "table-download-cancel-pending.png")
+    page.locator("#lr2-native-table-download button").click()
+    page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('cancelled')", timeout=10000)
+    result["table_cancel_events"] = test_state()["events"]
+    require(json.loads(read(page, "nowstate.json"))["state"] == "select", "cancelled table Play left song select")
+
+    # Replay the selected sentinel with a synthetically valid ZIP containing a
+    # different BMS. Native verification must reject it by exact chart MD5.
+    page.evaluate("__nativeTableTest.variant='mismatch'")
+    page.keyboard.press("Enter", delay=180)
+    page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('did not contain the selected chart MD5')", timeout=20000)
+    result["table_mismatch_events"] = test_state()["events"]
+    require(json.loads(read(page, "nowstate.json"))["state"] == "select", "hash mismatch did not return to song select")
+
+    page.evaluate("__nativeTableTest.variant='correct'")
+    page.keyboard.press("Enter", delay=180)
+    for _ in range(240):
+        state = json.loads(read(page, "nowstate.json"))
+        if state["state"] in ("decide", "play"):
+            break
+        page.wait_for_timeout(250)
+    result["table_resume_state"] = state
+    require(state["state"] in ("decide", "play"), "verified local chart did not automatically resume native Play")
+    result["table_success_events"] = test_state()["events"]
+    path = page.evaluate("""async hash => {
+      const charts=await LR2Tables.ensureCharts(true),entry=charts.get(hash);
+      if(!entry)throw Error('exact selected MD5 absent after import');
+      return entry.path;
+    }""", table_md5)
+    result["table_import_path"] = path
+    imported = read(page, path)
+    require(hashlib.md5(imported).hexdigest() == table_md5, "imported local BMS does not match selected MD5")
+    page.screenshot(path=out / "table-auto-resumed.png")
+    page.reload()
+    page.wait_for_selector("#boot-start", timeout=30000)
+    require(page.evaluate("p=>LR2Storage.exists(p)", path), "verified table chart did not persist in local storage")
+    persisted = read(page, path)
+    result["table_persisted_md5"] = hashlib.md5(persisted).hexdigest()
+    require(result["table_persisted_md5"] == table_md5, "persisted chart MD5 changed after browser reload")
+    result["table_play_pass"] = True
+
+
 def run(page, url, archive):
     page.on("console", lambda m: logs.append(m.text))
     page.on("console", lambda m: print(m.text[:180], flush=True))
@@ -81,6 +222,56 @@ def run(page, url, archive):
         ),
     )
     page.set_default_timeout(30000)
+    table_md5 = None
+    if args.table_play:
+        table_md5, table_chart, correct_zip = chart_package("BrowserTableSilent")
+        _, _, mismatch_zip = chart_package("BrowserTableDifferent")
+        SYNTHETIC_ARCHIVES.update(cancel=correct_zip, mismatch=mismatch_zip, correct=correct_zip)
+        result["table_fixture_md5"] = table_md5
+        catalog = {"tables": [
+            {"id": "table-33", "name": "通常難易度表", "symbol": "☆", "classification": "General",
+             "sourceUrl": "https://darksabun.club/table/archive/normal1/",
+             "useUrl": "https://openlr2web.github.io/synthetic/table-normal.json"},
+            {"id": "table-53", "name": "カスタム通常難易度表", "symbol": "c☆", "classification": "Personal",
+             "sourceUrl": "https://dl.dropboxusercontent.com/s/zer8j7lhl6acbdr/custom_normal2.html",
+             "useUrl": "https://openlr2web.github.io/synthetic/table-custom.json"},
+        ]}
+        metadata = {
+            "https://openlr2web.github.io/tables/catalog.json": catalog,
+            "https://openlr2web.github.io/synthetic/table-normal.json": {
+                "name": "通常難易度表", "symbol": "☆", "entries": []},
+            "https://openlr2web.github.io/synthetic/table-custom.json": {
+                "name": "カスタム通常難易度表", "symbol": "c☆",
+                "entries": [{"md5": table_md5, "title": "BrowserTableSilent",
+                             "artist": "OpenLR2 Fixture", "level": "1"}]},
+        }
+        def synthetic_metadata(route):
+            payload = metadata[route.request.url]
+            route.fulfill(status=200, content_type="application/json",
+                          headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(payload, ensure_ascii=False))
+        for endpoint in metadata:
+            page.route(endpoint, synthetic_metadata)
+
+    def install_table_provider():
+        if not args.table_play:
+            return
+        page.evaluate("""() => {
+          const test = globalThis.__nativeTableTest = {variant:'cancel',events:[]};
+          globalThis.LR2GingerRush.provider = {
+            id:'local-browser-fixture', name:'Local browser fixture',
+            async lookup(md5) {
+              test.events.push({type:'lookup',md5});
+              return {available:true,package:{fileName:'synthetic-table.zip',containsRequested:true}};
+            },
+            async download(pkg, opts) {
+              const variant=test.variant;
+              test.events.push({type:'download',variant});
+              const response=await fetch('/synthetic/table-chart.zip?variant='+variant,{signal:opts.signal});
+              if(!response.ok) throw Error('Synthetic fixture HTTP '+response.status);
+              return response.arrayBuffer();
+            }
+          };
+        }""")
     result["stage"] = "launcher"
     page.goto(url)
     page.wait_for_selector("#boot-import")
@@ -105,6 +296,7 @@ def run(page, url, archive):
         page.click("#boot-import")
     picker.value.set_files(archive)
     page.wait_for_selector("#boot-start", timeout=60000)
+    install_table_provider()
     result["missing"] = page.evaluate("LR2Storage.missingAssetFiles()")
     result["theme_audio_files"] = page.evaluate("""() => [
       'LR2files/Bgm/LR2 ver sta/select.wav',
@@ -647,6 +839,8 @@ def run(page, url, archive):
     page.wait_for_selector("#boot-body .error", timeout=6000)
     require(read(page, score) == damaged, "damaged file was overwritten")
     result.update(stage="complete", rejected_corrupt=True)
+    if args.table_play:
+        run_native_table_play(page, logs, result, args.out, table_md5)
     result["pass"] = True
 
 
@@ -670,7 +864,7 @@ try:
             archive = args.stock.resolve()
         server = ThreadingHTTPServer(
             ("127.0.0.1", 0),
-            functools.partial(SimpleHTTPRequestHandler, directory=root),
+            functools.partial(SmokeHandler, directory=root),
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         result["stage"] = "browser"

@@ -44,5 +44,7 @@ python3 tools/test_preview_fixture.py 2>&1 | tee "$OUT/preview-fixture-tests.log
 echo "[3/4] sandboxed Chromium/WebGL2 launcher smoke"
 python3 tools/test_browser_launcher.py --out "$OUT/launcher" 2>&1 | tee "$OUT/launcher.log"
 echo "[4/4] actual sandboxed Chromium/WebGL2 native smoke"
-python3 tools/smoke_web.py "$FIXTURE" --profile fresh --play 5 --preview-stress --out "$OUT/browser" 2>&1 | tee "$OUT/browser.log"
+table_args=()
+if [[ -f tools/test_native_table_download.mjs ]]; then table_args+=(--table-play); fi
+python3 tools/smoke_web.py "$FIXTURE" --profile fresh --play 5 --preview-stress "${table_args[@]}" --out "$OUT/browser" 2>&1 | tee "$OUT/browser.log"
 echo "PASS: build, Node regressions, and native browser smoke. Results: $OUT"
