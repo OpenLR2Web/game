@@ -1,6 +1,6 @@
 // OpenLR2 Web service worker: static app-shell caching for offline play.
 // Bump CACHE_NAME together with version.json when app files change.
-const CACHE_NAME = 'openlr2-web-1.0.40';
+const CACHE_NAME = 'openlr2-web-1.0.41';
 const ROOT_CACHE_PREFIX = 'openlr2-web-';
 const PREVIEW_CACHE_PREFIX = 'openlr2-web-preview-';
 const ASSETS = [
@@ -10,21 +10,21 @@ const ASSETS = [
   'icon.svg',
   'version.json',
   'css/lr2.css',
-  'js/app.js',
+  'js/app.js?v=1.0.41',
   'js/perf.js',
   'js/input.js',
   'js/audio.js',
   'js/md5.js',
-  'js/storage.js',
-  'js/launcher.js',
+  'js/storage.js?v=1.0.41',
+  'js/launcher.js?v=1.0.41',
   'js/tables.js',
   'js/gingerrush.js',
   'vendor/fflate.js',
   'vendor/7z-wasm.js',
   'vendor/7z-wasm.wasm',
-  'openlr2.js?v=1.0.40',
-  'openlr2.wasm?v=1.0.40',
-  'openlr2.data?v=1.0.40',
+  'openlr2.js?v=1.0.41',
+  'openlr2.wasm?v=1.0.41',
+  'openlr2.data?v=1.0.41',
 ];
 
 self.addEventListener('install', function (event) {

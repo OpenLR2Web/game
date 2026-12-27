@@ -512,6 +512,103 @@
     return wrapped;
   }
 
+  const HTTP_ERROR_BODY_LIMIT = 16 * 1024;
+  const HTTP_ERROR_BODY_TIMEOUT_MS = 1500;
+
+  async function readBoundedHttpErrorJson(res) {
+    const body = res && res.body;
+    if (!body || typeof body.getReader !== 'function') return null;
+    const reader = body.getReader();
+    let timer = 0;
+    let cancelReader = false;
+    try {
+      const readBody = async function () {
+        const chunks = [];
+        let total = 0;
+        while (total < HTTP_ERROR_BODY_LIMIT) {
+          const part = await reader.read();
+          if (!part || part.done) break;
+          const bytes = part.value instanceof Uint8Array ? part.value : new Uint8Array(part.value);
+          const keep = Math.min(bytes.byteLength, HTTP_ERROR_BODY_LIMIT - total);
+          if (keep > 0) {
+            chunks.push(bytes.subarray(0, keep));
+            total += keep;
+          }
+          if (keep < bytes.byteLength || total >= HTTP_ERROR_BODY_LIMIT) return { chunks, total, truncated: true };
+        }
+        return { chunks, total, truncated: false };
+      };
+      const timeout = new Promise(function (_, reject) {
+        timer = setTimeout(function () { cancelReader = true; reject(new Error('HTTP error body read timed out')); }, HTTP_ERROR_BODY_TIMEOUT_MS);
+      });
+      const payload = await Promise.race([readBody(), timeout]);
+      if (payload.truncated || payload.total === 0) {
+        cancelReader = payload.truncated;
+        return null;
+      }
+      const out = new Uint8Array(payload.total);
+      let offset = 0;
+      for (const chunk of payload.chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+      const text = new TextDecoder().decode(out);
+      try {
+        const json = JSON.parse(text);
+        return json && typeof json === 'object' && !Array.isArray(json) ? json : null;
+      } catch (_) {
+        return null;
+      }
+    } catch (_) {
+      cancelReader = true;
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (cancelReader) {
+        try { await reader.cancel(); } catch (_) {}
+      }
+      try { reader.releaseLock(); } catch (_) {}
+    }
+  }
+
+  function safeProviderErrorText(value) {
+    return String(value || '').replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\b(token|key|secret|signature|password|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+      .replace(/https?:\/\/[^\s<>'"]+/gi, '[URL]')
+      .trim().slice(0, 240);
+  }
+
+  function providerErrorGuidance(host, code) {
+    if (!/(^|\.)pixeldrain\.com$/i.test(host || '')) return '';
+    const normalized = String(code || '').toLowerCase();
+    if (normalized.endsWith('_captcha_required') || normalized === 'recaptcha_failed' || normalized === 'recpatcha_failed') {
+      return ' Open the Pixeldrain file page and follow its CAPTCHA or access steps there; if the provider permits, download the archive manually and import it with OpenLR2 Web’s Import files action. This app will not bypass those checks.';
+    }
+    if (normalized === 'hotlink_detected' || normalized === 'embed_not_allowed' || normalized === 'forbidden') {
+      return ' Open the Pixeldrain file page and use the download option allowed by the provider; if permitted, import the saved archive with OpenLR2 Web’s Import files action.';
+    }
+    if (normalized === 'max_concurrent_downloads' || normalized === 'transfer_limit_exceeded' || normalized === 'download_limit_exceeded') {
+      return ' Pixeldrain is applying a download or transfer limit. Wait or review the provider page; do not retry repeatedly. If permitted, use its page to download manually and import the saved archive.';
+    }
+    return ' Check the Pixeldrain file page for the provider’s required action. If manual downloading is permitted, import the saved archive with OpenLR2 Web’s Import files action.';
+  }
+
+  async function makeHttpError(res, route, target) {
+    const err = new Error('HTTP ' + res.status + ' from ' + route + ' for ' + target.origin + target.pathname);
+    err.code = 'HTTP_ERROR';
+    err.status = res.status;
+    const json = await readBoundedHttpErrorJson(res);
+    const providerCode = typeof (json && json.value) === 'string' && /^[a-z0-9_]{1,96}$/i.test(json.value)
+      ? json.value : '';
+    const providerMessage = safeProviderErrorText(json && json.message);
+    if (providerCode) {
+      err.providerCode = providerCode;
+      err.message += ' (provider code: ' + providerCode + (providerMessage ? '; ' + providerMessage : '') + ')';
+      err.message += providerErrorGuidance(target.hostname, providerCode);
+    } else if (providerMessage) {
+      err.providerMessage = providerMessage;
+      err.message += ' (' + providerMessage + ')';
+    }
+    return err;
+  }
+
   async function fetchPublicText(url) {
     let parsed;
     try { parsed = new URL(String(url || '')); }
@@ -549,10 +646,7 @@
       localBackendProxy);
     if (!res.ok) {
       const route = customProxy ? 'configured proxy' : localBackendProxy ? 'optional local backend proxy' : 'source';
-      const err = new Error('HTTP ' + res.status + ' from ' + route + ' for ' + ((target && target.origin + target.pathname) || 'requested URL'));
-      err.code = 'HTTP_ERROR';
-      err.status = res.status;
-      throw err;
+      throw await makeHttpError(res, route, target || parsed);
     }
     return await res.text();
   }
@@ -590,8 +684,7 @@
       viaProxy ? safeRedirectEndpoint : eligibleUserDownloadUrl, localBackendProxy);
     if (!res.ok) {
       const route = customProxy ? 'configured proxy' : localBackendProxy ? 'optional local backend proxy' : 'source';
-      const err = new Error('HTTP ' + res.status + ' from ' + route + ' for ' + target.origin + target.pathname);
-      err.code = 'HTTP_ERROR'; err.status = res.status; throw err;
+      throw await makeHttpError(res, route, target);
     }
     const declared = Number(res.headers && res.headers.get('Content-Length')) || 0;
     if (declared > maxBytes) {
