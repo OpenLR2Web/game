@@ -62,6 +62,25 @@ def main():
                 )
                 if not report["webgl2"]:
                     raise RuntimeError("Chromium canvas has no WebGL2 context")
+                report["preview_preference_round_trip"] = []
+                for value in ("0", "1", "0"):
+                    page.click("#btn-settings")
+                    field = page.locator("[data-setting='select.preview']")
+                    field.select_option(value)
+                    page.wait_for_function(
+                        "expected => /<preview>\\s*" + value + "\\s*<\\/preview>/i.test("
+                        "new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml')))",
+                        value,
+                        timeout=10000,
+                    )
+                    page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for()
+                    page.reload()
+                    page.wait_for_selector("#boot-import", state="visible", timeout=30000)
+                    page.click("#btn-settings")
+                    actual = page.locator("[data-setting='select.preview']").input_value()
+                    if actual != value:
+                        raise RuntimeError(f"preview setting did not persist across immediate reload: {value} -> {actual}")
+                    report["preview_preference_round_trip"].append(value)
                 report["stage"] = "launcher screenshot"
                 page.screenshot(path=args.out / "launcher.png", full_page=True)
                 report["launcher_import_visible"] = page.locator("#boot-import").is_visible()

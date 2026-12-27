@@ -2,13 +2,15 @@
 
 The supported browser entry point is `tools/test_browser.sh`. It rebuilds the
 native WebAssembly app through the repository's existing `tools/build_web.sh`,
-runs every `tools/test_web_*.mjs` regression, then serves `web/site` locally
-and drives it in Chromium with WebGL2.
+run of `tools/test_web_*.mjs` and `tools/test_*table*.mjs`, then serves
+`web/site` locally and drives it in Chromium with WebGL2.
 The smoke route includes a fresh launcher/import, native database scan and song
 wheel, preview stress, settings/menu persistence, 5-key gameplay, screenshot
 capture, reload, and corrupt-database rejection. A failure exits nonzero and
 writes stage, browser console, screenshots, build output, and a JSON summary to
 the results directory.
+The launcher check also verifies Preview Off → On → Off survives immediate
+reloads without an Apply action.
 
 ## Requirements
 
