@@ -43,6 +43,10 @@ def make_fixture(destination):
     blank = wav_silence()
     entries = {
         "LR2files/Theme/BrowserFixture/geometry.bmp": bmp_geometry(),
+        # The import-ready gate still requires LR2's legacy default path.
+        # This is the same authored geometry and uses the native CSV parser.
+        "LR2files/Theme/LR2/Select/geometry.bmp": bmp_geometry(),
+        "LR2files/Theme/LR2/Select/select.csv": skin(5, "Geometry Select"),
         "LR2files/Theme/BrowserFixture/select.lr2skin": skin(5, "Geometry Select"),
         "LR2files/Theme/BrowserFixture/decide.lr2skin": skin(6, "Geometry Decide"),
         "LR2files/Theme/BrowserFixture/result.lr2skin": skin(7, "Geometry Result"),
