@@ -667,7 +667,12 @@ def run(page, url, archive):
         # State enters Play before the chart's sound/voice load completes.
         # Wait for the native initialization log before sending real key input.
         for _ in range(240):
-            if any("BMSの音を初期化しました" in line for line in logs[play_offset:]):
+            play_logs = logs[play_offset:]
+            parse_positions = [i for i, line in enumerate(play_logs) if "ParseBmsFile(" in line]
+            if parse_positions and any(
+                "BMSの音を初期化しました" in line
+                for line in play_logs[parse_positions[-1] + 1:]
+            ):
                 break
             page.wait_for_timeout(250)
         else:
