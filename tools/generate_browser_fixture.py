@@ -27,11 +27,11 @@ def skin(kind, title):
 
 
 def bmp_geometry():
-    # 2x2 uncompressed 24-bit BMP: four authored flat-color quadrants.
+    # 2x2 uncompressed 24-bit BMP: four authored, high-contrast flat-color quadrants.
     # BMP rows are bottom-up and padded to four-byte boundaries.
     import struct
-    pixels = bytes((48, 40, 32, 40, 72, 96, 0, 0,  # slate / muted blue
-                    24, 20, 16, 28, 52, 68, 0, 0))  # charcoal / blue-gray
+    pixels = bytes((255, 48, 32, 32, 220, 80, 0, 0,  # orange / green
+                    32, 80, 240, 240, 220, 32, 0, 0))  # blue / yellow
     offset, size = 54, 54 + len(pixels)
     return (b"BM" + struct.pack("<IHHI", size, 0, 0, offset) +
             struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 24, 0, len(pixels), 2835, 2835, 0, 0) + pixels)
