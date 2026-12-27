@@ -190,7 +190,7 @@
   const DB_NAME = 'openlr2-web-fs-preview-v1.0.43';
   const DB_VERSION = 1;
   const STORE = 'files';
-  const CORS_PROXY_KEY = 'openlr2-web-preview-cors-proxy-template-v1';
+  const CORS_PROXY_KEY = 'openlr2-web-preview-v1.0.43-cors-proxy-template-v1';
 
   function openDb() {
     if (S.dbPromise) return S.dbPromise;
