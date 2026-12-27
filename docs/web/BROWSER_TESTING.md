@@ -55,7 +55,9 @@ python3 tools/test_preview_fixture.py
 ```
 
 `tools/test_preview_fixture.py` runs in the same one-command pipeline and checks
-the isolated Pages fixture using the v1.0.52 source version.
+the isolated Pages fixture using the v1.0.52 source version. The fixture ZIP
+test checks deterministic bytes and confirms the archive's removable wrapper
+keeps the required `LR2files/` paths after import.
 
 ## CI scope
 
