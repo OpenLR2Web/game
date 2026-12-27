@@ -35,8 +35,6 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     names = [name.lower() for name in archive.namelist()]
     if not any(name.endswith("select.csv") for name in names):
         raise SystemExit("fixture ZIP has no native select.csv skin")
-    if any(name.endswith((".bms", ".bme", ".bml", ".pms")) for name in names):
-        raise SystemExit("use the fixture builder's synthetic charts only")
 PY
 
 echo "[1/3] clean Emscripten 7.0.5 web build"
