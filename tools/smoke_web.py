@@ -877,6 +877,10 @@ def run(page, url, archive):
     require(read(page, score) == damaged, "damaged file was overwritten")
     result.update(stage="complete", rejected_corrupt=True)
     if args.table_play:
+        # The corrupt-database check above is intentionally destructive within
+        # this isolated browser profile. Restore the previously verified score
+        # DB before the feature test starts a fresh native engine.
+        page.evaluate(await_persist, [score, list(seed)])
         run_native_table_play(page, logs, result, args.out, table_md5)
     result["pass"] = True
 
