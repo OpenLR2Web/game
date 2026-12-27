@@ -56,7 +56,11 @@ def make_fixture(destination):
         "LR2files/Sound/lr2/decide.wav": blank,
         "LR2files/Bgm/LR2 ver sta/select.wav": blank,
         "LR2files/Bgm/LR2 ver sta/decide.wav": blank,
-        "LR2files/Sound/lr2.lr2ss": b"#INFORMATION,10,Geometry sound,,\n",
+        "LR2files/Sound/lr2.lr2ss": (
+            b"#INFORMATION,10,Geometry sound,,\n"
+            b"#SELECT,../Bgm/LR2 ver sta/select.wav\n"
+            b"#DECIDE,../Bgm/LR2 ver sta/decide.wav\n"
+        ),
         "LR2files/Config/browser-fixture.txt": b"Original generated flat geometry and silence only.\n",
     }
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
