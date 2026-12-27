@@ -58,8 +58,8 @@ def make_fixture(destination):
         "LR2files/Bgm/LR2 ver sta/decide.wav": blank,
         "LR2files/Sound/lr2.lr2ss": (
             b"#INFORMATION,10,Geometry sound,,\n"
-            b"#SELECT,../Bgm/LR2 ver sta/select.wav\n"
-            b"#DECIDE,../Bgm/LR2 ver sta/decide.wav\n"
+            b"#SELECT,LR2files/Bgm/LR2 ver sta/select.wav\n"
+            b"#DECIDE,LR2files/Bgm/LR2 ver sta/decide.wav\n"
         ),
         "LR2files/Config/browser-fixture.txt": b"Original generated flat geometry and silence only.\n",
     }

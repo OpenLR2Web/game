@@ -33,8 +33,8 @@ class BrowserFixtureTests(unittest.TestCase):
             soundset = archive.read(
                 "BrowserFixtureAssets/LR2files/Sound/lr2.lr2ss"
             ).decode("ascii")
-            self.assertIn("#SELECT,../Bgm/LR2 ver sta/select.wav", soundset)
-            self.assertIn("#DECIDE,../Bgm/LR2 ver sta/decide.wav", soundset)
+            self.assertIn("#SELECT,LR2files/Bgm/LR2 ver sta/select.wav", soundset)
+            self.assertIn("#DECIDE,LR2files/Bgm/LR2 ver sta/decide.wav", soundset)
 
 
 if __name__ == "__main__":
