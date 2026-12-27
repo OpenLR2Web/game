@@ -1,6 +1,6 @@
 // OpenLR2 Web service worker: static app-shell caching for offline play.
 // Bump CACHE_NAME together with version.json when app files change.
-const CACHE_NAME = 'openlr2-web-1.0.39';
+const CACHE_NAME = 'openlr2-web-1.0.40';
 const ROOT_CACHE_PREFIX = 'openlr2-web-';
 const PREVIEW_CACHE_PREFIX = 'openlr2-web-preview-';
 const ASSETS = [
@@ -22,22 +22,18 @@ const ASSETS = [
   'vendor/fflate.js',
   'vendor/7z-wasm.js',
   'vendor/7z-wasm.wasm',
-  'openlr2.js',
-  'openlr2.wasm',
-  'openlr2.data',
+  'openlr2.js?v=1.0.40',
+  'openlr2.wasm?v=1.0.40',
+  'openlr2.data?v=1.0.40',
 ];
 
 self.addEventListener('install', function (event) {
-  // Do not block activation on precaching the whole app shell; cache in the
-  // background so the first load can show the UI without waiting for every
-  // large artifact to be stored.
-  event.waitUntil(self.skipWaiting());
-  caches.open(CACHE_NAME).then(function (cache) {
+  // Install only after the complete shell, including the version-matched
+  // loader/WASM/data trio, is cached. A failed install leaves the current
+  // worker and its cache active.
+  event.waitUntil(caches.open(CACHE_NAME).then(function (cache) {
     return cache.addAll(ASSETS);
-  }).catch(function () {
-    // Some hosts may not serve every optional file; the fetch handler still
-    // caches files as they are requested.
-  });
+  }));
 });
 
 self.addEventListener('activate', function (event) {
@@ -45,7 +41,7 @@ self.addEventListener('activate', function (event) {
     caches.keys().then(function (keys) {
       return Promise.all(keys.filter(function (k) { return k.startsWith(ROOT_CACHE_PREFIX) && !k.startsWith(PREVIEW_CACHE_PREFIX) && k !== CACHE_NAME; })
         .map(function (k) { return caches.delete(k); }));
-    }).then(function () { return self.clients.claim(); })
+    })
   );
 });
 

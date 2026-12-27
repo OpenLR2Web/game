@@ -354,8 +354,11 @@
       canvas: canvas,
       noInitialRun: true,
       locateFile: function (path) {
-        if (path.endsWith('.wasm')) return 'openlr2.wasm';
-        if (path.endsWith('.data')) return 'openlr2.data';
+        // Keep the loader, WASM module and data package on one release URL.
+        // Some older service-worker caches contain the same unversioned paths
+        // from a previous release, which can pair incompatible JS/WASM builds.
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.40';
+        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.40';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
