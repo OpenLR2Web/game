@@ -115,7 +115,7 @@ def run(page, url, archive):
         not result["missing"] and not page.evaluate("p=>LR2Storage.exists(p)", score),
         "fixture not fresh",
     )
-    require(all(item["exists"] for item in result["theme_audio_files"]), "stock theme audio fixture")
+    require(all(item["exists"] for item in result["theme_audio_files"]), "synthetic theme audio fixture")
     if args.preview_stress:
         stress_path, stress_chart, stress_slots = build_preview_stress_chart()
         page.evaluate(
@@ -445,16 +445,22 @@ def run(page, url, archive):
         played = logs[play_offset:]
         parsed = [line for line in played if "ParseBmsFile(" in line]
         require(parsed and f"Smoke/{args.play}.bms)" in parsed[-1], "wrong chart")
-        require(
-            any(f"play_{args.play}.lr2skin" in line for line in played),
-            "wrong play skin",
-        )
+        require(any(f"BrowserFixture/play_{args.play}.lr2skin" in line for line in played), "wrong synthetic play skin")
         require(
             not any("PAGEERROR" in line or "Aborted(" in line for line in played),
             "play error",
         )
         result["verified_mode"] = int(args.play)
         page.screenshot(path=args.out / "play.png")
+        result["stage"] = "native result scene"
+        for _ in range(100):
+            state = json.loads(read(page, "nowstate.json"))
+            if state["state"] == "result":
+                break
+            page.wait_for_timeout(250)
+        result["result_state"] = state
+        require(state["state"] == "result", "silent synthetic chart did not reach result scene")
+        page.screenshot(path=args.out / "result.png")
     if args.menu_tests:
         result["stage"] = "native menu scenes"
         def click_logical(x, y):

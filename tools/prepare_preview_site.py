@@ -4,7 +4,7 @@ import argparse
 import shutil
 from pathlib import Path
 
-VERSION = "1.0.50"
+VERSION = "1.0.52"
 SUBPATH = f"preview-v{VERSION}"
 PUBLIC_FILES = (
     "OFL.txt",
@@ -78,7 +78,7 @@ def prepare(source, destination):
     replace_all(target / "js/movie.js", f"?v={VERSION}", f"?v={VERSION}-preview")
     replace_all(target / "js/audio.js", f"?v={VERSION}", f"?v={VERSION}-preview")
     replace_once(target / "version.json", f'"version": "{VERSION}"', f'"version": "{VERSION}-preview"')
-    replace_once(target / "manifest.webmanifest", '"name": "OpenLR2"', '"name": "OpenLR2 Preview 1.0.50"')
+    replace_once(target / "manifest.webmanifest", '"name": "OpenLR2"', f'"name": "OpenLR2 Preview {VERSION}"')
     replace_once(target / "manifest.webmanifest", '"short_name": "OpenLR2"', '"short_name": "LR2 Preview"')
 
     sw = target / "sw.js"
@@ -104,7 +104,7 @@ def prepare(source, destination):
     )
 
     (target / "README-preview.txt").write_text(
-        "OpenLR2 Web 1.0.50 isolated preview\n\n"
+        f"OpenLR2 Web {VERSION} isolated preview\n\n"
         f"When approved, publish this directory at /OpenLR2-Web/{SUBPATH}/. Its worker registers from this subpath, uses a separate cache prefix, and only cleans caches with that prefix. The app uses a separate IndexedDB name and localStorage proxy key, so it does not write the root app's file database or proxy preference.\n\n"
         "Use a fresh browser profile for the optional preview and synthetic-chart smoke test. Do not import an existing user database or private resources into this build. This directory contains only public app runtime files, the bundled upstream MPLUS font data, and its vendor license notices.\n",
         encoding="utf-8",

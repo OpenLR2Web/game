@@ -10,7 +10,7 @@ from preview_fixture import (
     build_preview_stress_chart,
     find_indexed_preview_chart,
 )
-from prepare_preview_site import PUBLIC_FILES, SUBPATH, prepare
+from prepare_preview_site import PUBLIC_FILES, SUBPATH, VERSION, prepare
 
 
 class PreviewFixtureTests(unittest.TestCase):
@@ -50,18 +50,18 @@ class PreviewFixtureTests(unittest.TestCase):
             self.assertTrue(all((target / path).is_file() for path in PUBLIC_FILES))
             self.assertTrue((target / "README-preview.txt").is_file())
             index = (target / "index.html").read_text()
-            self.assertEqual(index.count("?v=1.0.50-preview"), 5)
+            self.assertEqual(index.count(f"?v={VERSION}-preview"), 5)
             sw = (target / "sw.js").read_text()
-            self.assertIn("openlr2-web-preview-1.0.50", sw)
-            self.assertIn("legacy_mpeg_decoder.wasm?v=1.0.50-preview", sw)
-            self.assertIn("legacy_mpeg_worker.js?v=1.0.50-preview", sw)
-            self.assertIn("legacy_av_decoder.wasm?v=1.0.50-preview", sw)
-            self.assertIn("legacy_av_worker.js?v=1.0.50-preview", sw)
-            self.assertIn("legacy_audio_worker.js?v=1.0.50-preview", sw)
+            self.assertIn(f"openlr2-web-preview-{VERSION}", sw)
+            self.assertIn(f"legacy_mpeg_decoder.wasm?v={VERSION}-preview", sw)
+            self.assertIn(f"legacy_mpeg_worker.js?v={VERSION}-preview", sw)
+            self.assertIn(f"legacy_av_decoder.wasm?v={VERSION}-preview", sw)
+            self.assertIn(f"legacy_av_worker.js?v={VERSION}-preview", sw)
+            self.assertIn(f"legacy_audio_worker.js?v={VERSION}-preview", sw)
             self.assertTrue((target / "vendor/ffmpeg.LICENSE.txt").is_file())
             self.assertIn("k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME", sw)
             storage = (target / "js/storage.js").read_text()
-            self.assertIn("openlr2-web-fs-preview-v1.0.50", storage)
+            self.assertIn(f"openlr2-web-fs-preview-v{VERSION}", storage)
             self.assertIn("openlr2-web-preview-cors-proxy-template-v1", storage)
 
 
