@@ -193,6 +193,10 @@ def run_native_table_play(page, logs, result, out, table_md5):
     result["table_resume_state"] = state
     require(state["state"] in ("decide", "play"), "verified local chart did not automatically resume native Play")
     result["table_success_events"] = test_state()["events"]
+    lookups = [e["md5"] for e in result["table_success_events"] if e["type"] == "lookup"]
+    downloads = [e["variant"] for e in result["table_success_events"] if e["type"] == "download"]
+    require(lookups == [table_md5, table_md5, table_md5], "native Play did not retrieve the exact selected MD5 on each retry")
+    require(downloads == ["cancel", "mismatch", "correct"], "native Play did not execute cancel, mismatch, and successful download in order")
     path = page.evaluate("""async hash => {
       const charts=await LR2Tables.ensureCharts(true),entry=charts.get(hash);
       if(!entry)throw Error('exact selected MD5 absent after import');
