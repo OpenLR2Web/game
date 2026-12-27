@@ -2,7 +2,7 @@ name: Browser build baseline v1.0.52
 
 on:
   push:
-    branches: [ci/browser-smoke-v52]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52]
   workflow_dispatch:
 
 permissions:
