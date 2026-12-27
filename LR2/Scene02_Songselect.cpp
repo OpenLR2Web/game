@@ -4,6 +4,7 @@
 #include "LR2_songmanage.h"
 #include "filesystem.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -21,9 +22,43 @@
 #endif // _WIN32
 
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #include "../web/platform/src/web_preview_schedule.h"
 extern "C" void web_await_next_frame(int presentCurrent);
 extern "C" unsigned int web_preview_input_serial(void);
+
+EM_JS(int, web_table_native_start, (const char* hash), {
+	const api = globalThis.LR2GingerRush;
+	if (!api || typeof api.startNativeChart !== 'function') return 0;
+	try {
+		const id = UTF8ToString(hash);
+		api.startNativeChart(id).catch(function () {});
+		return api.nativeChartStatus(id) === 'idle' ? 0 : 1;
+	}
+	catch (e) { return 0; }
+});
+EM_JS(int, web_table_native_status, (const char* hash), {
+	const api = globalThis.LR2GingerRush;
+	if (!api || typeof api.nativeChartStatus !== 'function') return 3;
+	const s = api.nativeChartStatus(UTF8ToString(hash));
+	return s === 'ready' ? 2 : (s === 'failed' || s === 'cancelled' ? 3 : (s === 'idle' ? 0 : 1));
+});
+EM_JS(void, web_table_native_clear, (const char* hash), {
+	const api = globalThis.LR2GingerRush;
+	if (api && typeof api.clearNativeChartStatus === 'function') api.clearNativeChartStatus(UTF8ToString(hash));
+});
+EM_JS(int, web_table_native_path, (const char* hash, char* out, int size), {
+	const api = globalThis.LR2GingerRush;
+	if (!api || typeof api.nativeChartPath !== 'function') return 0;
+	const path = api.nativeChartPath(UTF8ToString(hash));
+	if (!path || lengthBytesUTF8(path) + 1 > size) return 0;
+	stringToUTF8(path, out, size);
+	return 1;
+});
+#endif
+
+#ifndef __EMSCRIPTEN__
+static bool BeginTablePlaceholderPlay(const SONGDATA&, int = 0, int = 0) { return false; }
 #endif
 
 openlr2::DifficultySelection openlr2::nextDifficulty(const SONGDATA& song, const CONFIG_SELECT& selection) {
@@ -2113,6 +2148,58 @@ static void ResetShowRanking(game& g) {
 	g.net.rankingData.showRanking = 0;
 }
 
+#ifdef __EMSCRIPTEN__
+namespace {
+std::string pendingTablePlayMd5;
+int pendingTableAutoPlay = 0;
+int pendingTableReplayStatus = 0;
+
+bool IsTablePlaceholder(const SONGDATA& song) {
+	return song.filepath.body && std::string_view(song.filepath.body).starts_with("OPENLR2_TABLE_PENDING/");
+}
+
+bool BeginTablePlaceholderPlay(const SONGDATA& song, int autoplay = 0, int replayStatus = 0) {
+	if (!IsTablePlaceholder(song)) return false;
+	const std::string hash = song.hash.body ? song.hash.body : "";
+	if (hash.size() != 32 || !std::ranges::all_of(hash, [](unsigned char c) { return std::isxdigit(c) != 0; })) return false;
+	if (pendingTablePlayMd5.empty()) {
+		// A placeholder must never reach SCENE_DECIDE, even when the JS bridge
+		// is unavailable. Leave the user in song select so Play can be retried.
+		if (!web_table_native_start(hash.c_str())) return true;
+		pendingTablePlayMd5 = hash;
+		pendingTableAutoPlay = autoplay;
+		pendingTableReplayStatus = replayStatus;
+	}
+	return true;
+}
+
+bool ResumeTablePlaceholderPlay(game* g) {
+	if (pendingTablePlayMd5.empty()) return false;
+	const int status = web_table_native_status(pendingTablePlayMd5.c_str());
+	if (status == 1 || status == 0) return true;
+	if (status == 2 && g->sSelect.bmsList && g->sSelect.cur_song >= 0 &&
+		g->sSelect.cur_song < g->sSelect.bmsListCount) {
+		SONGDATA& selected = g->sSelect.bmsList[g->sSelect.cur_song];
+		if (selected.hash.isSame(pendingTablePlayMd5.c_str())) {
+			char path[2048]{};
+			if (web_table_native_path(pendingTablePlayMd5.c_str(), path, sizeof(path))) {
+				selected.filepath.assign(path);
+				selected.folderType = 0;
+				g->gameplay.replay.status = pendingTableReplayStatus;
+				g->gameplay.isAutoplay = pendingTableAutoPlay;
+				g->procSelecter = SCENE_DECIDE;
+			}
+		}
+	}
+	web_table_native_clear(pendingTablePlayMd5.c_str());
+	pendingTablePlayMd5.clear();
+	pendingTableAutoPlay = 0;
+	pendingTableReplayStatus = 0;
+	return true;
+}
+} // namespace
+#endif
+
 void SongSelectReloadIrRankings(game& g)
 {
 	auto& cur = g.sSelect.bmsList[g.sSelect.cur_song];
@@ -2522,6 +2609,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 					return;
 				}
 				else if (((g->sSelect.bmsList[g->sSelect.cur_song].courseStageCount <= 0 || g->sSelect.bmsList[g->sSelect.cur_song].coursePlayable == 1) && g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 1)) {
+					if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], g->gameplay.isAutoplay, g->gameplay.replay.status)) return;
 					g->procSelecter = SCENE_DECIDE;
 					return;
 				}
@@ -2539,6 +2627,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 							ErrorLogAdd("ホールド開始\n");
 						}
 						else {
+							if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 1, 0)) return;
 							g->procSelecter = SCENE_DECIDE;
 							g->gameplay.replay.status = 0;
 							g->gameplay.isAutoplay = 1;
@@ -2556,6 +2645,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 						return;
 					}
 					else if (g->KeyInput.p1_buttonInput[6] == 0 && g->KeyInput.p2_buttonInput[6] == 0 && g->KeyInput.p1_buttonInput[1] == 0) {
+						if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 1, 0)) return;
 						g->procSelecter = SCENE_DECIDE;
 						g->gameplay.replay.status = 0;
 						g->gameplay.isAutoplay = 1;
@@ -2564,6 +2654,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 						return;
 					}
 					else if (GetTimeLapse(172, &g->timer1) > 2000.0) {
+						if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 0, 2)) return;
 						g->procSelecter = SCENE_DECIDE;
 						g->gameplay.replay.status = 2;
 						g->gameplay.isAutoplay = 0;
@@ -2749,6 +2840,7 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 						}
 					}
 					else {
+						if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 0, 0)) return;
 						g->procSelecter = SCENE_DECIDE;
 						g->gameplay.isAutoplay = 0;
 					}
@@ -2810,6 +2902,13 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 
 // ProcI_Select
 int ProcI_Select(game *g, sqlite3 *sql) {
+
+#ifdef __EMSCRIPTEN__
+	// While the selected placeholder's explicit Play is resolving, do not
+	// process wheel input. This pins the MD5 and prevents a stale selection from
+	// auto-starting when the package import completes.
+	if (ResumeTablePlaceholderPlay(g)) return 1;
+#endif
 
 	int l66c = g->sSelect.listSelectedBarFromScreenTop;
 
@@ -3383,12 +3482,14 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 				if (g->sSelect.filter_clicked == 8) {
 					g->sSelect.listTopbar = 0;
 					flag = 1;
+					if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 0, 0)) return 1;
 					g->procSelecter = SCENE_DECIDE;
 					g->gameplay.isAutoplay = 0;
 				}
 				if (g->sSelect.filter_clicked == 9) {
 					g->sSelect.listTopbar = 0;
 					flag = 1;
+					if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 1, 0)) return 1;
 					g->procSelecter = SCENE_DECIDE;
 					g->gameplay.isAutoplay = 1;
 				}
@@ -3486,6 +3587,7 @@ int InitSelectBySearchResult(game *g, sqlite3 *sql) {
 				SetTimeLapse(11, &g->timer1);
 				ProcS_Select(g);
 				if (g->sSelect.searchMax == 1 && g->sSelect.rivalID == 0) {
+					if (BeginTablePlaceholderPlay(g->sSelect.bmsList[g->sSelect.cur_song], 0, 0)) return 1;
 					g->procSelecter = SCENE_DECIDE;
 					g->gameplay.isAutoplay = 0;
 					g->isSkipDrawTick = 1;

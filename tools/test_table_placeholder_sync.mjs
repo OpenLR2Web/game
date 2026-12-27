@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const source = fs.readFileSync(new URL('../web/site/js/tables.js', import.meta.url), 'utf8');
+const installed = '11111111111111111111111111111111';
+const missing = '22222222222222222222222222222222';
+const files = new Map();
+const manifest = {
+  version: 1,
+  tables: [{
+    id: 'synthetic', name: 'Synthetic silent fixture', symbol: 'S', mode: 7,
+    levels: [{ name: '☆1', entries: [
+      { md5: installed, title: 'Local silent fixture', artist: 'Fixture', level: '☆1' },
+      { md5: missing, title: 'Missing silent fixture', artist: 'Fixture', level: '☆1' },
+    ] }],
+  }],
+};
+const storage = {
+  exists: p => files.has(p),
+  readText: p => new TextDecoder().decode(files.get(p)),
+  writeFileAtomic: (p, b) => files.set(p, new Uint8Array(b)),
+  mkdirp() {},
+  listDir: p => Array.from(files.keys()).filter(k => k.startsWith(p + '/')).map(k => k.slice(p.length + 1)),
+  unlink: p => files.delete(p),
+  removeRecursive: p => { for (const k of Array.from(files.keys())) if (k === p || k.startsWith(p + '/')) files.delete(k); },
+  async persist() {},
+  async scanCharts() { return new Map([[installed, { path: 'fixture/installed.bms' }]]); },
+  loadScanCache() { return { files: {} }; },
+};
+files.set('LR2files/CustomFolder/OPENLR2_TABLES.json', new TextEncoder().encode(JSON.stringify(manifest)));
+const context = vm.createContext({
+  console,
+  TextEncoder,
+  TextDecoder,
+  Uint8Array,
+  window: { addEventListener() {}, dispatchEvent() {} },
+  document: undefined,
+  globalThis: null,
+  LR2Storage: storage,
+  LR2App: { escapeHtml: String, formatBytes: String },
+});
+context.globalThis = context;
+vm.runInContext(source, context, { filename: 'tables.js' });
+const generated = await context.LR2Tables.syncTableFolders();
+assert.ok(generated >= 1);
+const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_1000_synthetic';
+const folder = new TextDecoder().decode(files.get(tableDir + '/LEVEL_000.lr2folder'));
+assert.match(new TextDecoder().decode(files.get(tableDir + '/folderinfo.txt')), /Synthetic silent fixture/);
+assert.match(folder, new RegExp(installed));
+assert.match(folder, new RegExp(missing));
+const rows = new TextDecoder().decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv')).trim().split('\r\n');
+assert.equal(rows.length, 1);
+assert.equal(rows[0].split('\t')[0], missing);
+assert.match(rows[0], /Missing silent fixture/);
+console.log('native table placeholder export: synthetic checks passed');

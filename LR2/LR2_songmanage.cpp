@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <ranges>
 #include <string>
@@ -57,6 +58,68 @@ std::vector<std::string> WebSortedDirEntries(const std::string& dir) {
 		return a.size() < b.size();
 	});
 	return names;
+}
+
+void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
+	if (!sql) return;
+	const char* file = "LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv";
+	std::ifstream input(file, std::ios::binary);
+	SQL_Run("DELETE FROM song WHERE path LIKE 'OPENLR2_TABLE_PENDING/%'", sql);
+	if (!input) return;
+	auto fields = [](const std::string& line) {
+		std::vector<std::string> values;
+		size_t begin = 0;
+		for (;;) {
+			size_t end = line.find('\t', begin);
+			values.push_back(line.substr(begin, end == std::string::npos ? end : end - begin));
+			if (end == std::string::npos) break;
+			begin = end + 1;
+		}
+		return values;
+	};
+	auto validMd5 = [](const std::string& value) {
+		if (value.size() != 32) return false;
+		return std::ranges::all_of(value, [](unsigned char c) { return std::isxdigit(c) != 0; });
+	};
+	sqlite3_stmt* actual = nullptr;
+	sqlite3_stmt* insert = nullptr;
+	if (sqlite3_prepare_v2(sql,
+		"SELECT 1 FROM song WHERE lower(hash)=lower(?1) AND path NOT LIKE 'OPENLR2_TABLE_PENDING/%' LIMIT 1",
+		-1, &actual, nullptr) != SQLITE_OK) return;
+	const char* insertSql =
+		"INSERT OR REPLACE INTO song (hash,title,subtitle,genre,artist,subartist,tag,path,type,folder,stagefile,banner,backbmp,parent,level,difficulty,maxbpm,minbpm,mode,judge,longnote,bga,random,date,favorite,txt,karinotes,adddate,exlevel) "
+		"VALUES (?1,?2,'',?3,?4,'',NULL,?5,0,'','','','',?6,?7,0,0,0,?8,0,0,0,0,0,0,0,0,0,0)";
+	if (sqlite3_prepare_v2(sql, insertSql, -1, &insert, nullptr) != SQLITE_OK) {
+		sqlite3_finalize(actual);
+		return;
+	}
+	std::string line;
+	while (std::getline(input, line)) {
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		auto v = fields(line);
+		if (v.size() != 6 || !validMd5(v[0])) continue;
+		sqlite3_reset(actual);
+		sqlite3_clear_bindings(actual);
+		sqlite3_bind_text(actual, 1, v[0].c_str(), -1, SQLITE_TRANSIENT);
+		if (sqlite3_step(actual) == SQLITE_ROW) continue;
+		int level = 0;
+		std::from_chars(v[4].data(), v[4].data() + v[4].size(), level);
+		const int mode = v[5] == "14" ? 14 : 7;
+		const std::string path = "OPENLR2_TABLE_PENDING/" + v[0];
+		sqlite3_reset(insert);
+		sqlite3_clear_bindings(insert);
+		sqlite3_bind_text(insert, 1, v[0].c_str(), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(insert, 2, v[1].c_str(), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(insert, 3, v[3].c_str(), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(insert, 4, v[2].c_str(), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(insert, 5, path.c_str(), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_text(insert, 6, "OPENLR2_TABLE_PENDING", -1, SQLITE_STATIC);
+		sqlite3_bind_int(insert, 7, level);
+		sqlite3_bind_int(insert, 8, mode);
+		sqlite3_step(insert);
+	}
+	sqlite3_finalize(actual);
+	sqlite3_finalize(insert);
 }
 } // namespace
 #endif // __EMSCRIPTEN__
@@ -3112,6 +3175,9 @@ int LoadLR2CustomFolder(sqlite3 *sql, CONFIG_JUKEBOX *jb, CSTR scoreDBpath, char
 			jb->path[i].fillzero();
 		}
 	}
+#ifdef __EMSCRIPTEN__
+	if (flag_direct == 0) SyncOpenLr2TablePlaceholders(sql);
+#endif
 	return 1;
 }
 

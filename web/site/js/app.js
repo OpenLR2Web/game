@@ -414,6 +414,23 @@
     setStatus('Starting OpenLR2...');
     await new Promise(r => setTimeout(r, 30));
     try {
+      // Seed public table metadata and missing-chart placeholders before the
+      // native engine opens song.db. This fetches metadata only; packages are
+      // retrieved later only after an explicit Play on a missing table chart.
+      if (globalThis.LR2Tables && globalThis.LR2Tables.ensureCatalogTables) {
+        try {
+          const tableCatalog = await globalThis.LR2Tables.ensureCatalogTables(function (p) {
+            if (p.done < p.total) setStatus('Caching public table metadata: ' + p.done + ' / ' + p.total);
+            else setStatus('Preparing native table wheel…');
+          });
+          if (tableCatalog.failed && tableCatalog.failed.length) {
+            setStatus('Native table wheel ready; ' + tableCatalog.failed.length + ' metadata entries unavailable.');
+          }
+        } catch (e) {
+          console.warn('[tables] public catalog bootstrap unavailable', e);
+          setStatus('Public table metadata unavailable; starting with the saved library…');
+        }
+      }
       state.engineStarted = true;
       updateTopbar();
       canvas.focus();

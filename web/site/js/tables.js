@@ -12,6 +12,9 @@
 
   const MANIFEST_PATH = 'LR2files/CustomFolder/OPENLR2_TABLES.json';
   const TABLES_DIR = 'LR2files/CustomFolder/TABLES';
+  const CATALOG_URL = 'https://openlr2web.github.io/tables/catalog.json';
+  const CATALOG_ROOT = 'https://openlr2web.github.io';
+  const CATALOG_VERSION = 1;
 
   const T = {
     manifest: null,
@@ -373,6 +376,74 @@
     });
   }
 
+  async function ensureCatalogTables(onProgress) {
+    const manifest = loadManifest();
+    const cached = new Map(manifest.tables.filter(t => t.catalogId).map(t => [t.catalogId, t]));
+    let catalog;
+    try {
+      catalog = JSON.parse(await storage().fetchText(CATALOG_URL));
+    } catch (e) {
+      if (cached.size) return { tables: cached.size, failed: [], cached: true };
+      throw new Error('Could not load public difficulty table catalog: ' + (e && e.message ? e.message : e));
+    }
+    if (!catalog || !Array.isArray(catalog.tables)) throw new Error('Public table catalog has an invalid format');
+    const entries = catalog.tables.filter(t => t && (t.classification === 'General' || t.id === 'table-53'));
+    const normal = entries.find(t => t.id === 'table-33');
+    const normal2 = entries.find(t => t.id === 'table-53');
+    if (!normal || normal.name !== '通常難易度表' || normal.symbol !== '☆' ||
+        !/\/normal1\/?$/.test(String(normal.sourceUrl || '')) ||
+        !normal2 || normal2.name !== 'カスタム通常難易度表' || normal2.symbol !== 'c☆' ||
+        !/custom_normal2\.html(?:\?|$)/.test(String(normal2.sourceUrl || ''))) {
+      throw new Error('Catalog Normal / Normal 2 identity check failed');
+    }
+    const ordered = [normal, normal2, ...entries.filter(t => t.id !== normal.id && t.id !== normal2.id)];
+    const failed = [];
+    let cursor = 0;
+    let completed = 0;
+    async function worker() {
+      for (;;) {
+        const index = cursor++;
+        if (index >= ordered.length) return;
+        const item = ordered[index];
+        if (onProgress) onProgress({ done: completed, total: ordered.length, name: item.name, cached: cached.has(item.id) });
+        if (!cached.has(item.id)) {
+          try {
+            const url = new URL(item.useUrl, CATALOG_ROOT).href;
+            const table = await fetchTableByUrl(url);
+            table.id = item.id;
+            table.catalogId = item.id;
+            table.catalogClassification = item.classification;
+            table.catalogOrder = index;
+            table.catalogName = item.name;
+            table.catalogSymbol = item.symbol || '';
+            table.catalogSourceUrl = item.sourceUrl || '';
+            table.catalogHeaderUrl = item.sourceHeaderUrl || '';
+            table.catalogDataUrl = item.sourceDataUrl || '';
+            table.mode = /(?:^|\b)DP(?:\b|$)/i.test(String(item.category || '')) ? 14 : 7;
+            if (table.name !== item.name || table.symbol !== (item.symbol || '')) {
+              throw new Error('Catalog metadata identity mismatch for ' + item.id);
+            }
+            cached.set(item.id, table);
+          } catch (e) {
+            failed.push({ id: item.id, name: item.name, reason: e && e.message ? e.message : String(e) });
+          }
+        }
+        completed++;
+        if (onProgress) onProgress({ done: completed, total: ordered.length, name: item.name, failed: failed.length });
+        // Yield so metadata ingestion never monopolizes the game UI thread.
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    }
+    await Promise.all([worker(), worker()]);
+    const catalogIds = new Set(ordered.map(t => t.id));
+    const otherTables = manifest.tables.filter(t => !t.catalogId);
+    manifest.tables = ordered.filter(t => cached.has(t.id)).map(t => cached.get(t.id)).concat(otherTables);
+    manifest.catalogVersion = CATALOG_VERSION;
+    saveManifest();
+    await syncTableFolders(onProgress);
+    return { tables: cached.size, failed, cached: false, count: ordered.length, catalogIds: Array.from(catalogIds) };
+  }
+
   // -------------------------------------------------------------------
   // Hash resolution (MD5 + SHA-256)
   // -------------------------------------------------------------------
@@ -477,9 +548,13 @@
     if (tablesNeedSha256(m.tables)) {
       shaMap = await ensureSha256Map(false);
     }
-    // Remove previously generated folders.
+    // Remove our previous native table hierarchy, preserving user files in
+    // TABLES that do not carry the OPENLR2_TABLE_ prefix.
     for (const f of storage().listDir(TABLES_DIR)) {
       if (/\.lr2folder$/i.test(f)) storage().unlink(TABLES_DIR + '/' + f);
+      else if (f.startsWith('OPENLR2_TABLE_') && storage().removeRecursive) {
+        storage().removeRecursive(TABLES_DIR + '/' + f);
+      }
     }
     const resolveHash = function (e) {
       if (e.md5 && charts.has(e.md5)) return e.md5;
@@ -487,39 +562,59 @@
       return null;
     };
     let generated = 0;
-    for (const table of m.tables) {
-      const tableHashes = new Set();
+    const placeholders = [];
+    for (let tableIndex = 0; tableIndex < m.tables.length; tableIndex++) {
+      const table = m.tables[tableIndex];
+      const order = Number.isInteger(table.catalogOrder) ? table.catalogOrder : (1000 + tableIndex);
+      const folderName = 'OPENLR2_TABLE_' + String(order).padStart(3, '0') + '_' + String(table.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+      const tableDir = TABLES_DIR + '/' + folderName;
+      storage().mkdirp(tableDir);
+      const folderInfo = [
+        '#TITLE ' + sanitizeLine(table.name, 120),
+        '#INFORMATION_A ' + sanitizeLine(table.symbol || '', 120),
+        '#INFORMATION_B OpenLR2 difficulty table',
+        '',
+      ].join('\r\n');
+      storage().writeFileAtomic(tableDir + '/folderinfo.txt', encodeCp932(folderInfo));
       let levelIdx = 0;
       for (const lv of table.levels || []) {
         const hashes = new Set();
         for (const e of lv.entries || []) {
           const h = resolveHash(e);
-          if (h) { hashes.add(h); tableHashes.add(h); }
+          if (h) {
+            hashes.add(h);
+          } else if (e.md5 && /^[0-9a-f]{32}$/i.test(e.md5)) {
+            hashes.add(e.md5.toLowerCase());
+            const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
+            const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
+            const levelNumber = (levelText.match(/\d+/) || ['0'])[0];
+            placeholders.push([
+              e.md5.toLowerCase(), clean(e.title || table.name), clean(e.artist || ''),
+              clean(table.name + ' / ' + lv.name), levelNumber,
+              String(Number(table.mode) === 14 ? 14 : 7),
+            ].join('\t'));
+          }
         }
         if (hashes.size > 0) {
           const arr = Array.from(hashes);
-          const title = table.name + ' / ' + lv.name;
-          const sub = lv.name + ' - ' + hashes.size + ' installed of ' + (lv.entries || []).length;
+          const title = lv.name;
+          const localCount = Array.from(hashes).filter(h => charts.has(h)).length;
+          const sub = lv.name + ' - ' + localCount + ' installed of ' + (lv.entries || []).length;
           const text = buildLr2FolderText(table, title, sub, arr);
           if (text.length < 100000) {
-            const name = table.id + '_lv' + String(levelIdx).padStart(2, '0') + '.lr2folder';
-            storage().writeFileAtomic(TABLES_DIR + '/' + name, encodeCp932(text));
+            const name = 'LEVEL_' + String(levelIdx).padStart(3, '0') + '.lr2folder';
+            storage().writeFileAtomic(tableDir + '/' + name, encodeCp932(text));
             generated++;
           }
         }
         levelIdx++;
       }
-      if (tableHashes.size > 0 && tableHashes.size <= 2400) {
-        const arr = Array.from(tableHashes);
-        const title = table.name + ' (All installed)';
-        const sub = tableHashes.size + ' installed charts';
-        const text = buildLr2FolderText(table, title, sub, arr);
-        if (text.length < 100000) {
-          storage().writeFileAtomic(TABLES_DIR + '/' + table.id + '_all.lr2folder', encodeCp932(text));
-          generated++;
-        }
-      }
     }
+    // Native OpenLR2 creates one lightweight song.db placeholder for each
+    // missing MD5 listed here. It is never playable; Scene02 gates explicit
+    // Play on its sentinel path and resumes only after an exact MD5 is found.
+    storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-placeholders.tsv',
+      encodeCp932(placeholders.join('\r\n') + (placeholders.length ? '\r\n' : '')));
     await storage().persist();
     // Native LR2 reads this file on startup; do not force a reload here.
     return generated;
@@ -1189,6 +1284,7 @@
     loadManifest,
     saveManifest,
     fetchTableByUrl,
+    ensureCatalogTables,
     parseTableData,
     addOrUpdateTableFromUrl,
     importTableFromFiles,
