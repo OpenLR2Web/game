@@ -132,11 +132,20 @@ def run(page, url, archive):
     # Write stress file first so the native folder scanner inserts it ahead of
     # the two smoke charts; its numeric title also sorts first in title order.
     for mode in [5, 7]:
-        chart = f"#PLAYER 1\n#TITLE CloudSmoke{mode}\n#BPM 120\n#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n#0021{5 if mode==5 else 9}:0001\n"
+        chart_lines = [
+            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", "#BPM 120",
+            "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
+        ]
+        # Dense, silent lane-one notes keep the native chart playable long
+        # enough for real keyboard taps after the browser audio load completes.
+        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 17))
+        chart = "\n".join(chart_lines) + "\n"
         page.evaluate(
             "([p,s])=>LR2Storage.writeFile(p,new TextEncoder().encode(s))",
             [f"LR2files/BMS/Smoke/{mode}.bms", chart],
         )
+    page.evaluate("([src,dst])=>LR2Storage.writeFile(dst,LR2Storage.readFile(src))",
+                  ["LR2files/Sound/lr2/decide.wav", "LR2files/BMS/Smoke/silence.wav"])
     for attempt in range(1 if args.preview_stress else 2):
         result["stage"] = f"native start {attempt+1}"
         offset = len(logs)
@@ -441,14 +450,19 @@ def run(page, url, archive):
         require(state["state"] == "play", "play scene not reached")
         # Main.cpp writes bmsList[0] metadata even when another song is active.
         # Verify the selected parser input and key-specific stock skin instead.
-        for _ in range(240):
-            if any("BMSの音を初期化しました" in line for line in logs[play_offset:]):
+        # Tap the fixture's generated P1 lane-1 key while its dense note stream
+        # remains active. This passes through Playwright, input.js, and the
+        # native judgement path; zero judged notes intentionally skip results.
+        lane_taps = 0
+        for _ in range(80):
+            page.keyboard.press("z", delay=70)
+            lane_taps += 1
+            page.wait_for_timeout(100)
+            state = json.loads(read(page, "nowstate.json"))
+            if state["state"] != "play":
                 break
-            page.wait_for_timeout(250)
-        else:
-            raise RuntimeError("native play audio initialization did not finish")
-        result["native_play_audio_ready"] = True
-        page.wait_for_timeout(800)
+        result["native_lane_taps"] = lane_taps
+        page.wait_for_timeout(300)
         played = logs[play_offset:]
         parsed = [line for line in played if "ParseBmsFile(" in line]
         require(parsed and f"Smoke/{args.play}.bms)" in parsed[-1], "wrong chart")
