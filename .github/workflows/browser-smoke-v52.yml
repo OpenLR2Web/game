@@ -1,0 +1,50 @@
+name: Browser build baseline v1.0.52
+
+on:
+  push:
+    branches: [ci/browser-smoke-v52]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 7.0.5
+      - name: Install build and browser test tools
+        run: |
+          python -m pip install cmake ninja playwright Pillow numpy
+          python -m playwright install --with-deps chromium
+      - name: Build native web app
+        run: |
+          set -o pipefail
+          tools/build_web.sh "$RUNNER_TEMP/openlr2-build" "$EMSDK/emsdk_env.sh" 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Run Node regression suite
+        run: |
+          set -o pipefail
+          node --test tools/test_web_*.mjs 2>&1 | tee "$RUNNER_TEMP/node-tests.log"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-build-baseline-v52
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/openlr2-build/
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/node-tests.log
+            web/site/openlr2.js
+            web/site/openlr2.wasm
+            web/site/openlr2.data
