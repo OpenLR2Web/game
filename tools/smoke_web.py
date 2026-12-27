@@ -138,7 +138,7 @@ def run(page, url, archive):
         ]
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
-        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 17))
+        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 9))
         # The native mode classifier reads these full BMS channel numbers:
         # channel 15 is 5-key and channel 19 is 7-key.
         chart_lines.append(f"#002{15 if mode == 5 else 19}:0001")
@@ -453,9 +453,16 @@ def run(page, url, archive):
         require(state["state"] == "play", "play scene not reached")
         # Main.cpp writes bmsList[0] metadata even when another song is active.
         # Verify the selected parser input and key-specific stock skin instead.
-        # Tap the fixture's generated P1 lane-1 key while its dense note stream
-        # remains active. This passes through Playwright, input.js, and the
-        # native judgement path; zero judged notes intentionally skip results.
+        # State enters Play before the chart's sound/voice load completes.
+        # Wait for the native initialization log before sending real key input.
+        for _ in range(240):
+            if any("BMSの音を初期化しました" in line for line in logs[play_offset:]):
+                break
+            page.wait_for_timeout(250)
+        else:
+            raise RuntimeError("native BMS audio initialization did not finish")
+        # Tap the generated P1 lane-1 key while the dense, silent chart runs.
+        # This traverses Playwright, input.js, and the native judgement path.
         lane_taps = 0
         for _ in range(80):
             page.keyboard.press("z", delay=70)
@@ -477,18 +484,8 @@ def run(page, url, archive):
         result["verified_mode"] = int(args.play)
         page.screenshot(path=args.out / "play.png")
         result["stage"] = "native result scene"
-        # The synthetic chart is deliberately silent and receives no lane
-        # inputs. Use the real in-game Escape key to close the run and assert
-        # that native result-scene transition completes.
-        result["escape_attempts"] = 0
-        for _ in range(6):
-            page.keyboard.press("Escape", delay=100)
-            result["escape_attempts"] += 1
-            page.wait_for_timeout(350)
-            state = json.loads(read(page, "nowstate.json"))
-            if state["state"] == "result":
-                break
-        for _ in range(100):
+        # Let the native chart clock reach its end and produce a real result.
+        for _ in range(160):
             state = json.loads(read(page, "nowstate.json"))
             if state["state"] == "result":
                 break
