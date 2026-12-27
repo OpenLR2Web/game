@@ -59,6 +59,14 @@ with zipfile.ZipFile(args.stock) as stock_zip:
 class SmokeHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         request = urlsplit(self.path)
+        if request.path.endswith("/api/health"):
+            data = b'{"openlr2Proxy":false}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if request.path == "/synthetic/table-chart.zip":
             variant = parse_qs(request.query).get("variant", ["correct"])[0]
             if variant == "cancel":
