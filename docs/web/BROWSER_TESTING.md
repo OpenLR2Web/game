@@ -58,7 +58,7 @@ not included in the browser entry point.
 
 ## CI scope
 
-The branch-scoped GitHub Actions job builds with Emscripten 7.0.5, runs the
+The branch-scoped Ubuntu 22.04 GitHub Actions job builds with Emscripten 7.0.5, runs the
 deterministic Node suite, and opens the actual launcher in sandboxed Chromium
 to assert a live WebGL2 canvas. It uploads build, browser, and test diagnostics
 on every run. The full native gameplay smoke is local opt-in until a synthetic
