@@ -36,7 +36,9 @@ jobs:
       - name: Run Node regression suite
         run: |
           set -o pipefail
-          node --test tools/test_web_*.mjs 2>&1 | tee "$RUNNER_TEMP/node-tests.log"
+          mapfile -t tests < <(find tools -maxdepth 1 -type f \
+            \( -name 'test_web_*.mjs' -o -name 'test_*table*.mjs' \) -print | sort)
+          node --test "${tests[@]}" 2>&1 | tee "$RUNNER_TEMP/node-tests.log"
       - name: Run sandboxed Chromium launcher smoke
         run: |
           set -o pipefail

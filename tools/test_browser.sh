@@ -37,10 +37,11 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
         raise SystemExit("fixture ZIP has no native select.csv skin")
 PY
 
-echo "[1/3] clean Emscripten 7.0.5 web build"
+echo "[1/4] clean Emscripten 7.0.5 web build"
 tools/build_web.sh "$ROOT/build-web" "$EMSDK_ENV" 2>&1 | tee "$OUT/build.log"
-echo "[2/3] Node regression suite"
-mapfile -t tests < <(find tools -maxdepth 1 -type f -name 'test_web_*.mjs' -print | sort)
+echo "[2/4] Node regression suite"
+mapfile -t tests < <(find tools -maxdepth 1 -type f \
+  \( -name 'test_web_*.mjs' -o -name 'test_*table*.mjs' \) -print | sort)
 node --test "${tests[@]}" 2>&1 | tee "$OUT/node-tests.log"
 echo "[3/4] sandboxed Chromium/WebGL2 launcher smoke"
 python3 tools/test_browser_launcher.py --out "$OUT/launcher" 2>&1 | tee "$OUT/launcher.log"
