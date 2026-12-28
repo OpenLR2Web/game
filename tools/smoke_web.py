@@ -476,26 +476,6 @@ def run(page, url, archive):
             "bytes": len(stress_chart.encode("utf-8")),
             "synthetic_note_slots": stress_slots,
         }
-    # Write stress file first so the native folder scanner inserts it ahead of
-    # the two smoke charts; its numeric title also sorts first in title order.
-    for mode in [5, 7]:
-        chart_lines = [
-            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", "#BPM 60",
-            "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
-        ]
-        # Dense, silent lane-one notes keep the native chart playable long
-        # enough for real keyboard taps after the browser audio load completes.
-        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 17))
-        # The native mode classifier reads these full BMS channel numbers:
-        # channel 15 is 5-key and channel 19 is 7-key.
-        chart_lines.append(f"#002{15 if mode == 5 else 19}:0001")
-        chart = "\n".join(chart_lines) + "\n"
-        page.evaluate(
-            "([p,s])=>LR2Storage.writeFile(p,new TextEncoder().encode(s))",
-            [f"LR2files/BMS/Smoke/{mode}.bms", chart],
-        )
-    page.evaluate("([src,dst])=>LR2Storage.writeFile(dst,LR2Storage.readFile(src))",
-                  ["LR2files/Sound/lr2/decide.wav", "LR2files/BMS/Smoke/silence.wav"])
     if args.table_play:
         result["stage"] = "launcher catalog selection"
         page.click("#btn-tables")
@@ -552,6 +532,31 @@ def run(page, url, archive):
         page.screenshot(path=args.out / "table-catalog-selector.png")
         page.keyboard.press("Escape")
         page.wait_for_selector("#modal", state="hidden")
+        # Run the table Play flow before adding BMS gameplay fixtures, so the
+        # native first-root wheel starts with only the table placeholder.
+        run_native_table_play(page, logs, result, args.out, table_md5, correct_zip, mismatch_zip)
+        # Restore normal BMS-first roots before native gameplay smoke.
+        page.click("#btn-settings")
+        page.locator('[data-setting="jukeboxPaths"]').fill("LR2files/BMS/\nLR2files/CustomFolder/TABLES/")
+        page.get_by_text("Save native settings", exact=True).click()
+        page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
+        page.get_by_text("Close", exact=True).click()
+    # Write stress file first so the native folder scanner inserts it ahead of
+    # the two smoke charts; its numeric title also sorts first in title order.
+    for mode in [5, 7]:
+        chart_lines = [
+            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", "#BPM 60",
+            "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
+        ]
+        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 17))
+        chart_lines.append(f"#002{15 if mode == 5 else 19}:0001")
+        chart = "\n".join(chart_lines) + "\n"
+        page.evaluate(
+            "([p,s])=>LR2Storage.writeFile(p,new TextEncoder().encode(s))",
+            [f"LR2files/BMS/Smoke/{mode}.bms", chart],
+        )
+    page.evaluate("([src,dst])=>LR2Storage.writeFile(dst,LR2Storage.readFile(src))",
+                  ["LR2files/Sound/lr2/decide.wav", "LR2files/BMS/Smoke/silence.wav"])
     for attempt in range(1 if args.preview_stress else 2):
         result["stage"] = f"native start {attempt+1}"
         offset = len(logs)
@@ -1120,7 +1125,6 @@ def run(page, url, archive):
         # this isolated browser profile. Restore the previously verified score
         # DB before the feature test starts a fresh native engine.
         page.evaluate(await_persist, [score, list(seed)])
-        run_native_table_play(page, logs, result, args.out, table_md5, correct_zip, mismatch_zip)
     result["pass"] = True
 
 
