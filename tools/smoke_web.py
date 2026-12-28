@@ -268,6 +268,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     # This synthetic profile points the native jukebox at the imported table
     # folder, so the actual canvas flow does not depend on BMS-folder sorting.
+    # Reloading the boot shell can leave focus on its now-hidden Start button;
+    # explicitly return keyboard focus to the native canvas before navigation.
+    page.locator("#canvas").focus()
     navigation = []
     # The engine may restore its current row on either configured root. Step
     # once in each direction to land on the isolated TABLES root, then follow
