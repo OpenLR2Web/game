@@ -224,10 +224,10 @@ def run_native_table_play(page, logs, result, out, table_md5):
         return status;
       };
     }""")
-    # The native wheel reopens inside the last BMS folder after reload. Back
-    # out through Smoke and BMS to the root before targeting the second row.
+    # The native wheel reopens inside the last BMS folder after reload. Left
+    # closes Smoke and then BMS to return to the root before targeting TABLES.
     for _ in range(2):
-        page.keyboard.press("Escape", delay=180)
+        page.keyboard.press("ArrowLeft", delay=180)
         page.wait_for_timeout(500)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select",
             "could not return native wheel to root song select")
