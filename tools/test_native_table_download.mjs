@@ -24,7 +24,7 @@ const syntheticArchive = fflate.zipSync({
 }, { level: 0 });
 
 function loadHarness(options = {}) {
-  const calls = { lookup: 0, download: 0, import: 0, persist: 0, scan: 0, sync: 0 };
+  const calls = { resolver: 0, lookup: 0, download: 0, import: 0, persist: 0, scan: 0, sync: 0 };
   const charts = new Map();
   if (options.initialLocal) charts.set(MD5, { path: 'LR2files/BMS/local/fixture.bms' });
   const provider = {
@@ -42,6 +42,10 @@ function loadHarness(options = {}) {
     },
   };
   const storage = {
+    eligiblePublicUrl(value) {
+      try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.href : null; }
+      catch (_) { return null; }
+    },
     async importBmsArchive(bytes, filename, progress) {
       calls.import++;
       assert.match(filename, /\.zip$/i);
@@ -58,19 +62,32 @@ function loadHarness(options = {}) {
     },
     async persist() { calls.persist++; },
   };
+  const fetch = async (url, requestOptions) => {
+    calls.resolver++;
+    assert.match(url, new RegExp('/download/package/' + MD5 + '$'));
+    if (options.resolve) {
+      const text = await options.resolve(url, requestOptions);
+      return { ok: true, async text() { return text; } };
+    }
+    return { ok: true, async text() { return JSON.stringify({ fileName: 'synthetic.zip', downloadURL: 'https://pixeldrain.net/u/AbCd1234', songs: [{ md5: MD5 }] }); } };
+  };
   const tables = {
     invalidateScanCache() {},
     async ensureCharts(force) { if (force) calls.scan++; return charts; },
     async syncTableFolders() { calls.sync++; },
   };
   const window = { dispatchEvent() {} };
+  const local = new Map();
   const context = vm.createContext({
     console,
     window,
+    fetch,
+    localStorage: { getItem: k => local.get(k) || null, setItem: (k, v) => local.set(k, v), removeItem: k => local.delete(k) },
     AbortController,
     DOMException,
     CustomEvent: class CustomEvent {},
     performance,
+    URL,
     setTimeout,
     clearTimeout,
     globalThis: null,
@@ -83,16 +100,19 @@ function loadHarness(options = {}) {
   return { api: context.LR2GingerRush, calls, charts };
 }
 
-// A normal explicit Play performs one lookup, one cancellable package download,
-// import, persistence, then exact-MD5 verification before it signals readiness.
+// Native Play resolves metadata only and opens an ordinary download link. It
+// does not fetch the archive; local import verifies the exact selected MD5.
 {
   const h = loadHarness();
-  const [a, b] = await Promise.all([
-    h.api.startNativeChart(MD5),
-    h.api.startNativeChart(MD5),
-  ]);
-  assert.deepEqual(a, b);
-  assert.deepEqual(h.calls, { lookup: 1, download: 1, import: 1, persist: 1, scan: 1, sync: 1 });
+  const result = await h.api.startNativeChart(MD5);
+  assert.equal(result.pendingLocalImport, true);
+  assert.deepEqual(h.calls, { resolver: 1, lookup: 0, download: 0, import: 0, persist: 0, scan: 0, sync: 0 });
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+  const imported = await h.api.importNativeChartFile(MD5, { name: 'user-selected.zip', async arrayBuffer() { return syntheticArchive.slice().buffer; } });
+  assert.equal(imported.ready, true);
+  assert.equal(imported.local, true);
+  assert.equal(h.calls.download, 0);
+  assert.equal(h.calls.import, 1);
   assert.equal(h.api.nativeChartStatus(MD5), 'ready');
   assert.equal(h.api.clearNativeChartStatus(MD5), true);
   assert.equal(h.api.nativeChartStatus(MD5), 'idle');
@@ -100,8 +120,10 @@ function loadHarness(options = {}) {
 
 // Provider denials/unavailability stop before package retrieval.
 {
-  const h = loadHarness({ lookup: async () => ({ available: false, reason: 'embed_not_allowed' }) });
-  await assert.rejects(h.api.startNativeChart(MD5), /embed_not_allowed/);
+  const h = loadHarness({ resolve: async () => { const error = new Error('HTTP 403 embed_not_allowed'); error.status = 403; throw error; } });
+  await assert.rejects(h.api.startNativeChart(MD5), /HTTP 403/);
+  assert.equal(h.calls.resolver, 1);
+  assert.equal(h.calls.lookup, 0);
   assert.equal(h.calls.download, 0);
   assert.equal(h.calls.import, 0);
   assert.equal(h.api.nativeChartStatus(MD5), 'manual');
@@ -113,77 +135,28 @@ function loadHarness(options = {}) {
   assert.equal(imported.local, true);
   assert.equal(imported.md5, MD5);
   assert.equal(h.api.nativeChartStatus(MD5), 'ready');
-  assert.equal(h.calls.lookup, 1);
+  assert.equal(h.calls.resolver, 1);
   assert.equal(h.calls.download, 0);
-  assert.equal(h.calls.import, 1);
-}
-
-// An HTTP 403 from the package endpoint exposes the local-import fallback and
-// does not silently route the request through another provider or proxy.
-{
-  const h = loadHarness({
-    download: async () => {
-      const error = new Error('HTTP 403');
-      error.status = 403;
-      throw error;
-    },
-  });
-  await assert.rejects(h.api.startNativeChart(MD5), /HTTP 403/);
-  assert.equal(h.calls.lookup, 1);
-  assert.equal(h.calls.download, 1);
-  assert.equal(h.calls.import, 0);
-  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
-  const result = await h.api.importNativeChartFile(MD5, {
-    name: 'selected-local.zip',
-    async arrayBuffer() { return syntheticArchive.slice().buffer; },
-  });
-  assert.equal(result.ready, true);
-  assert.equal(result.local, true);
-  assert.equal(h.api.nativeChartStatus(MD5), 'ready');
-  assert.equal(h.calls.download, 1);
   assert.equal(h.calls.import, 1);
 }
 
 // Importing another chart never auto-starts the selected MD5.
 {
   const h = loadHarness({ installChart: false });
-  await assert.rejects(h.api.startNativeChart(MD5), /did not contain the selected chart MD5/);
+  await h.api.startNativeChart(MD5);
+  await assert.rejects(h.api.importNativeChartFile(MD5, { name: 'wrong.zip', async arrayBuffer() { return syntheticArchive.slice().buffer; } }), /did not contain the selected chart MD5/);
   assert.equal(h.api.nativeChartStatus(MD5), 'manual');
 }
 
-// Cancellation aborts the provider's request and leaves no success state.
+// Cancellation closes the manual handoff and leaves no stale selected chart.
 {
-  let signalSeen;
-  let downloadAttempts = 0;
-  const h = loadHarness({
-    download: opts => {
-      downloadAttempts++;
-      if (downloadAttempts > 1) return Promise.resolve(syntheticArchive.slice().buffer);
-      return new Promise((resolve, reject) => {
-        signalSeen = opts.signal;
-        opts.signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
-      });
-    },
-  });
-  const pending = h.api.startNativeChart(MD5);
-  while (!signalSeen) await new Promise(resolve => setTimeout(resolve, 0));
-  // This invocation is the same control action used by the UI Cancel button.
-  signalSeen && (await new Promise(resolve => setTimeout(resolve, 0)));
-  const controller = h.api.queue;
-  assert.ok(controller);
-  // The manager exposes a direct cancellation helper for the native scene.
-  assert.equal(typeof h.api.cancelNativeChart, 'function');
+  const h = loadHarness();
+  await h.api.startNativeChart(MD5);
   h.api.cancelNativeChart(MD5);
   assert.equal(h.api.clearNativeChartStatus(MD5), true);
-  await assert.rejects(pending);
   assert.equal(h.api.nativeChartStatus(MD5), 'idle');
-  assert.equal(h.calls.download, 1);
+  assert.equal(h.calls.download, 0);
   assert.equal(h.calls.import, 0);
-  const retry = await h.api.startNativeChart(MD5);
-  assert.equal(retry.ready, true);
-  assert.equal(h.calls.download, 2);
-  assert.equal(h.calls.import, 1);
-  assert.equal(h.api.nativeChartStatus(MD5), 'ready');
 }
 
 // A chart already present locally never performs a provider lookup or package
@@ -195,6 +168,27 @@ function loadHarness(options = {}) {
   assert.equal(result.path, 'LR2files/BMS/local/fixture.bms');
   assert.equal(h.calls.lookup, 0);
   assert.equal(h.calls.download, 0);
+}
+
+// URL validator accepts only ordinary public Pixeldrain viewer/API paths.
+{
+  const h = loadHarness();
+  for (const url of [
+    'https://pixeldrain.com/u/AbCd1234',
+    'https://pixeldrain.net/api/file/AbCd1234',
+    'https://pixeldrain.net/api/filesystem/AbCd1234/chart.zip',
+  ]) assert.equal(h.api.safePixeldrainDownload(url), url);
+  for (const url of [
+    'https://pixeldrain.com/me',
+    'https://pixeldrain.com/api/file/AbCd1234?token=bad',
+    'https://pixeldrain.com/u/../../admin',
+    'https://user@pixeldrain.com/u/AbCd1234',
+    'https://pixeldrain.com/api/filesystem/AbCd1234/%2e%2e%2fadmin',
+    'https://evil.example/u/AbCd1234',
+  ]) assert.equal(h.api.safePixeldrainDownload(url), '');
+  assert.equal(h.api.defaultResolverBase, 'https://gingerrush2pixeldrain-api.dokishep.workers.dev');
+  assert.equal(h.api.setResolverBase('https://resolver.example/base'), 'https://resolver.example/base');
+  assert.throws(() => h.api.setResolverBase('http://resolver.example'), /public HTTPS/);
 }
 
 console.log('native table download orchestration: synthetic checks passed');

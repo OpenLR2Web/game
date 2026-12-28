@@ -227,19 +227,18 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       return LR2LauncherSettings.readPaths(xml, false);
     }""")
     require(persisted_roots[:1] == [table_root], "native table root did not survive launcher reload")
-    # The app has installed files already; replace only the test provider with
-    # a controlled provider whose package bytes come from loopback HTTP.
+    # The app has installed files already; route only synthetic resolver
+    # metadata. Never fetch an archive or contact the real Worker in this test.
     page.evaluate("""() => {
       globalThis.__nativeTableTest={variant:'cancel',events:[]};
-      globalThis.LR2GingerRush.provider={
-        async lookup(md5){__nativeTableTest.events.push({type:'lookup',md5});return {
-          available:true,package:{fileName:'synthetic-table.zip',containsRequested:true}};},
-            async download(pkg,opts){const variant=__nativeTableTest.variant;
-          __nativeTableTest.events.push({type:'download',variant});
-              opts.signal?.addEventListener('abort',()=>__nativeTableTest.events.push({type:'abort',variant}),{once:true});
-          const r=await fetch('/synthetic/table-chart.zip?variant='+variant,{signal:opts.signal});
-          if(!r.ok){const e=Error('Synthetic fixture HTTP '+r.status);e.status=r.status;throw e;}
-          return r.arrayBuffer();}
+      const nativeFetch=globalThis.fetch.bind(globalThis);
+      globalThis.fetch=(url,options)=>{
+        if (!String(url).startsWith('https://gingerrush2pixeldrain-api.dokishep.workers.dev/download/package/'))
+          return nativeFetch(url,options);
+        const variant=__nativeTableTest.variant;
+        __nativeTableTest.events.push({type:'resolver',md5:String(url).split('/').pop(),variant});
+        options?.signal?.addEventListener('abort',()=>__nativeTableTest.events.push({type:'abort',variant}),{once:true});
+        return nativeFetch(url,options);
       };
     }""")
     wait_for_native_select(page, logs, result, "table test")
@@ -278,7 +277,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         before = json.loads(read(page, "nowstate.json"))
         page.keyboard.press(key, delay=150)
         page.wait_for_timeout(1000)
-        if any(e["type"] == "lookup" for e in test_state()["events"]):
+        if any(e["type"] == "resolver" for e in test_state()["events"]):
             break
         state = json.loads(read(page, "nowstate.json"))
         navigation.append({"key": key, "before": before, "after": state})
@@ -301,8 +300,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "cancelled table Play left song select")
 
-    # A synthetic same-origin HTTP 403 opens a manual fallback. Escape closes
-    # it safely while leaving the selected placeholder in song select.
+    # A synthetic HTTP 403 from the URL-only resolver opens a manual fallback.
+    # Escape closes it safely while leaving the selected placeholder in song select.
     page.evaluate("__nativeTableTest.variant='forbidden'; __nativeStatusEvents.length=0")
     page.keyboard.press("Enter", delay=180)
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
@@ -342,11 +341,16 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     result["table_resume_state"] = state
     require(state["state"] in ("decide", "play"), "verified local chart did not automatically resume native Play")
     result["table_success_events"] = test_state()["events"]
-    lookups = [e["md5"] for e in result["table_success_events"] if e["type"] == "lookup"]
-    downloads = [e["variant"] for e in result["table_success_events"] if e["type"] == "download"]
-    require(lookups == [table_md5] * 4, "native Play did not retrieve the exact selected MD5 on each explicit retry")
-    require(downloads == ["cancel", "forbidden", "forbidden", "forbidden"],
+    resolvers = [e["md5"] for e in result["table_success_events"] if e["type"] == "resolver"]
+    variants = [e["variant"] for e in result["table_success_events"] if e["type"] == "resolver"]
+    require(resolvers == [table_md5] * 4, "native Play did not resolve the exact selected MD5 on each explicit retry")
+    require(variants == ["cancel", "forbidden", "forbidden", "forbidden"],
             "native Play did not exercise cancellation, HTTP 403, and explicit retries in order")
+    require(any("pixeldrain.net/u/AbCd1234" in url for url in result["blocked_pixeldrain_requests"]),
+            "resolver success did not open the permitted Pixeldrain link in a browser tab")
+    require(not any("/api/file/" in url or ".zip" in url.lower() or ".7z" in url.lower()
+                    for url in result["blocked_pixeldrain_requests"]),
+            "browser attempted an archive URL instead of an ordinary provider page")
     path = page.evaluate("""async hash => {
       const charts=await LR2Tables.ensureCharts(true),entry=charts.get(hash);
       if(!entry)throw Error('exact selected MD5 absent after import');
@@ -444,6 +448,17 @@ def run(page, url, archive):
     result["stage"] = "launcher"
     page.goto(url)
     page.wait_for_selector("#boot-import")
+    zip_link = page.locator("#boot-body a[target='_blank']")
+    require(zip_link.count() == 1, "launcher does not show the prominent local LR2 ZIP source link")
+    result["lr2_zip_source_link"] = {
+        "href": zip_link.get_attribute("href"),
+        "rel": zip_link.get_attribute("rel"),
+        "text": zip_link.text_content(),
+    }
+    require(result["lr2_zip_source_link"]["href"] ==
+            "https://web.archive.org/web/20250124085742/http://www.dream-pro.info/~lavalse/LR2_100201.zip",
+            "launcher source link differs from the user-provided URL")
+    require("noopener" in result["lr2_zip_source_link"]["rel"], "LR2 ZIP source link lacks noopener")
     result["webgl2"] = page.evaluate(
         "!!document.createElement('canvas').getContext('webgl2')"
     )
@@ -466,6 +481,33 @@ def run(page, url, archive):
     picker.value.set_files(archive)
     page.wait_for_selector("#boot-start", timeout=60000)
     install_table_provider()
+    if args.table_play:
+        def synthetic_resolver(route):
+            state = page.evaluate("globalThis.__nativeTableTest")
+            variant = state["variant"]
+            if variant == "cancel":
+                # Let native Play show its cancel control before aborting the
+                # synthetic request. This endpoint is a stub; no Worker call.
+                page.wait_for_timeout(1500)
+                try:
+                    route.fulfill(status=403, headers={"Access-Control-Allow-Origin": "*"}, body='{"error":"cancelled synthetic request"}')
+                except Exception:
+                    pass
+                return
+            if variant == "forbidden":
+                route.fulfill(status=403, headers={"Access-Control-Allow-Origin": "*"}, body='{"error":"embed_not_allowed"}')
+                return
+            route.fulfill(status=200, content_type="application/json",
+                          headers={"Access-Control-Allow-Origin": "*"},
+                          body=json.dumps({"fileName":"synthetic-table.zip",
+                                           "downloadURL":"https://pixeldrain.net/u/AbCd1234",
+                                           "songs":[{"md5":table_md5}]}))
+        page.route("https://gingerrush2pixeldrain-api.dokishep.workers.dev/download/package/**", synthetic_resolver)
+        result["blocked_pixeldrain_requests"] = []
+        def block_pixeldrain(route):
+            result["blocked_pixeldrain_requests"].append(route.request.url)
+            route.abort()
+        page.context.route("https://pixeldrain.net/**", block_pixeldrain)
     result["missing"] = page.evaluate("LR2Storage.missingAssetFiles()")
     result["theme_audio_files"] = page.evaluate("""() => [
       'LR2files/Bgm/LR2 ver sta/select.wav',

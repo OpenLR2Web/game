@@ -778,7 +778,8 @@
     return err;
   }
 
-  async function fetchPublicText(url) {
+  async function fetchPublicText(url, options) {
+    const opts = options || {};
     let parsed;
     try { parsed = new URL(String(url || '')); }
     catch (_) {
@@ -806,6 +807,7 @@
         mode: 'cors',
         redirect: 'follow',
         referrerPolicy: 'no-referrer',
+        signal: opts.signal,
       });
     } catch (e) {
       throw requestError(e, target || parsed, viaProxy, customProxy ? 'Configured proxy' : 'Optional local backend proxy');
@@ -940,11 +942,12 @@
     return out.buffer;
   }
 
-  async function fetchText(url) {
+  async function fetchText(url, options) {
     const input = String(url || '');
-    if (/^https?:\/\//i.test(input)) return await fetchPublicText(input);
+    if (/^https?:\/\//i.test(input)) return await fetchPublicText(input, options);
     try {
-      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'follow', referrerPolicy: 'no-referrer' });
+      const opts = options || {};
+      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'follow', referrerPolicy: 'no-referrer', signal: opts.signal });
       if (!res.ok) {
         const err = new Error('HTTP ' + res.status + ' for local URL');
         err.code = 'HTTP_ERROR';

@@ -5,7 +5,7 @@ import json
 import shutil
 from pathlib import Path
 
-VERSION = "1.0.55"
+VERSION = "1.0.56"
 SUBPATH = f"preview-v{VERSION}"
 PUBLIC_FILES = (
     "OFL.txt",

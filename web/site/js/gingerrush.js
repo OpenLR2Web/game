@@ -13,6 +13,8 @@
   'use strict';
 
   const GINGER_BASE = 'https://gingerrush.com';
+  const DEFAULT_RESOLVER_BASE = 'https://gingerrush2pixeldrain-api.dokishep.workers.dev';
+  const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1';
   const REQUEST_SPACING_MS = 250;
 
   function storage() { return globalThis.LR2Storage; }
@@ -32,7 +34,7 @@
   const nativePlay = {
     md5: '', state: 'idle', error: '', path: '', controller: null,
     promise: null, clearOnSettled: false, manualFallbackOpen: false,
-    sourceUrl: '', importPromise: null,
+    sourceUrl: '', importPromise: null, downloadWindow: null,
   };
   let nativePlayPanel = null;
 
@@ -40,9 +42,104 @@
     providers.set(provider.id, provider);
   }
 
-  async function fetchGingerText(url) {
+  async function fetchGingerText(url, options) {
+    const response = await fetch(url, {
+      credentials: 'omit', mode: 'cors', redirect: 'error', referrerPolicy: 'no-referrer',
+      signal: options && options.signal,
+    });
+    if (!response.ok) {
+      const error = new Error('HTTP ' + response.status + ' from the configured metadata resolver');
+      error.status = response.status;
+      error.url = GINGER_BASE;
+      throw error;
+    }
+    return await response.text();
+  }
+
+  function resolverBase() {
+    try {
+      const value = localStorage.getItem(RESOLVER_SETTING_KEY) || DEFAULT_RESOLVER_BASE;
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return DEFAULT_RESOLVER_BASE;
+      return url.href.replace(/\/$/, '');
+    } catch (_) { return DEFAULT_RESOLVER_BASE; }
+  }
+
+  function setResolverBase(value) {
+    const url = new URL(String(value || '').trim());
     const st = storage();
-    return await st.fetchText(url);
+    const publicUrl = st && st.eligiblePublicUrl ? st.eligiblePublicUrl(url.href) : null;
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !url.hostname || !publicUrl) {
+      throw new Error('Resolver must be a public HTTPS base URL without credentials, query, or fragment');
+    }
+    const clean = url.href.replace(/\/$/, '');
+    localStorage.setItem(RESOLVER_SETTING_KEY, clean);
+    return clean;
+  }
+
+  function safePixeldrainDownload(value) {
+    try {
+      const url = new URL(String(value || ''));
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search || url.port) return '';
+      if (url.hostname !== 'pixeldrain.com' && url.hostname !== 'pixeldrain.net') return '';
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.some(function (p) { const decoded = decodeURIComponent(p); return decoded === '.' || decoded === '..' || /[\\/\0]/.test(decoded); })) return '';
+      if (parts.length === 2 && parts[0] === 'u' && /^[A-Za-z0-9_-]{8,64}$/.test(parts[1])) return url.href;
+      if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'file' && /^[A-Za-z0-9_-]{8,64}$/.test(parts[2])) return url.href;
+      if (parts.length === 4 && parts[0] === 'api' && parts[1] === 'filesystem' && /^[A-Za-z0-9_-]{8}$/.test(parts[2]) && parts[3]) return url.href;
+      if (parts.length === 2 && (parts[0] === 'filesystem' || parts[0] === 'file') && /^[A-Za-z0-9_-]{8,64}$/.test(parts[1])) return url.href;
+    } catch (_) {}
+    return '';
+  }
+
+  async function resolveNativePackage(md5, signal) {
+    const id = String(md5 || '').trim().toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('Invalid MD5 identifier');
+    const url = resolverBase() + '/download/package/' + id;
+    const text = await fetchGingerText(url, { signal });
+    let json;
+    try { json = JSON.parse(text); } catch (_) { throw new Error('Resolver returned invalid JSON'); }
+    if (!json || typeof json !== 'object') throw new Error('Resolver returned an unexpected response');
+    if (json.banned) {
+      const error = new Error(json.bannedReason ? String(json.bannedReason) : 'Provider denied this package');
+      error.status = Number(json.status || 403);
+      error.url = GINGER_BASE;
+      throw error;
+    }
+    const link = safePixeldrainDownload(json.downloadURL || json.downloadUrl || json.url || '');
+    if (!link) {
+      const error = new Error('Resolver did not return a permitted public Pixeldrain link');
+      error.url = GINGER_BASE;
+      throw error;
+    }
+    const songs = Array.isArray(json.songs) ? json.songs : [];
+    if (songs.length && !songs.some(function (song) { return String(song.md5 || '').toLowerCase() === id; })) {
+      throw new Error('Resolver package metadata does not contain the selected chart MD5');
+    }
+    return { url, downloadURL: link, fileName: String(json.fileName || ('chart-' + id + '.zip')) };
+  }
+
+  function reserveDownloadTab() {
+    if (typeof window === 'undefined' || typeof window.open !== 'function') return null;
+    try {
+      const tab = window.open('about:blank', '_blank');
+      if (tab) { try { tab.opener = null; } catch (_) {} }
+      return tab;
+    } catch (_) { return null; }
+  }
+
+  async function tryAutomaticArchivePicker(md5) {
+    if (typeof window === 'undefined' || typeof window.showOpenFilePicker !== 'function') return false;
+    try {
+      const handles = await window.showOpenFilePicker({
+        multiple: false,
+        types: [{ description: 'Chart archive', accept: { 'application/zip': ['.zip'], 'application/x-7z-compressed': ['.7z'] } }],
+      });
+      if (!handles || !handles[0] || nativePlay.md5 !== md5) return false;
+      const file = await handles[0].getFile();
+      await importNativeChartFile(md5, file);
+      return true;
+    } catch (_) { return false; }
   }
 
   function closeManualFallback() {
@@ -140,6 +237,7 @@
     const fallbackOpen = !!fallback || nativePlay.manualFallbackOpen;
     if (source) {
       source.href = safeProviderPage((fallback && fallback.sourceUrl) || nativePlay.sourceUrl);
+      source.textContent = /pixeldrain\.(?:com|net)\//i.test(source.href) ? 'Open Pixeldrain download' : 'Open provider page';
       source.hidden = !fallbackOpen;
     }
     if (choose) choose.hidden = !fallbackOpen;
@@ -226,6 +324,7 @@
     nativePlay.md5 = id;
     nativePlay.state = 'checking';
     nativePlay.error = '';
+    nativePlay.downloadWindow = reserveDownloadTab();
     nativePlay.controller = new AbortController();
     const signal = nativePlay.controller.signal;
     nativePlay.promise = (async function () {
@@ -234,44 +333,47 @@
         renderNativePlay('Checking local chart library…', true);
         const localCharts = await tbl.ensureCharts(false);
         if (localCharts.has(id)) {
+          if (nativePlay.downloadWindow) { try { nativePlay.downloadWindow.close(); } catch (_) {} }
+          nativePlay.downloadWindow = null;
           nativePlay.path = localCharts.get(id).path;
           nativePlay.state = 'ready';
           renderNativePlay('Local chart found. Starting selected chart…', false);
           return { md5: id, path: nativePlay.path, ready: true, local: true };
         }
-        renderNativePlay('Checking authorized GingerRush availability…', true);
-        const lookup = await globalThis.LR2GingerRush.provider.lookup(id);
+        renderNativePlay('Checking authorized GingerRush package metadata…', true);
+        const pkg = await resolveNativePackage(id, signal);
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        if (!lookup || !lookup.available) {
-          const error = new Error((lookup && lookup.reason) || 'Chart package is unavailable');
-          error.url = lookup && lookup.url;
-          error.status = lookup && lookup.status;
-          throw error;
+        nativePlay.sourceUrl = pkg.downloadURL;
+        nativePlay.manualFallbackOpen = true;
+        nativePlay.state = 'manual';
+        nativePlay.error = 'The permitted Pixeldrain link is open in a new tab. Choose the downloaded ZIP/7z archive here to verify it and resume this chart.';
+        if (nativePlay.downloadWindow) {
+          try { nativePlay.downloadWindow.location.replace(pkg.downloadURL); }
+          catch (_) { try { nativePlay.downloadWindow.location.href = pkg.downloadURL; } catch (_) {} }
         }
-        pkg = lookup.package;
-        if (!pkg || pkg.containsRequested === false) throw new Error('Provider package does not list the requested chart MD5');
-        nativePlay.state = 'downloading';
-        let archive;
-        archive = await globalThis.LR2GingerRush.provider.download(pkg, {
-          signal,
-          onProgress: function (received, total) {
-            renderNativePlay('Downloading table chart: ' + fmtBytes(received) + (total ? ' / ' + fmtBytes(total) : ''), true);
-          },
-        });
-        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        nativePlay.state = 'extracting';
-        const result = await importNativeChartArchive(id, archive, pkg.fileName || ('gingerrush_' + id + '.7z'));
-        return result;
+        renderNativePlay(nativePlay.error, false, { sourceUrl: pkg.downloadURL });
+        // The browser may have consumed transient activation while resolving metadata.
+        // Try the native picker once; the visible Choose local ZIP/7z button is the
+        // reliable fallback when the browser blocks this automatic request.
+        if (await tryAutomaticArchivePicker(id)) return { md5: id, path: nativePlay.path, ready: true, local: true };
+        return { md5: id, ready: false, pendingLocalImport: true };
       } catch (e) {
         const cancelled = signal.aborted || (e && e.name === 'AbortError');
+        if (nativePlay.downloadWindow) {
+          try { if (String(nativePlay.downloadWindow.location.href) === 'about:blank') nativePlay.downloadWindow.close(); } catch (_) {}
+        }
         nativePlay.state = cancelled ? 'cancelled' : 'manual';
         nativePlay.error = cancelled ? 'Download cancelled' : (e && e.message ? e.message : String(e));
         nativePlay.manualFallbackOpen = !cancelled;
-        nativePlay.sourceUrl = safeProviderPage((e && e.url) || (pkg && pkg.lookupUrl) || GINGER_BASE);
+        const candidate = (e && e.url) || (pkg && pkg.lookupUrl) || GINGER_BASE;
+        const candidateUrl = safeProviderPage(candidate);
+        nativePlay.sourceUrl = /^https:\/\/(?:gingerrush\.com|pixeldrain\.(?:com|net))(?:\/|$)/i.test(candidateUrl)
+          ? candidateUrl : GINGER_BASE;
         renderNativePlay(cancelled ? nativePlay.error : nativePlay.error + ' You can open the provider page or choose a local archive.', false,
           cancelled ? null : { sourceUrl: nativePlay.sourceUrl });
         throw e;
       } finally {
+        nativePlay.downloadWindow = null;
         nativePlay.controller = null;
         nativePlay.promise = null;
         if (nativePlay.clearOnSettled) {
@@ -338,7 +440,7 @@
       const url = GINGER_BASE + '/download/package/' + encodeURIComponent(id);
       let text;
       try {
-        text = await fetchGingerText(url);
+        text = await storage().fetchText(url);
       } catch (e) {
         if (e && e.status === 404) {
           return { available: false, reason: 'not found', status: 404, url };
@@ -782,10 +884,38 @@
 
     const intro = document.createElement('p');
     intro.textContent =
-      'GingerRush is a community BMS package download service. OpenLR2 looks up charts by MD5 using ' +
-      'GET https://gingerrush.com/download/package/{md5}, downloads the returned package, extracts it safely into ' +
-      'LR2files/BMS/, rescans the library and verifies that the requested chart is present.';
+      'GingerRush metadata is resolved through the configured URL-only Worker. On Play, the permitted Pixeldrain link opens in a new tab; choose the downloaded archive here to import it locally. OpenLR2 never fetches the archive in this flow.';
     container.appendChild(intro);
+
+    const resolverRow = document.createElement('div');
+    resolverRow.className = 'row';
+    const resolverLabel = document.createElement('label');
+    resolverLabel.textContent = 'URL-only metadata resolver';
+    resolverLabel.htmlFor = 'gr-resolver-base';
+    const resolverInput = document.createElement('input');
+    resolverInput.type = 'url';
+    resolverInput.id = 'gr-resolver-base';
+    resolverInput.value = resolverBase();
+    resolverInput.style.flex = '1 1 420px';
+    const resolverSave = document.createElement('button');
+    resolverSave.className = 'lr2btn';
+    resolverSave.textContent = 'Save resolver';
+    resolverRow.append(resolverLabel, resolverInput, resolverSave);
+    container.appendChild(resolverRow);
+    const resolverStatus = document.createElement('div');
+    resolverStatus.className = 'note';
+    resolverStatus.textContent = 'The resolver is used for chart metadata only. Pixeldrain archives are opened as ordinary browser downloads; provider access checks remain in effect.';
+    container.appendChild(resolverStatus);
+    resolverSave.addEventListener('click', function () {
+      try {
+        resolverInput.value = setResolverBase(resolverInput.value);
+        resolverStatus.className = 'note';
+        resolverStatus.textContent = 'Resolver saved for this browser.';
+      } catch (error) {
+        resolverStatus.className = 'error';
+        resolverStatus.textContent = error.message || String(error);
+      }
+    });
 
     if (!backendOk) {
       const w = document.createElement('div');
@@ -1036,6 +1166,11 @@
     clearNativeChartStatus,
     cancelNativeChart,
     importNativeChartFile,
+    resolveNativePackage,
+    safePixeldrainDownload,
+    resolverBase,
+    setResolverBase,
+    defaultResolverBase: DEFAULT_RESOLVER_BASE,
   };
   // Also expose providers registry globally for future sources.
   globalThis.LR2SongProviders = { register: registerProvider, get providers() { return providers; } };

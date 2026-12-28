@@ -156,6 +156,13 @@
     imp.id = 'boot-import';
     imp.textContent = 'Import LR2_100201.zip manually...';
     row.appendChild(imp);
+    const sourceLink = document.createElement('a');
+    sourceLink.className = 'lr2btn';
+    sourceLink.href = 'https://web.archive.org/web/20250124085742/http://www.dream-pro.info/~lavalse/LR2_100201.zip';
+    sourceLink.target = '_blank';
+    sourceLink.rel = 'noopener noreferrer';
+    sourceLink.textContent = 'Download LR2 ZIP (opens new tab)';
+    row.appendChild(sourceLink);
     bootBody.appendChild(row);
 
     const note = document.createElement('div');
@@ -358,8 +365,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.54';
-        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.54';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.56';
+        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.56';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
