@@ -202,12 +202,23 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     page.get_by_text("Save native settings", exact=True).click()
     page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
     page.get_by_text("Close", exact=True).click()
+    result["table_test_jukebox_paths"] = page.evaluate("""() => {
+      const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+      return LR2LauncherSettings.readPaths(xml, false);
+    }""")
+    require(result["table_test_jukebox_paths"][:1] == [table_root],
+            "launcher did not persist the isolated native table root")
     # nowstate.json is native telemetry persisted with the synthetic profile.
     # Remove the prior run's result/select state so the launcher helper can
     # distinguish the new native session from stale state after reload.
     page.evaluate("async () => { LR2Storage.unlink('nowstate.json'); await LR2Storage.persist(); }")
     page.reload()
     page.wait_for_selector("#boot-start", timeout=30000)
+    persisted_roots = page.evaluate("""() => {
+      const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+      return LR2LauncherSettings.readPaths(xml, false);
+    }""")
+    require(persisted_roots[:1] == [table_root], "native table root did not survive launcher reload")
     # The app has installed files already; replace only the test provider with
     # a controlled provider whose package bytes come from loopback HTTP.
     page.evaluate("""() => {
