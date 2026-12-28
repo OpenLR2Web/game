@@ -75,7 +75,7 @@ jobs:
       - name: Install Firefox smoke tools
         run: |
           python -m pip install -r tools/requirements-browser.txt
-          python -m playwright install --with-deps firefox
+          python -m playwright install firefox
       - name: Run real native Firefox/WebGL2 and preview pacing smoke on macOS
         shell: bash
         run: |
