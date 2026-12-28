@@ -43,6 +43,7 @@ parser.add_argument(
     "--table-play", action="store_true",
     help="drive a missing native table chart through cancel, hash mismatch, correct import, resume, and reload",
 )
+parser.add_argument("--native-table-matrix", type=Path, help="validate published metadata by opening each native wheel level")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 start = time.monotonic()
@@ -436,6 +437,82 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     result["table_play_pass"] = True
 
 
+def run_native_table_matrix(page, logs, result, metadata_dir):
+    result["stage"] = "native Normal 1 and Normal 2 wheel matrix"
+    measurements = []
+    for normal in ("normal1", "normal2"):
+        header = json.loads((metadata_dir / f"{normal}-header.json").read_text())
+        data = json.loads((metadata_dir / f"{normal}.json").read_text())
+        expected = {}
+        for row in data:
+            digest = str(row.get("md5") or "").strip().lower()
+            if re.fullmatch("[a-f0-9]{32}", digest):
+                expected.setdefault(str(row["level"]), set()).add(digest)
+        root = page.evaluate("""async ([header, data]) => {
+          const file = (value, name) => new File([JSON.stringify(value)], name, {type:'application/json'});
+          const imported = await LR2Tables.importTableFromFiles([file(header,'header.json'), file(data,'data.json')]);
+          const id = imported.table.id.replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,48);
+          const base = 'LR2files/CustomFolder/TABLES/';
+          const dir = LR2Storage.listDir(base).find(name => name.endsWith('_' + id));
+          if (!dir) throw Error('Generated table root was not found');
+          return base + dir + '/';
+        }""", [header, data])
+        page.click("#btn-settings")
+        page.locator('[data-setting="jukeboxPaths"]').fill(root)
+        page.locator('[data-setting="select.key"]').select_option("2")
+        page.get_by_text("Save native settings", exact=True).click()
+        page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
+        page.get_by_text("Close", exact=True).click()
+
+        for persisted in (False, True):
+            page.evaluate("""async persisted => {
+              LR2Storage.removeRecursive('LR2files/BMS/Smoke');
+              if (!persisted) LR2Storage.unlink('LR2files/Database/song.db');
+              LR2Storage.unlink('nowstate.json');
+              await LR2Storage.persist();
+            }""", persisted)
+            page.reload()
+            page.wait_for_selector("#boot-start", timeout=30000)
+            wait_for_native_select(page, logs, result, normal)
+            index = db(read(page, "LR2files/Database/song.db"))
+            levels = index.execute(
+                "SELECT title, command FROM folder WHERE path LIKE ? AND path != ? ORDER BY path",
+                (root + "%", root),
+            ).fetchall()
+            require(len(levels) == len(expected), f"{normal}: native level count mismatch")
+            require(index.execute("SELECT count(*) FROM folder WHERE path = ?", (root,)).fetchone()[0] == 1,
+                    f"{normal}: duplicate table root")
+
+            def press_and_count(key, kind, count, label):
+                offset = len(logs)
+                page.keyboard.press(key, delay=125)
+                pattern = rf"成功　{kind}数は(\d+)です"
+                for _ in range(100):
+                    matches = [int(m.group(1)) for line in logs[offset:] if (m := re.search(pattern, line))]
+                    if matches:
+                        require(matches[-1] == count, f"{label}: native {kind} count {matches[-1]}, expected {count}")
+                        return
+                    page.wait_for_timeout(100)
+                raise RuntimeError(f"{label}: no native {kind} count after {key}; tail {logs[offset:][-12:]}")
+
+            press_and_count("Enter", "フォルダ", len(levels), normal)
+            for index_number, (title, predicate) in enumerate(levels):
+                level = title.removeprefix(header["symbol"])
+                wanted = expected[level]
+                found = {h for h, in index.execute("SELECT DISTINCT song.hash FROM song WHERE " + predicate)}
+                require(found == wanted, f"{normal} {title}: MD5 membership mismatch")
+                press_and_count("Enter", "曲", len(wanted), f"{normal} {title} persisted={persisted}")
+                press_and_count("ArrowLeft", "フォルダ", len(levels), f"{normal} {title} back")
+                if index_number + 1 < len(levels):
+                    page.keyboard.press("ArrowDown", delay=85)
+                    page.wait_for_timeout(350)
+            measurements.append({"table": normal, "persisted": persisted, "levels": len(levels)})
+            page.evaluate("async () => { await LR2Storage.persist(); }")
+            page.reload()
+            page.wait_for_selector("#boot-start", timeout=30000)
+    result["table_matrix"] = measurements
+
+
 def run(page, url, archive):
     page.on("console", lambda m: logs.append(m.text))
     page.on("console", lambda m: print(m.text[:180], flush=True))
@@ -512,6 +589,10 @@ def run(page, url, archive):
             }
           };
         }""")
+    if args.native_table_matrix:
+        page.context.route("**/*", lambda route: route.continue_()
+                           if urlsplit(route.request.url).hostname == "127.0.0.1"
+                           else route.abort())
     result["stage"] = "launcher"
     page.goto(url)
     page.wait_for_selector("#boot-import")
@@ -547,6 +628,10 @@ def run(page, url, archive):
         page.click("#boot-import")
     picker.value.set_files(archive)
     page.wait_for_selector("#boot-start", timeout=60000)
+    if args.native_table_matrix:
+        run_native_table_matrix(page, logs, result, args.native_table_matrix)
+        result["pass"] = True
+        return
     install_table_provider()
     if args.table_play:
         page.evaluate("""() => {

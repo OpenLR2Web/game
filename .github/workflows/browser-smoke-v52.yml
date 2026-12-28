@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build-and-regressions:
+    if: "!contains(github.event.head_commit.message, '[matrix-v57]')"
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -558,3 +559,61 @@ jobs:
         with:
           name: isolated-pages-preview-v56
           path: pages/preview-v1.0.56/
+
+  native-table-matrix-v57:
+    if: github.ref == 'refs/heads/source-v1.0.57-table-play' && contains(github.event.head_commit.message, '[matrix-v57]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTED_RUN: "52372007442"
+      TESTED_SOURCE: "18fe052239de7e8f5296c106d580d9c2fef7e729"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Wait for and verify matching native build
+        run: |
+          gh run watch "$TESTED_RUN" --interval 10 --exit-status
+          test "$(gh run view "$TESTED_RUN" --json headSha --jq .headSha)" = "$TESTED_SOURCE"
+          git diff --exit-code "$TESTED_SOURCE" HEAD -- LR2 web
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v56-gingerrush
+          path: artifact
+          run-id: 52372007442
+          github-token: ${{ github.token }}
+      - name: Open each published table level in Chromium
+        run: |
+          set -euo pipefail
+          python -m pip install -r tools/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+          for name in openlr2.js openlr2.wasm openlr2.data; do
+            mapfile -t found < <(find artifact -name "$name")
+            test "${#found[@]}" -eq 1
+            cp "${found[0]}" "web/site/$name"
+          done
+          mkdir -p metadata
+          base=https://openlr2web.github.io/tables
+          curl --fail --silent --show-error "$base/table-33/header.json" -o metadata/normal1-header.json
+          curl --fail --silent --show-error "$base/table-33/data-4d0cff6571749dfd.json" -o metadata/normal1.json
+          curl --fail --silent --show-error "$base/new-generation/header.json" -o metadata/normal2-header.json
+          curl --fail --silent --show-error "$base/new-generation/data-c22fda6e634256b5.json" -o metadata/normal2.json
+          (cd metadata && sha256sum -c <<'HASHES'
+          e5263970eccf033bd595969b7fd3f881080a77d854d20edd67e756c9aa395af3  normal1-header.json
+          4d0cff6571749dfd8e91dc3ea271b0c8b561d43c0e0d1cb16341d705a6045dc2  normal1.json
+          c25823781f43b7b4edb4bdffb3caa115919bfae56b49fdfab82bb8967bb827ac  normal2-header.json
+          c22fda6e634256b5e734d4be07df1683219f485e58d1c724995187718faeebef  normal2.json
+          HASHES
+          )
+          python tools/generate_browser_fixture.py fixture.zip
+          python tools/smoke_web.py fixture.zip --profile fresh --native-table-matrix metadata --out matrix
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-table-matrix-v57
+          path: matrix/
+          if-no-files-found: ignore
