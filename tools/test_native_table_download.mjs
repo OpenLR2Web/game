@@ -43,7 +43,7 @@ function loadHarness(options = {}) {
   };
   const storage = {
     eligiblePublicUrl(value) {
-      try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.href : null; }
+      try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password && url.hostname !== 'localhost' ? url.href : null; }
       catch (_) { return null; }
     },
     async importBmsArchive(bytes, filename, progress) {
@@ -189,6 +189,7 @@ function loadHarness(options = {}) {
   assert.equal(h.api.defaultResolverBase, 'https://gingerrush2pixeldrain-api.dokishep.workers.dev');
   assert.equal(h.api.setResolverBase('https://resolver.example/base'), 'https://resolver.example/base');
   assert.throws(() => h.api.setResolverBase('http://resolver.example'), /public HTTPS/);
+  assert.throws(() => h.api.setResolverBase('https://localhost/private'), /public HTTPS/);
 }
 
 console.log('native table download orchestration: synthetic checks passed');

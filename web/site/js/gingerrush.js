@@ -61,6 +61,8 @@
       const value = localStorage.getItem(RESOLVER_SETTING_KEY) || DEFAULT_RESOLVER_BASE;
       const url = new URL(value);
       if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return DEFAULT_RESOLVER_BASE;
+      const st = storage();
+      if (st && st.eligiblePublicUrl && !st.eligiblePublicUrl(url.href)) return DEFAULT_RESOLVER_BASE;
       return url.href.replace(/\/$/, '');
     } catch (_) { return DEFAULT_RESOLVER_BASE; }
   }
