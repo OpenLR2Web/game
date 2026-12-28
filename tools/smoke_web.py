@@ -131,7 +131,18 @@ def wait_for_native_select(page, logs, result, label):
             break
     else:
         raise RuntimeError(label + ": database scan timeout")
-    state = json.loads(read(page, "nowstate.json"))
+    # A fresh native session may not have written its first telemetry frame
+    # yet. In particular, the table smoke clears persisted telemetry before
+    # reload so an old SELECT/RESULT value cannot masquerade as current state.
+    state = None
+    for _ in range(80):
+        try:
+            state = json.loads(read(page, "nowstate.json"))
+            break
+        except Exception:
+            page.wait_for_timeout(250)
+    if state is None:
+        raise RuntimeError(label + ": native state telemetry did not appear")
     if state["state"] != "select":
         page.keyboard.press("Enter", delay=450)
         for _ in range(80):
