@@ -131,12 +131,16 @@ def wait_for_native_select(page, logs, result, label):
             break
     else:
         raise RuntimeError(label + ": database scan timeout")
-    page.keyboard.press("Enter", delay=450)
-    for _ in range(80):
-        state = json.loads(read(page, "nowstate.json"))
-        if state["state"] == "select":
-            return
-        page.wait_for_timeout(250)
+    state = json.loads(read(page, "nowstate.json"))
+    if state["state"] != "select":
+        page.keyboard.press("Enter", delay=450)
+        for _ in range(80):
+            state = json.loads(read(page, "nowstate.json"))
+            if state["state"] == "select":
+                return
+            page.wait_for_timeout(250)
+    else:
+        return
     raise RuntimeError(label + ": native select did not open: " + str(state))
 
 
