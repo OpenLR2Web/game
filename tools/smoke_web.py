@@ -521,8 +521,10 @@ def run(page, url, archive):
                 "mixed explicit level_order was not preserved in the native table model")
         result["table_selection_after_opt_out"] = page.evaluate("LR2Tables.enabledCatalogIds()")
         result["catalog_request_urls"] = list(result["catalog_metadata_requests"])
-        require(not any("/new-generation-2/" in u or "/table-53/" in u for u in result["catalog_request_urls"]),
-                "an unselected table's header/data metadata was requested")
+        require(not any("/table-53/" in u for u in result["catalog_request_urls"]),
+                "the unselected Personal table's header/data metadata was requested")
+        require(sum("/new-generation-2/" in u for u in result["catalog_request_urls"]) == 2,
+                "opt-in did not fetch exactly the selected special table header and data once")
         require(sum("/bms-7/" in u for u in result["catalog_request_urls"]) == 2,
                 "opt-in did not fetch exactly the selected table header and data once")
         page.screenshot(path=args.out / "table-catalog-selector.png")
