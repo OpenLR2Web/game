@@ -35,6 +35,7 @@ jobs:
         shell: bash
         run: |
           set +e
+          mkdir -p "$RUNNER_TEMP/browser-smoke-results"
           tools/test_browser.sh "" "$RUNNER_TEMP/browser-smoke-results" 2>&1 | tee "$RUNNER_TEMP/browser-smoke-results/console.log"
           status=${PIPESTATUS[0]}
           if (( status != 0 )); then

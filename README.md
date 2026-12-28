@@ -38,6 +38,10 @@ The project uses CMake. On Windows, open the root folder in Visual Studio or use
 
 Browser platform code lives under `web/platform/`; the launcher and browser integrations live in `web/site/`. The launcher reads and writes native LR2 config and database formats. Keep user profiles, imported media, and generated test fixtures out of runtime deployments.
 
+### Syncing upstream
+
+The `main` branch contains the browser source and follows `GOMazk/OpenLR2` for engine updates. Fetch upstream, review the commits since the last sync, then merge `upstream/main` into a maintenance branch with a regular merge commit. Resolve conflicts by keeping upstream engine changes and reapplying the web platform adaptations where they overlap. Run `tools/test_browser.sh "" browser-smoke-results` and the GitHub browser workflow on the merged commit before updating `main`. Do not rewrite history or merge an unreviewed upstream update directly into a release branch.
+
 ## Credits and licenses
 
 - The OpenLR2 engine and original LR2 work are from [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), Lunatic Rave 2 Beta 3, and the contributors credited in upstream. The original LR2 skin specification was written by .red.
