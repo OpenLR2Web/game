@@ -248,6 +248,10 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     result["table_placeholder_row"] = placeholder
     require(placeholder and placeholder[1].startswith("OPENLR2_TABLE_PENDING/"),
             "synthetic catalog did not create a native missing-chart placeholder")
+    result["table_folder_rows"] = rows.execute(
+        "select title,path,type,parent,command from folder where path like ? order by path",
+        (table_root + "%",),
+    ).fetchall()
 
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
@@ -267,14 +271,16 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     # folder, so the actual canvas flow does not depend on BMS-folder sorting.
     navigation = []
     for attempt in range(6):
+        before = json.loads(read(page, "nowstate.json"))
         page.keyboard.press("Enter", delay=150)
         page.wait_for_timeout(1000)
         if any(e["type"] == "lookup" for e in test_state()["events"]):
             break
         state = json.loads(read(page, "nowstate.json"))
-        navigation.append(state)
+        navigation.append({"before": before, "after": state})
         require(state["state"] == "select", f"native table navigation left song select: {state}")
     else:
+        result["table_navigation_states"] = navigation
         raise RuntimeError("native TABLES wheel did not reach the missing chart Play action")
     result["table_navigation_states"] = navigation
     result["table_navigation_events"] = test_state()["events"]
