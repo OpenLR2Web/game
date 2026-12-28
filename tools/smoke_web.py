@@ -199,15 +199,20 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""", {"md5": table_md5})
     page.click("#btn-settings")
     page.locator('[data-setting="jukeboxPaths"]').fill(table_root + "\nLR2files/BMS/")
+    # Native table placeholders default to 7-key mode. Select that mode
+    # explicitly so the native wheel's mode filter includes the synthetic row.
+    page.locator('[data-setting="select.key"]').select_option("2")
     page.get_by_text("Save native settings", exact=True).click()
     page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
     page.get_by_text("Close", exact=True).click()
     result["table_test_jukebox_paths"] = page.evaluate("""() => {
       const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
-      return LR2LauncherSettings.readPaths(xml, false);
+      return {paths: LR2LauncherSettings.readPaths(xml, false), keyFilter: LR2LauncherSettings.readValues(xml, '')['select.key']};
     }""")
-    require(result["table_test_jukebox_paths"][:1] == [table_root],
+    require(result["table_test_jukebox_paths"]["paths"][:1] == [table_root],
             "launcher did not persist the isolated native table root")
+    require(result["table_test_jukebox_paths"]["keyFilter"] == "2",
+            "launcher did not persist the native 7-key table test mode")
     # Reset only these generated smoke charts and their generated song index,
     # so native startup cannot restore its previous BMS cursor ahead of the
     # table root. The imported archive later writes a fresh synthetic BMS.
