@@ -190,6 +190,17 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const imported = await LR2Tables.importTableFromFiles([header, data]);
       if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
         throw Error('synthetic table metadata did not preserve selected MD5');
+      await LR2Tables.syncTableFolders();
+      const tableDir = LR2Storage.listDir('LR2files/CustomFolder/TABLES')
+        .find(name => name.endsWith('_' + imported.table.id));
+      if (!tableDir) throw Error('synthetic imported native table folder missing');
+      const configPath = 'LR2files/Config/config.xml';
+      const configXml = new TextDecoder('shift_jis').decode(LR2Storage.readFile(configPath));
+      const isolatedXml = LR2LauncherSettings.writePaths(configXml,
+        ['LR2files/CustomFolder/TABLES/' + tableDir + '/']);
+      if (!LR2App.module.ccall('web_write_config_utf8','number',['string','string'],[configPath,isolatedXml]))
+        throw Error('could not isolate native table wheel for the synthetic Play test');
+      await LR2Storage.persist();
     }""", {"md5": table_md5})
     # nowstate.json is native telemetry persisted with the synthetic profile.
     # Remove the prior run's result/select state so the launcher helper can
@@ -233,16 +244,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         return status;
       };
     }""")
-    # The native wheel reopens inside the last BMS folder after reload. Left
-    # closes Smoke and then BMS; from there Down follows the sibling
-    # CustomFolder path that contains TABLES in the normal two-path wheel.
-    for _ in range(2):
-        page.keyboard.press("ArrowLeft", delay=180)
-        page.wait_for_timeout(500)
-    require(json.loads(read(page, "nowstate.json"))["state"] == "select",
-            "could not return native wheel to root song select")
-    page.keyboard.press("ArrowDown", delay=180)
-    page.wait_for_timeout(700)
+    # This synthetic profile points the native jukebox at the imported table
+    # folder, so the actual canvas flow does not depend on BMS-folder sorting.
     navigation = []
     for attempt in range(6):
         page.keyboard.press("Enter", delay=150)
