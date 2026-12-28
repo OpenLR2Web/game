@@ -39,6 +39,20 @@ def skin(kind, title):
             lines.append(f"#DST_BAR_BODY_OFF,{index},0,32,{y},576,14,0,255,255,255,255,0,0,0")
             lines.append(f"#DST_BAR_BODY_ON,{index},0,32,{y},576,14,0,255,255,255,255,1,0,0")
         lines.append("#DST_BAR_TITLE,0,0,8,0,560,14,0,255,255,255,255,1,0,0")
+        # Show the native captured preview so CI can sample the thumbnail that
+        # MakeSkinPreview replaces as different soundsets are selected.
+        lines.extend([
+            "#SRC_IMAGE,105,105,0,0,64,64,1,1,0,0",
+            "#DST_IMAGE,105,0,320,80,160,120,0,255,255,255,255,0,0,0",
+        ])
+    if kind == 0:
+        # BGA viewport used by the native pixel regression in smoke_web.py.
+        # Source geometry is deliberately synthetic; AddDrawingBuffer_BGA
+        # uses the chart-selected BGA graph handles for the actual pixels.
+        lines.extend([
+            "#SRC_BGA,0,0,0,0,2,2,1,1,0,0",
+            "#DST_BGA,0,0,320,120,240,240,0,255,255,255,255,0,0,0",
+        ])
     return ("\n".join(lines) + "\n").encode("ascii")
 
 
@@ -51,6 +65,23 @@ def bmp_geometry():
     offset, size = 54, 54 + len(pixels)
     return (b"BM" + struct.pack("<IHHI", size, 0, 0, offset) +
             struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 24, 0, len(pixels), 2835, 2835, 0, 0) + pixels)
+
+
+def bmp_bga(background, patch=None):
+    # 256x256 deterministic 24-bit BMP. Black in the overlay is the native
+    # LR2 transparency key, leaving the blue base visible around its red patch.
+    import struct
+    width = height = 256
+    rows = bytearray()
+    for y in range(height - 1, -1, -1):
+        for x in range(width):
+            rgb = patch[2] if patch and patch[0] <= x < patch[0] + patch[1] and patch[0] <= y < patch[0] + patch[1] else background
+            rows.extend((rgb[2], rgb[1], rgb[0]))
+        rows.extend(b"\0" * ((4 - (width * 3) % 4) % 4))
+    offset = 54
+    size = offset + len(rows)
+    return (b"BM" + struct.pack("<IHHI", size, 0, 0, offset) +
+            struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(rows), 2835, 2835, 0, 0) + rows)
 
 
 def make_fixture(destination):
@@ -96,10 +127,20 @@ def make_fixture(destination):
             + b"</keyconfig>\n"
         ),
         "LR2files/Sound/lr2/decide.wav": blank,
+        "LR2files/BMS/Smoke/bga-base.bmp": bmp_bga((28, 72, 216)),
+        "LR2files/BMS/Smoke/bga-overlay.bmp": bmp_bga((0, 0, 0), (80, 96, (232, 36, 24))),
+        "LR2files/BMS/Smoke/bga-poor.bmp": bmp_bga((232, 176, 24)),
+        "LR2files/Theme/BrowserFixture/soundset-a.bmp": bmp_bga((24, 210, 54)),
+        "LR2files/Theme/BrowserFixture/soundset-b.bmp": bmp_bga((218, 28, 192)),
         "LR2files/Bgm/LR2 ver sta/select.wav": blank,
         "LR2files/Bgm/LR2 ver sta/decide.wav": blank,
         "LR2files/Sound/lr2.lr2ss": (
-            b"#INFORMATION,10,Geometry sound,,\n"
+            b"#INFORMATION,10,Geometry sound,fixture,LR2files/Theme/BrowserFixture/soundset-a.bmp\n"
+            b"#SELECT,LR2files/Bgm/LR2 ver sta/select.wav\n"
+            b"#DECIDE,LR2files/Bgm/LR2 ver sta/decide.wav\n"
+        ),
+        "LR2files/Sound/lr2-alt.lr2ss": (
+            b"#INFORMATION,10,Geometry sound alternate,fixture,LR2files/Theme/BrowserFixture/soundset-b.bmp\n"
             b"#SELECT,LR2files/Bgm/LR2 ver sta/select.wav\n"
             b"#DECIDE,LR2files/Bgm/LR2 ver sta/decide.wav\n"
         ),

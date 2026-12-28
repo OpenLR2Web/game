@@ -756,9 +756,14 @@ def run(page, url, archive):
     # the two smoke charts; its numeric title also sorts first in title order.
     for mode in [5, 7]:
         chart_lines = [
-            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", "#BPM 60",
+            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", f"#BPM {120 if mode == 5 else 60}",
             "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
         ]
+        if mode == 5:
+            chart_lines.extend([
+                "#BMP01 bga-base.bmp", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
+                "#00004:01", "#00007:02", "#00106:03",
+            ])
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
         chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 17))
@@ -1222,6 +1227,32 @@ def run(page, url, archive):
             "before": audio_buffers_before_play,
             "during_play": audio_buffers_during_play,
         }
+        if args.play == "5":
+            # Sample the real native Scene04/Main BGA draw path. The base is
+            # blue and the black-keyed overlay has a centered red square.
+            # Pixels outside the patch must stay blue; pixels in it must be red.
+            page.wait_for_timeout(400)
+            bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
+            canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
+            sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]
+            base_pixel = bga_shot.getpixel((int(335 * sx), int(135 * sy)))
+            overlay_pixel = bga_shot.getpixel((int(440 * sx), int(240 * sy)))
+            result["bga_visual_pixels"] = {"base": base_pixel, "overlay": overlay_pixel}
+            require(base_pixel[2] > base_pixel[0] * 2,
+                    f"native BGA base was hidden or misordered: {base_pixel}")
+            require(overlay_pixel[0] > overlay_pixel[2] * 2,
+                    f"native transparent BGA overlay did not composite: {overlay_pixel}")
+            page.screenshot(path=args.out / "bga-composite.png")
+            # The synthetic unplayed lane notes start in measure 1. Let them
+            # miss after the poor-slot event, then verify the native poor BGA
+            # takes over the same screen region.
+            page.wait_for_timeout(2300)
+            poor_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
+            poor_pixel = poor_shot.getpixel((int(335 * sx), int(135 * sy)))
+            result["bga_poor_pixel"] = poor_pixel
+            require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
+                    f"native poor BGA did not replace the base after a miss: {poor_pixel}")
+            page.screenshot(path=args.out / "bga-poor.png")
         # Tap the generated P1 lane-1 key while the dense, silent chart runs.
         # This traverses Playwright, input.js, and the native judgement path.
         lane_taps = 0
@@ -1328,6 +1359,27 @@ def run(page, url, archive):
         result["soundset_path"] = config_value("soundset")
         require("lr2.lr2ss" in result["soundset_path"].lower(), "stock soundset was not selected")
         page.screenshot(path=args.out / "skinselect-soundset.png")
+        soundset_preview_before = Image.open(
+            io.BytesIO(page.locator("#canvas").screenshot())
+        ).convert("RGB")
+        preview_canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
+        preview_sx = soundset_preview_before.width / preview_canvas_size["w"]
+        preview_sy = soundset_preview_before.height / preview_canvas_size["h"]
+        preview_before_pixel = soundset_preview_before.getpixel((int(400 * preview_sx), int(140 * preview_sy)))
+        click_logical(500, 160)  # next synthetic soundset with a distinct thumbnail
+        page.wait_for_timeout(450)
+        soundset_after_preview = config_value("soundset")
+        require(soundset_after_preview != result["soundset_path"],
+                "native Soundset preview did not advance to the second fixture")
+        result["soundset_path"] = soundset_after_preview
+        soundset_preview_after = Image.open(
+            io.BytesIO(page.locator("#canvas").screenshot())
+        ).convert("RGB")
+        preview_after_pixel = soundset_preview_after.getpixel((int(400 * preview_sx), int(140 * preview_sy)))
+        result["soundset_thumbnail_pixels"] = {"before": preview_before_pixel, "after": preview_after_pixel}
+        require(sum(abs(a - b) for a, b in zip(preview_before_pixel, preview_after_pixel)) > 180,
+                "two native Soundset thumbnails did not produce distinct preview pixels")
+        page.screenshot(path=args.out / "skinselect-soundset-alternate.png")
         soundset_custom_path = page.evaluate("""path => {
           const bytes=LR2Storage.readFile(path);
           const xml=new TextDecoder('shift_jis').decode(bytes);
