@@ -256,7 +256,7 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.wait_for_function("window.__nativeTableTest.events.some(e=>e.type==='abort'&&e.variant==='cancel')", timeout=10000)
     result["table_cancel_ui"] = page.locator(".lr2-native-table-download-label").text_content()
     result["table_cancel_events"] = test_state()["events"]
-    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
+    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "cancelled table Play left song select")
 
     # Replay the selected sentinel with a synthetically valid ZIP containing a
@@ -264,7 +264,7 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.evaluate("__nativeTableTest.variant='mismatch'; __nativeStatusEvents.length=0")
     page.keyboard.press("Enter", delay=180)
     page.wait_for_function("window.__nativeStatusEvents.includes('failed')", timeout=20000)
-    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
+    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
     result["table_mismatch_events"] = test_state()["events"]
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "hash mismatch did not return to song select")
 
