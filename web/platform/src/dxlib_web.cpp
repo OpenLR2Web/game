@@ -29,6 +29,7 @@
 #include "web_present_frame.h"
 #include "web_draw_state_cache.h"
 #include "web_movie_state.h"
+#include "movie_path.h"
 #include "dxlib_web_image.h"
 #include "iconv.h"
 
@@ -2009,6 +2010,7 @@ static const char* MovieMimeForPath(const char* fileName)
     const size_t dot = path.find_last_of('.');
     if (dot == std::string::npos) return nullptr;
     const std::string ext = path.substr(dot);
+    if (!IsWebMoviePath(path)) return nullptr;
     if (ext == ".mp4" || ext == ".m4v") return "video/mp4";
     if (ext == ".webm") return "video/webm";
     if (ext == ".ogv" || ext == ".ogg") return "video/ogg";

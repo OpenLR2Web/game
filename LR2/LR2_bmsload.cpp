@@ -4,6 +4,7 @@
 #include "Unrandomizer_SeedMap5K.h"
 #include "Unrandomizer_SeedMap7K.h"
 #include "filesystem.h"
+#include "../web/platform/src/movie_path.h"
 
 #include <algorithm>
 #include <atomic>
@@ -800,7 +801,7 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 	SetTransColor(0,0,0);
 	for (int i = 0; i < SLOTS; i++) {
 		if (gp->BMP_filename[i].length() > 0) {
-			if (gp->BMP_filename[i].right(3).isSame("mpg") || gp->BMP_filename[i].right(3).isSame("avi")) {
+			if (IsWebMoviePath(gp->BMP_filename[i].body)) {
 				SetTransColor(0, 255, 0);
 				gp->bgaHandle[i] = LoadGraph(gp->BMP_filename[i]);	// Note: When using SetUseASyncLoadFlag, LoadGraph returns the handle immediately. Further check is required
 				SetTransColor(0, 0, 0);
