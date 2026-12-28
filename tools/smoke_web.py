@@ -350,6 +350,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     require(not page.locator("#lr2-native-table-download").evaluate("e=>e.hidden"),
             "local archive MD5 mismatch closed the fallback dialog")
     result["table_local_mismatch"] = page.locator(".lr2-native-table-download-label").text_content()
+    # Retry is an explicit provider request and returns only synthetic public
+    # metadata. The archive still enters through Chromium's local file picker.
+    page.evaluate("__nativeTableTest.variant='success'")
     page.locator("#lr2-native-table-download .lr2-native-table-retry").click()
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
     # The retry is an explicit provider attempt only. A correct local file is
@@ -368,8 +371,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     resolvers = [e["md5"] for e in result["table_success_events"] if e["type"] == "resolver"]
     variants = [e["variant"] for e in result["table_success_events"] if e["type"] == "resolver"]
     require(resolvers == [table_md5] * 4, "native Play did not resolve the exact selected MD5 on each explicit retry")
-    require(variants == ["cancel", "forbidden", "forbidden", "forbidden"],
-            "native Play did not exercise cancellation, HTTP 403, and explicit retries in order")
+    require(variants == ["cancel", "forbidden", "forbidden", "success"],
+            "native Play did not exercise cancellation, HTTP 403, and a permitted metadata retry in order")
     link = page.locator("#lr2-native-table-download .lr2-native-table-source").get_attribute("href")
     require(link == "https://pixeldrain.net/u/AbCd1234",
             "resolver success did not expose the permitted Pixeldrain link in the handoff")
