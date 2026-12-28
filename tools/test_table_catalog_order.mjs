@@ -115,11 +115,20 @@ const ordered = api.orderedLevels({ levelOrder: ['Very Hard', 'Beginner', 'Norma
   {key:'Normal',name:'Normal'}, {key:'Beginner',name:'Beginner'}, {key:'Very Hard',name:'Very Hard'},
 ] });
 assert.deepEqual(Array.from(ordered, x => x.name), ['Very Hard', 'Beginner', 'Normal']);
+const mixedOrder = api.orderedLevels({ levelOrder: [11, '11+', 12, '12+'], levels: [
+  {key:'12+',name:'12+'}, {key:'11+',name:'11+'}, {key:'12',name:'12'}, {key:'11',name:'11'},
+] });
+assert.deepEqual(Array.from(mixedOrder, x => api.nativeLevelName({symbol:'▽'}, x)),
+  ['▽11', '▽11+', '▽12', '▽12+']);
 
 await api.setCatalogTableEnabled('bms-7', true, undefined, catalog);
 assert.ok(api.enabledCatalogIds().includes('bms-7'));
 assert.equal(requests.filter(u => u.includes('/bms-7/')).length, 2, 'opt-in fetches only the selected table JSON');
 assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_001_bms-7/folderinfo.txt'));
+catalog.tables.find(x => x.id === 'bms-7').displayName = '[★] 発狂BMS難易度表 (Insane 1 revised)';
+await api.ensureCatalogTables(undefined, catalog);
+assert.equal(api.manifest.tables.find(x => x.catalogId === 'bms-7').catalogDisplayName,
+  '[★] 発狂BMS難易度表 (Insane 1 revised)', 'catalog rename follows the stable source ID');
 const localSongAndScore = Array.from(files.get('LR2files/Database/Score/player.db'));
 await api.setCatalogTableEnabled('bms-7', false, undefined, catalog);
 assert.ok(!api.enabledCatalogIds().includes('bms-7'));

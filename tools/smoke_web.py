@@ -178,6 +178,15 @@ def wait_for_native_select(page, logs, result, label):
 
 def run_native_table_play(page, logs, result, out, table_md5, correct_zip, mismatch_zip):
     result["stage"] = "native table placeholder Play"
+    # The native table-folder ordering test has already verified both defaults
+    # in song.db. For the isolated manual-placeholder Play route, disable only
+    # their generated table folders so the synthetic standalone table is the
+    # only table target and the native navigation remains deterministic.
+    page.evaluate("""async () => {
+      await LR2Tables.setCatalogTableEnabled('table-33', false);
+      await LR2Tables.setCatalogTableEnabled('new-generation', false);
+    }""")
+    result["default_tables_disabled_for_placeholder_play"] = page.evaluate("Array.from(LR2Tables.enabledCatalogIds())")
     # Import the generated table only after the baseline BMS flow. This keeps
     # its native root wheel independent, then tests the feature on a fresh scan.
     page.evaluate("""async ({md5}) => {
