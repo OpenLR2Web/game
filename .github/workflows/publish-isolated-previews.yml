@@ -1,6 +1,8 @@
 name: Publish isolated OpenLR2 previews
 
 on:
+  push:
+    branches: [ci/browser-smoke-feature-v52]
   workflow_dispatch:
     inputs:
       feature_commit:
@@ -23,7 +25,7 @@ permissions:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/ci/browser-smoke-feature-v52'
+    if: github.ref == 'refs/heads/ci/browser-smoke-feature-v52' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-previews]'))
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     steps:
@@ -58,7 +60,7 @@ jobs:
       - name: Checkout tested feature source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.feature_commit }}
+          ref: ${{ inputs.feature_commit || 'f7564ad0249ccd0a6ff2ec39fdd704a197d3a7ff' }}
           path: source-v53
           persist-credentials: false
           fetch-depth: 1
@@ -66,9 +68,9 @@ jobs:
       - name: Verify source and CI run identities
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
-          FEATURE_RUN_ID: ${{ inputs.feature_run_id }}
-          FEATURE_COMMIT: ${{ inputs.feature_commit }}
+          BASELINE_RUN_ID: ${{ inputs.baseline_run_id || '52200277339' }}
+          FEATURE_RUN_ID: ${{ inputs.feature_run_id || '52223060579' }}
+          FEATURE_COMMIT: ${{ inputs.feature_commit || 'f7564ad0249ccd0a6ff2ec39fdd704a197d3a7ff' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -90,7 +92,7 @@ jobs:
         with:
           name: browser-build-baseline-v52
           path: artifact-v52
-          run-id: ${{ inputs.baseline_run_id }}
+          run-id: ${{ inputs.baseline_run_id || '52200277339' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download verified feature build artifact
@@ -98,13 +100,13 @@ jobs:
         with:
           name: browser-build-baseline-v52
           path: artifact-v53
-          run-id: ${{ inputs.feature_run_id }}
+          run-id: ${{ inputs.feature_run_id || '52223060579' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Assemble clean runtime subpaths
         env:
-          BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
-          FEATURE_RUN_ID: ${{ inputs.feature_run_id }}
+          BASELINE_RUN_ID: ${{ inputs.baseline_run_id || '52200277339' }}
+          FEATURE_RUN_ID: ${{ inputs.feature_run_id || '52223060579' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -167,7 +169,7 @@ jobs:
 
       - name: Verify live HTTPS runtime and scope
         env:
-          FEATURE_COMMIT: ${{ inputs.feature_commit }}
+          FEATURE_COMMIT: ${{ inputs.feature_commit || 'f7564ad0249ccd0a6ff2ec39fdd704a197d3a7ff' }}
         shell: bash
         run: |
           set -euo pipefail
