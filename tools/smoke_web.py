@@ -383,8 +383,19 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
             break
         page.wait_for_timeout(250)
     result["table_resume_state"] = state
-    require(state["state"] in ("decide", "play"), "verified local chart did not automatically resume native Play")
+    result["table_import_diagnostics"] = page.evaluate("""async hash => {
+      const charts=await LR2Tables.ensureCharts(true),entry=charts.get(hash);
+      const nativePath=LR2GingerRush.nativeChartPath(hash);
+      const label=document.querySelector('.lr2-native-table-download-label');
+      return {nativeStatus:LR2GingerRush.nativeChartStatus(hash),nativePath,
+        chartPresent:!!entry,chartPath:entry&&entry.path,
+        dialogVisible:!!document.querySelector('#lr2-native-table-download:not([hidden])'),
+        dialogLabel:label&&label.textContent,
+        jukeboxPaths:LR2LauncherSettings.readPaths(
+          new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml')),false)};
+    }""", table_md5)
     result["table_success_events"] = test_state()["events"]
+    require(state["state"] in ("decide", "play"), "verified local chart did not automatically resume native Play")
     resolvers = [e["md5"] for e in result["table_success_events"] if e["type"] == "resolver"]
     variants = [e["variant"] for e in result["table_success_events"] if e["type"] == "resolver"]
     require(resolvers == [table_md5] * 4, "native Play did not resolve the exact selected MD5 on each explicit retry")
