@@ -1258,6 +1258,7 @@ def run(page, url, archive):
                 break
             page.wait_for_timeout(250)
         require(state["state"] == "play", "play scene not reached")
+        result["native_bga_state"] = state.get("bga_state")
         # Main.cpp writes bmsList[0] metadata even when another song is active.
         # Verify the selected parser input and key-specific stock skin instead.
         # State enters Play before the chart's sound load completes. Wait for
