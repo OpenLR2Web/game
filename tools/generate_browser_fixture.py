@@ -67,6 +67,18 @@ def make_fixture(destination):
                        for lane in range(1, 8))
             + b"</keyconfig></config>\n"
         ),
+        "LR2files/Config/keyconfig_5.xml": (
+            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
+                       for lane in range(1, 8))
+            + b"</keyconfig></config>\n"
+        ),
+        "LR2files/Config/openlr2-keyconfig_5.xml": (
+            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
+                       for lane in range(1, 8))
+            + b"</keyconfig></config>\n"
+        ),
         "LR2files/Sound/lr2/decide.wav": blank,
         "LR2files/Bgm/LR2 ver sta/select.wav": blank,
         "LR2files/Bgm/LR2 ver sta/decide.wav": blank,
