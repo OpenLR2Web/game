@@ -26,6 +26,8 @@ class BrowserFixtureTests(unittest.TestCase):
                 "LR2files/Config/keyconfig_def.xml",
                 "LR2files/Config/keyconfig.xml",
                 "LR2files/Config/openlr2-keyconfig.xml",
+                "LR2files/Config/keyconfig_5.xml",
+                "LR2files/Config/openlr2-keyconfig_5.xml",
                 "LR2files/Sound/lr2/decide.wav",
                 "LR2files/Bgm/LR2 ver sta/select.wav",
                 "LR2files/Bgm/LR2 ver sta/decide.wav",
