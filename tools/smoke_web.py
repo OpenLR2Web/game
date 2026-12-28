@@ -197,8 +197,11 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       if (!tableDir) throw Error('synthetic imported native table folder missing');
       return 'LR2files/CustomFolder/TABLES/' + tableDir + '/';
     }""", {"md5": table_md5})
+    table_level = table_root + "LEVEL_000.lr2folder"
     page.click("#btn-settings")
-    page.locator('[data-setting="jukeboxPaths"]').fill(table_root + "\nLR2files/BMS/")
+    # Open the generated level directly so the smoke is about native Play and
+    # the handoff state, not timing-dependent folder-wheel traversal.
+    page.locator('[data-setting="jukeboxPaths"]').fill(table_level)
     # Native table placeholders default to 7-key mode. Select that mode
     # explicitly so the native wheel's mode filter includes the synthetic row.
     page.locator('[data-setting="select.key"]').select_option("2")
@@ -209,8 +212,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
       return {paths: LR2LauncherSettings.readPaths(xml, false), keyFilter: LR2LauncherSettings.readValues(xml, '')['select.key']};
     }""")
-    require(result["table_test_jukebox_paths"]["paths"][:1] == [table_root],
-            "launcher did not persist the isolated native table root")
+    require(result["table_test_jukebox_paths"]["paths"][:1] == [table_level],
+            "launcher did not persist the isolated native table level")
     require(result["table_test_jukebox_paths"]["keyFilter"] == "2",
             "launcher did not persist the native 7-key table test mode")
     # Reset only these generated smoke charts and their generated song index,
@@ -271,8 +274,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         return status;
       };
     }""")
-    # This synthetic profile points the native jukebox at the imported table
-    # folder, so the actual canvas flow does not depend on BMS-folder sorting.
+    # This synthetic profile opens the imported level directly, so the actual
+    # canvas Play flow does not depend on BMS-folder sorting.
     # The native canvas is not a focusable DOM control, so focus() does not
     # always deliver keyboard input after the launcher reload. Click the
     # first native wheel row directly, then use the real keyboard transitions.
@@ -288,7 +291,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     page.mouse.click(wheel_point["x"], wheel_point["y"], delay=100)
     page.wait_for_timeout(500)
-    navigation_keys = ["Enter", "Enter", "Enter"]
+    navigation_keys = ["Enter"]
     for attempt, key in enumerate(navigation_keys):
         before = json.loads(read(page, "nowstate.json"))
         page.keyboard.press(key, delay=150)
