@@ -218,15 +218,20 @@ def run_native_table_play(page, logs, result, out, table_md5):
     # native chart row. Retrieval events prove the sentinel intercepted Play.
     page.keyboard.press("ArrowUp", delay=180)
     page.wait_for_timeout(350)
+    navigation = []
     for attempt in range(6):
-        page.keyboard.press("Enter", delay=180)
-        page.wait_for_timeout(450)
+        page.keyboard.press("Enter", delay=150)
+        page.wait_for_timeout(1000)
         if any(e["type"] == "lookup" for e in test_state()["events"]):
             break
         state = json.loads(read(page, "nowstate.json"))
+        navigation.append(state)
         require(state["state"] == "select", "native table navigation left song select")
     else:
         raise RuntimeError("native TABLES wheel did not reach the missing chart Play action")
+    result["table_navigation_states"] = navigation
+    result["table_navigation_events"] = test_state()["events"]
+    page.screenshot(path=out / "table-wheel-before-play.png")
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) button:not([hidden])", timeout=10000)
     page.screenshot(path=out / "table-download-cancel-pending.png")
     page.locator("#lr2-native-table-download button").click()
