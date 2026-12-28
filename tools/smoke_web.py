@@ -268,18 +268,22 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     # This synthetic profile points the native jukebox at the imported table
     # folder, so the actual canvas flow does not depend on BMS-folder sorting.
-    # Reloading the boot shell can leave focus on its now-hidden Start button;
-    # explicitly return keyboard focus to the native canvas before navigation.
-    page.locator("#canvas").focus()
+    # The native canvas is not a focusable DOM control, so focus() does not
+    # always deliver keyboard input after the launcher reload. Click the
+    # first native wheel row directly, then use the real keyboard transitions.
     navigation = []
-    # The engine may restore its current row on either configured root. Step
-    # once in each direction to land on the isolated TABLES root, then follow
-    # the visible table folder and level folder with Enter.
-    navigation_keys = ["ArrowUp", "ArrowDown", "Enter", "Enter", "Enter", "Enter"]
+    wheel_point = page.evaluate("""() => {
+      const c=document.querySelector('#canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+      return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,
+              y:r.top +(v.y+45*v.h/480)*r.height/c.height};
+    }""")
+    page.mouse.click(wheel_point["x"], wheel_point["y"], delay=100)
+    page.wait_for_timeout(500)
+    navigation_keys = ["Enter", "Enter", "Enter"]
     for attempt, key in enumerate(navigation_keys):
         before = json.loads(read(page, "nowstate.json"))
         page.keyboard.press(key, delay=150)
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(1600)
         if any(e["type"] == "resolver" for e in test_state()["events"]):
             break
         state = json.loads(read(page, "nowstate.json"))
