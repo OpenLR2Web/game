@@ -310,6 +310,12 @@ test('launcher update bumps matching service-worker cache and app version', () =
   }
 });
 
+test('Advanced menu can open below the launcher bar', () => {
+  const css = fs.readFileSync(new URL('../web/site/css/lr2.css', import.meta.url), 'utf8');
+  assert.match(css, /#topbar\s*\{[^}]*overflow:\s*visible/s);
+  assert.match(css, /\.advanced-menu\s*\{[^}]*position:\s*absolute/s);
+});
+
 test('native select skin routes Skin & Sound and Key Config buttons to their labeled scenes', () => {
   const source = fs.readFileSync(new URL('../LR2/LR2_skinobject.cpp', import.meta.url), 'utf8');
   const start = source.indexOf('//Buttons');

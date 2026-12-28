@@ -29,7 +29,7 @@ html, body {
   border-bottom: 1px solid #3a4d66;
   user-select: none;
   white-space: nowrap;
-  overflow: hidden;
+  overflow: visible;
 }
 #topbar .brand {
   color: #7fd4ff;
