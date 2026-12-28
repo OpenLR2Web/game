@@ -1,8 +1,8 @@
-name: Browser build v1.0.54 tables
+name: Browser build v1.0.55 Normal 1 lossless
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +48,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-build-v54-tables
+          name: browser-build-v55-normal1
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/browser-smoke-results/
@@ -110,7 +110,7 @@ jobs:
       - name: Download successful native build artifact
         uses: actions/download-artifact@v4
         with:
-          name: browser-build-v54-tables
+          name: browser-build-v55-normal1
           path: artifact
           run-id: 52309837277
           github-token: ${{ secrets.GITHUB_TOKEN }}

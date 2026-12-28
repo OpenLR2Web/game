@@ -12,7 +12,7 @@ const manifest = {
     id: 'synthetic', name: 'Synthetic silent fixture', symbol: 'S', mode: 7,
     levels: [{ name: '☆1', entries: [
       { md5: installed, title: 'Local silent fixture', artist: 'Fixture', level: '☆1' },
-      { md5: missing, title: 'Missing silent fixture', artist: 'Fixture', level: '☆1' },
+      { md5: missing, title: '雨上がりの陽', artist: 'Yu-dachi (BGI:佐藤 塩)', level: '☆1' },
     ] }],
   }],
 };
@@ -49,8 +49,13 @@ const folder = new TextDecoder().decode(files.get(tableDir + '/LEVEL_000.lr2fold
 assert.match(new TextDecoder().decode(files.get(tableDir + '/folderinfo.txt')), /Synthetic silent fixture/);
 assert.match(folder, new RegExp(installed));
 assert.match(folder, new RegExp(missing));
-const rows = new TextDecoder().decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv')).trim().split('\r\n');
-assert.equal(rows.length, 1);
-assert.equal(rows[0].split('\t')[0], missing);
-assert.match(rows[0], /Missing silent fixture/);
+const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
+const rows = utf8Text.trim().split('\r\n');
+assert.equal(rows[0], '#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8');
+assert.equal(rows.length, 2);
+const columns = rows[1].split('\t');
+assert.equal(columns[0], missing);
+assert.equal(columns[1], '雨上がりの陽');
+assert.equal(columns[2], 'Yu-dachi (BGI:佐藤 塩)');
+assert.equal(columns[3], '', 'unknown placeholder genre stays blank');
 console.log('native table placeholder export: synthetic checks passed');

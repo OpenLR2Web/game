@@ -381,6 +381,7 @@ def run(page, url, archive):
             {"id":"new-generation-2","name":"NEW GENERATION 発狂難易度表","symbol":"▼","easyName":"Insane 2","classification":"General","status":"available","category":"SP","sourceUrl":"https://rattoto10.jounin.jp/table_insane.html","headerUrlLocal":"/tables/new-generation-2/header.json","dataLocalUrl":"/tables/new-generation-2/data.json"},
             {"id":"table-53","name":"カスタム通常難易度表","symbol":"c☆","classification":"Personal","status":"available","category":"SP","sourceUrl":"https://dl.dropboxusercontent.com/s/zer8j7lhl6acbdr/custom_normal2.html","headerUrlLocal":"/tables/table-53/header.json","dataLocalUrl":"/tables/table-53/data.json"},
         ]
+        normal1_fixture = json.loads((Path(__file__).parent / "fixtures/normal1-table33-metadata.json").read_text(encoding="utf-8"))
         catalog = {"schemaVersion":1,"tables":catalog_rows}
         metadata = {"https://openlr2web.github.io/tables/catalog.json": catalog}
         for item in catalog_rows:
@@ -391,6 +392,9 @@ def run(page, url, archive):
                      {"level":"1","entries":[{"md5":"c" * 32,"title":"Synthetic Level 1","artist":"OpenLR2 Fixture"}]},
                      {"level":"7","entries":[{"md5":"d" * 32,"title":"Synthetic Level 7","artist":"OpenLR2 Fixture"}]}]
                     if item["id"] == "new-generation" else [])
+            if item["id"] == "table-33":
+                metadata[f"https://openlr2web.github.io{item['headerUrlLocal']}"] = normal1_fixture["header"]
+                rows = normal1_fixture["data"]
             if item["id"] == "new-generation-2":
                 metadata[f"https://openlr2web.github.io{item['headerUrlLocal']}"]["level_order"] = [11, "11+", 12, "12+"]
                 # Deliberately scrambled. The native wheel must use the
@@ -603,6 +607,52 @@ def run(page, url, archive):
             "select title,mode from song where title like 'CloudSmoke%' order by title"
         ).fetchall()
         if args.table_play:
+            # This runs immediately after the first fresh native start. It
+            # checks all placeholder rows and all table folder commands before
+            # any reload or synthetic on-Play download can mask import issues.
+            normal1_rows = songs.execute(
+                "select hash,title,artist,genre,path,level from song where path like 'OPENLR2_TABLE_PENDING/%' order by hash"
+            ).fetchall()
+            expected_fixture = json.loads((Path(__file__).parent / "fixtures/normal1-table33-metadata.json").read_text(encoding="utf-8"))
+            expected_by_hash = {row["md5"]: row for row in expected_fixture["data"]}
+            require(len(normal1_rows) == 634, f"first native import indexed {len(normal1_rows)} Normal 1 placeholders, expected 634")
+            require(len({row[0] for row in normal1_rows}) == 634, "native Normal 1 placeholder hashes are not unique")
+            for row in normal1_rows:
+                expected = expected_by_hash.get(row[0])
+                require(expected is not None, f"native importer added unexpected placeholder {row[0]}")
+                require(row[1] == expected["title"], f"native title mismatch/corruption for {row[0]}")
+                require(row[2] == expected.get("artist", ""), f"native artist mismatch/corruption for {row[0]}")
+                require(row[3] == expected.get("genre", ""), f"unknown placeholder genre was not blank for {row[0]}")
+            result["normal1_native_placeholder_count"] = len(normal1_rows)
+            result["normal1_distinct_titles"] = len({row[1] for row in normal1_rows})
+            result["normal1_unicode_example"] = next(row[:4] for row in normal1_rows if row[1] == "雨上がりの陽")
+            require(result["normal1_distinct_titles"] == 625, "native Normal 1 distinct title count changed")
+            require(result["normal1_unicode_example"][1:4] == ["雨上がりの陽", "Yu-dachi (BGI:佐藤 塩)", ""],
+                    "native Japanese title, artist, or blank genre was corrupted")
+            normal1_levels = songs.execute(
+                "select title,path,command from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_table-33/LEVEL_%' order by path"
+            ).fetchall()
+            require([row[0] for row in normal1_levels] == [f"☆{i}" for i in range(1,14)] + ["☆X"],
+                    "native Normal 1 level labels are not ☆1 through ☆13 then ☆X")
+            result["normal1_native_level_counts"] = {}
+            for index, (title, path, command) in enumerate(normal1_levels):
+                level = str(index + 1) if index < 13 else "X"
+                expected_hashes = {row["md5"] for row in expected_fixture["data"] if str(row["level"]) == level}
+                command_hashes = set(re.findall(r"'([0-9a-f]{32})'", command))
+                require(command_hashes == expected_hashes,
+                        f"native {title} folder lost hashes or has an invalid long SQL command")
+                require(len(command_hashes) == {"1":14,"2":12,"3":14,"4":33,"5":26,"6":34,"7":38,
+                    "8":72,"9":64,"10":101,"11":147,"12":35,"13":38,"X":6}[level],
+                    f"native {title} membership count is wrong")
+                result["normal1_native_level_counts"][title] = len(command_hashes)
+                # Execute the actual native command against SQLite to catch
+                # truncation or SQL syntax errors in long hash predicates.
+                try:
+                    opened = songs.execute("select hash from song where " + command).fetchall()
+                except Exception as exc:
+                    raise RuntimeError(f"native level folder {title} could not be opened: {exc}") from exc
+                require({row[0] for row in opened} == expected_hashes,
+                        f"opening native level folder {title} did not return its exact charts")
             table_levels = songs.execute(
                 "select title,path from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/LEVEL_%' order by path"
             ).fetchall()

@@ -14,7 +14,7 @@
   const TABLES_DIR = 'LR2files/CustomFolder/TABLES';
   const CATALOG_URL = 'https://openlr2web.github.io/tables/catalog.json';
   const CATALOG_ROOT = 'https://openlr2web.github.io';
-  const CATALOG_VERSION = 1;
+  const CATALOG_VERSION = 2;
   const DEFAULT_CATALOG_IDS = ['table-33', 'new-generation'];
   const EASY_NAMES = {
     'table-33': 'Normal 1',
@@ -50,11 +50,51 @@
     return (symbol ? '[' + symbol + '] ' : '') + name + (easy ? ' (' + easy + ')' : '');
   }
 
-  function levelOrderValue(levelOrder, index) {
-    if (!Array.isArray(levelOrder) || index < 0 || index >= levelOrder.length) return null;
-    const value = levelOrder[index];
-    if (value && typeof value === 'object') return value.level ?? value.name ?? value.key ?? null;
-    return value == null ? null : value;
+  function levelOrderFields(value) {
+    if (value && typeof value === 'object') {
+      return {
+        keys: [value.key, value.level, value.value, value.id].filter(v => v != null).map(String),
+        label: value.name ?? value.label ?? value.level ?? value.key ?? value.value ?? value.id,
+      };
+    }
+    return { keys: value == null ? [] : [String(value)], label: value };
+  }
+
+  function normalizedLevelOrderKey(value, symbol) {
+    let text = String(value == null ? '' : value).trim();
+    const prefix = String(symbol || '').trim();
+    if (prefix && text.startsWith(prefix)) text = text.slice(prefix.length).trim();
+    return text;
+  }
+
+  function levelOrderByKey(levelOrder, key, symbol, allowPosition) {
+    if (!Array.isArray(levelOrder)) return null;
+    const wanted = String(key);
+    const normalized = normalizedLevelOrderKey(wanted, symbol);
+    for (let i = 0; i < levelOrder.length; i++) {
+      const fields = levelOrderFields(levelOrder[i]);
+      if (fields.keys.some(value => value === wanted || normalizedLevelOrderKey(value, symbol) === normalized)) {
+        return fields.label == null ? null : String(fields.label);
+      }
+    }
+    if (allowPosition) {
+      const i = Number(wanted);
+      if (Number.isInteger(i) && i >= 0 && i < levelOrder.length && String(i) === wanted) {
+        return levelOrderName(levelOrder, i);
+      }
+    }
+    return null;
+  }
+
+  function repairStoredLevelNames(table) {
+    const order = table && (table.levelOrder || table.sourceLevelOrder);
+    if (!Array.isArray(order) || !Array.isArray(table.levels)) return table;
+    const symbol = table.catalogSymbol || table.symbol || '';
+    table.levels = table.levels.map(level => {
+      const label = levelOrderByKey(order, level.key, symbol, false);
+      return label == null ? level : { ...level, name: label, level: label };
+    });
+    return table;
   }
 
   function levelSortKey(value) {
@@ -66,36 +106,37 @@
     return { kind: 2, first: 0, second: 0, text };
   }
 
-  function compareLevelNames(a, b) {
+  function compareLevelNames(a, b, firstSeenA, firstSeenB) {
     const aa = levelSortKey(a), bb = levelSortKey(b);
     if (aa.kind !== bb.kind) return aa.kind - bb.kind;
     if (aa.first !== bb.first) return aa.first - bb.first;
     if (aa.second !== bb.second) return aa.second - bb.second;
-    return aa.text.localeCompare(bb.text, undefined, { numeric: true, sensitivity: 'base' });
+    return (firstSeenA || 0) - (firstSeenB || 0);
   }
 
   function orderedLevels(table) {
     const levels = (table.levels || []).slice();
+    const firstSeen = new Map(levels.map((level, index) => [level, index]));
     const order = table.levelOrder || table.sourceLevelOrder;
     if (Array.isArray(order) && order.length) {
       const rank = new Map();
       order.forEach((entry, index) => {
-        const value = levelOrderValue(order, index);
-        if (value != null) rank.set(String(value), index);
+        for (const key of levelOrderFields(entry).keys) rank.set(normalizedLevelOrderKey(key, table.catalogSymbol || table.symbol), index);
       });
       levels.sort((a, b) => {
-        const ar = rank.get(String(a.key)) ?? rank.get(String(a.name));
-        const br = rank.get(String(b.key)) ?? rank.get(String(b.name));
+        const symbol = table.catalogSymbol || table.symbol;
+        const ar = rank.get(normalizedLevelOrderKey(a.key, symbol)) ?? rank.get(normalizedLevelOrderKey(a.name, symbol));
+        const br = rank.get(normalizedLevelOrderKey(b.key, symbol)) ?? rank.get(normalizedLevelOrderKey(b.name, symbol));
         if (ar != null || br != null) {
           if (ar == null) return 1;
           if (br == null) return -1;
           if (ar !== br) return ar - br;
         }
-        return compareLevelNames(a.name, b.name);
+        return compareLevelNames(a.name, b.name, firstSeen.get(a), firstSeen.get(b));
       });
       return levels;
     }
-    return levels.sort((a, b) => compareLevelNames(a.name, b.name));
+    return levels.sort((a, b) => compareLevelNames(a.name, b.name, firstSeen.get(a), firstSeen.get(b)));
   }
 
   function nativeLevelName(table, level) {
@@ -210,6 +251,7 @@
       sha256: sha256 || undefined,
       title: e.title != null ? String(e.title) : (e.name != null ? String(e.name) : ''),
       artist: e.artist != null ? String(e.artist) : (e.subtitle != null ? String(e.subtitle) : ''),
+      genre: e.genre != null ? String(e.genre) : '',
       url: e.url || e.song_url || '',
       url_diff: e.url_diff || e.diff_url || e.urlDiff || '',
       level: e.level != null ? String(e.level) : (defaultLevel != null ? String(defaultLevel) : ''),
@@ -225,19 +267,6 @@
     if (typeof v === 'object') {
       if (v.name != null) return String(v.name);
       if (v.level != null) return String(v.level);
-    }
-    return null;
-  }
-
-  function levelOrderByKey(levelOrder, key) {
-    if (!Array.isArray(levelOrder)) return null;
-    for (let i = 0; i < levelOrder.length; i++) {
-      const v = levelOrder[i];
-      if (v && typeof v === 'object' && String(v.level) === String(key) && v.name != null) return String(v.name);
-      if (String(i) === String(key)) {
-        const n = levelOrderName(levelOrder, i);
-        if (n) return n;
-      }
     }
     return null;
   }
@@ -289,7 +318,7 @@
       if (grouped) {
         data.forEach(function (lv, idx) {
           if (!lv || typeof lv !== 'object') return;
-          let lvName = lv.level != null ? String(lv.level) : (lv.name != null ? String(lv.name) : null);
+          let lvName = lv.level != null ? (levelOrderByKey(levelOrder, lv.level, symbol, false) || String(lv.level)) : (lv.name != null ? String(lv.name) : null);
           if (lvName == null) lvName = levelOrderName(levelOrder, idx) || (symbol + String(idx + 1));
           const key = lv.key != null ? lv.key : (lv.level != null ? lv.level : String(idx));
           pushLevel(lvName, key, lv.entries);
@@ -308,8 +337,7 @@
         const allNumeric = keys.every(k => /^-?\d+$/.test(k));
         if (allNumeric) keys.sort((a, b) => Number(a) - Number(b));
         keys.forEach(function (k, idx) {
-          let lvName = levelOrderByKey(levelOrder, k);
-          if (!lvName && /^\d+$/.test(k) && Array.isArray(levelOrder)) lvName = levelOrderName(levelOrder, Number(k));
+          let lvName = levelOrderByKey(levelOrder, k, symbol, false);
           if (!lvName) lvName = symbol ? symbol + k : ('Level ' + k);
           pushLevel(lvName, k, groups.get(k));
         });
@@ -324,9 +352,9 @@
       } else {
         for (const [k, v] of Object.entries(data)) {
           if (Array.isArray(v)) {
-            pushLevel(levelOrderByKey(levelOrder, k) || k, k, v);
+            pushLevel(levelOrderByKey(levelOrder, k, symbol, true) || k, k, v);
           } else if (v && typeof v === 'object' && Array.isArray(v.entries)) {
-            const lvName = v.level != null ? String(v.level) : (v.name != null ? String(v.name) : (levelOrderByKey(levelOrder, k) || k));
+            const lvName = v.level != null ? (levelOrderByKey(levelOrder, v.level, symbol, false) || String(v.level)) : (v.name != null ? String(v.name) : (levelOrderByKey(levelOrder, k, symbol, true) || k));
             pushLevel(lvName, k, v.entries);
           }
         }
@@ -551,11 +579,16 @@
 
   async function ensureCatalogTables(onProgress, suppliedCatalog) {
     const manifest = loadManifest();
-    const cached = new Map(manifest.tables.filter(t => t.catalogId).map(t => [t.catalogId, t]));
+    const cached = new Map(manifest.tables.filter(t => t.catalogId).map(t => [t.catalogId, repairStoredLevelNames(t)]));
+    const catalogNeedsRefresh = manifest.catalogVersion !== CATALOG_VERSION;
     let catalog;
     try { catalog = suppliedCatalog || await loadCatalog(); }
     catch (e) {
-      if (cached.size && Array.isArray(manifest.enabledCatalogIds)) return { tables: cached.size, failed: [], cached: true };
+      if (cached.size && Array.isArray(manifest.enabledCatalogIds)) {
+        for (const table of cached.values()) repairStoredLevelNames(table);
+        await syncTableFolders(onProgress);
+        return { tables: cached.size, failed: [], cached: true };
+      }
       throw e;
     }
     const allEntries = catalog.tables.filter(t => t && t.id && t.name && t.status !== 'removed');
@@ -567,7 +600,7 @@
     for (const { item, index } of ordered) {
       if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), cached: cached.has(item.id) });
       let table = cached.get(item.id);
-      if (!table || table.catalogDataUrl !== (item.dataLocalUrl || item.sourceDataUrl || '')) {
+      if (!table || catalogNeedsRefresh || table.catalogDataUrl !== (item.dataLocalUrl || item.sourceDataUrl || '')) {
         try { table = await fetchCatalogTable(item); }
         catch (e) {
           failed.push({ id: item.id, name: item.name, reason: e && e.message ? e.message : String(e) });
@@ -714,7 +747,7 @@
       return null;
     };
     let generated = 0;
-    const placeholders = [];
+    const placeholders = new Map();
     for (let tableIndex = 0; tableIndex < m.tables.length; tableIndex++) {
       const table = m.tables[tableIndex];
       const order = Number.isInteger(table.catalogOrder) ? table.catalogOrder : (1000 + tableIndex);
@@ -740,9 +773,9 @@
             const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
             const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
             const levelNumber = String(nativeNumericLevel(levelText));
-            placeholders.push([
-              e.md5.toLowerCase(), clean(e.title || table.name), clean(e.artist || ''),
-              clean(tableDisplayName(table) + ' / ' + nativeLevelName(table, lv)), levelNumber,
+            const md5 = e.md5.toLowerCase();
+            if (!placeholders.has(md5)) placeholders.set(md5, [
+              md5, clean(e.title), clean(e.artist || ''), clean(e.genre || ''), levelNumber,
               String(Number(table.mode) === 14 ? 14 : 7),
             ].join('\t'));
           }
@@ -765,8 +798,8 @@
     // Native OpenLR2 creates one lightweight song.db placeholder for each
     // missing MD5 listed here. It is never playable; Scene02 gates explicit
     // Play on its sentinel path and resumes only after an exact MD5 is found.
-    storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-placeholders.tsv',
-      encodeCp932(placeholders.join('\r\n') + (placeholders.length ? '\r\n' : '')));
+    const placeholderText = ['#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8', ...placeholders.values()].join('\r\n') + '\r\n';
+    storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-placeholders.tsv', new TextEncoder().encode(placeholderText));
     await storage().persist();
     // Native LR2 reads this file on startup; do not force a reload here.
     return generated;

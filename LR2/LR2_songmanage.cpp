@@ -1,6 +1,7 @@
 ﻿#include "LR2_songmanage.h"
 #include "LR2_customir.h"
 #include "LR2_statlong.h"
+#include "En_fileutil.h"
 #include "song_hash_deduper.h"
 #include "filesystem.h"
 #include "filesystem.h"
@@ -93,11 +94,28 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 		sqlite3_finalize(actual);
 		return;
 	}
+	static const std::string utf8Header = "#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8";
+	bool firstLine = true;
+	bool versionedUtf8 = false;
 	std::string line;
 	while (std::getline(input, line)) {
 		if (!line.empty() && line.back() == '\r') line.pop_back();
+		if (firstLine) {
+			firstLine = false;
+			if (line == utf8Header) {
+				versionedUtf8 = true;
+				continue;
+			}
+		}
 		auto v = fields(line);
 		if (v.size() != 6 || !validMd5(v[0])) continue;
+		// v1.0.54 wrote CP932 without a header. Keep old profiles readable
+		// while the launcher regenerates this file in versioned UTF-8.
+		if (!versionedUtf8) {
+			v[1] = ansi2utf(v[1], 932);
+			v[2] = ansi2utf(v[2], 932);
+			v[3] = ansi2utf(v[3], 932);
+		}
 		sqlite3_reset(actual);
 		sqlite3_clear_bindings(actual);
 		sqlite3_bind_text(actual, 1, v[0].c_str(), -1, SQLITE_TRANSIENT);
@@ -116,10 +134,44 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 		sqlite3_bind_text(insert, 6, "OPENLR2_TABLE_PENDING", -1, SQLITE_STATIC);
 		sqlite3_bind_int(insert, 7, level);
 		sqlite3_bind_int(insert, 8, mode);
-		sqlite3_step(insert);
+		const int insertResult = sqlite3_step(insert);
+		if (insertResult != SQLITE_DONE) {
+			ErrorLogFmtAdd("OpenLR2 placeholder insert failed for %s: %s\n", v[0].c_str(), sqlite3_errmsg(sql));
+		}
 	}
 	sqlite3_finalize(actual);
 	sqlite3_finalize(insert);
+}
+
+int WebInsertFolderRow(sqlite3* sql, const std::string& path, const char* title,
+	const char* parent, const char* category, const char* infoA, const char* infoB,
+	const char* command, int maximum, int date, int type, const char* banner, int addDate) {
+	static const char* insertSql =
+		"INSERT INTO folder (path,title,parent,category,info_a,info_b,command,max,date,type,banner,adddate) "
+		"VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)";
+	auto bindText = [](sqlite3_stmt* statement, int index, const char* text) {
+		return sqlite3_bind_text(statement, index, text ? text : "", -1, SQLITE_TRANSIENT);
+	};
+	sqlite3_stmt* statement = nullptr;
+	int rc = sqlite3_prepare_v2(sql, insertSql, -1, &statement, nullptr);
+	if (rc == SQLITE_OK) rc = bindText(statement, 1, path.c_str());
+	if (rc == SQLITE_OK) rc = bindText(statement, 2, title);
+	if (rc == SQLITE_OK) rc = bindText(statement, 3, parent);
+	if (rc == SQLITE_OK) rc = bindText(statement, 4, category);
+	if (rc == SQLITE_OK) rc = bindText(statement, 5, infoA);
+	if (rc == SQLITE_OK) rc = bindText(statement, 6, infoB);
+	if (rc == SQLITE_OK) rc = bindText(statement, 7, command);
+	if (rc == SQLITE_OK) rc = sqlite3_bind_int(statement, 8, maximum);
+	if (rc == SQLITE_OK) rc = sqlite3_bind_int(statement, 9, date);
+	if (rc == SQLITE_OK) rc = sqlite3_bind_int(statement, 10, type);
+	if (rc == SQLITE_OK) rc = bindText(statement, 11, banner);
+	if (rc == SQLITE_OK) rc = sqlite3_bind_int(statement, 12, addDate);
+	if (rc == SQLITE_OK) rc = sqlite3_step(statement);
+	if (rc != SQLITE_DONE) {
+		ErrorLogFmtAdd("OpenLR2 folder insert failed for %s: %s\n", path.c_str(), sqlite3_errmsg(sql));
+	}
+	if (statement) sqlite3_finalize(statement);
+	return rc == SQLITE_DONE ? 0 : rc;
 }
 } // namespace
 #endif // __EMSCRIPTEN__
@@ -1582,10 +1634,9 @@ int SearchSongsFromPath(CSTR root, sqlite3 *sql, CSTR path) {
 			else if (IsLR2Folder(name.c_str())) {
 				ErrorLogFmtAdd("カスタムフォルダを発見しました。　パス:%s\n", childPath.c_str());
 				ParseBMSMETA(&meta, CSTR(childPath.c_str()), 1);
-				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , 2 , '%q' , %d) ",
-					childPath.c_str(), meta.title.body, parentCrcValue.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.bannerpath.body, now);
-				SQL_Run(str, sql);
-				count++;
+				if (WebInsertFolderRow(sql, childPath, meta.title.body, parentCrcValue.body,
+					meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body,
+					meta.selLevel, filetime, 2, meta.bannerpath.body, now) == 0) count++;
 			}
 		}
 		else {
@@ -1597,17 +1648,16 @@ int SearchSongsFromPath(CSTR root, sqlite3 *sql, CSTR path) {
 				ErrorLogAdd("ついでにフォルダインフォを発見しました\n");
 				ParseBMSMETA(&meta, CSTR(folderinfo.c_str()), 0);
 				if (meta.judge != 2) meta.judge = 1;
-				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , %d , '%q' , %d) ",
-					dirPath.c_str(), meta.title.body, parentCrcValue.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now);
-				if (SQL_Run(str, sql) == 0) {
+				if (WebInsertFolderRow(sql, dirPath, meta.title.body, parentCrcValue.body,
+					meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body,
+					meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now) == 0) {
 					ErrorLogAdd("再帰検索を行います。\n");
 					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
 				}
 			}
 			else {
-				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , date , type , adddate) VALUES('%q','%q','%q',%d , 1 , %d )",
-					dirPath.c_str(), name.c_str(), parentCrcValue.body, filetime, now);
-				if (SQL_Run(str, sql) == 0) {
+				if (WebInsertFolderRow(sql, dirPath, name.c_str(), parentCrcValue.body,
+					"", "", "", "", 0, filetime, 1, "", now) == 0) {
 					ErrorLogAdd("再帰検索を行います。\n");
 					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
 				}
@@ -1715,8 +1765,14 @@ int ReloadSongsByQuery(CSTR query, sqlite3 *sql, CONFIG_JUKEBOX *jb, ReloadProgr
 						SQL_Run(sqlite3_snprintf(1024, sBuf, "DELETE FROM folder WHERE path=\'%q\'", str.body), sql);
 						BMSMETA meta;
 						ParseBMSMETA(&meta, str, 1);
+#ifdef __EMSCRIPTEN__
+						WebInsertFolderRow(sql, str.body, meta.title.body, AssignCRC32(meta.folderpath).body,
+							meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body,
+							meta.selLevel, newTime, 2, meta.bannerpath.body, now);
+#else
 						SQL_Run(sqlite3_snprintf(1024, sBuf, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES(\'%q\',\'%q\',\'%q\',\'%q\',\'%q\',\'%q\',\'%q\',%d , %d , 2 , \'%q\' , %d) ",
 							str.body, meta.title.body, AssignCRC32(meta.folderpath).body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, newTime, meta.bannerpath.body, now), sql);
+#endif
 					}
 					else {
 						CSTR folderinfo(str);
@@ -1725,10 +1781,18 @@ int ReloadSongsByQuery(CSTR query, sqlite3 *sql, CONFIG_JUKEBOX *jb, ReloadProgr
 							BMSMETA meta;
 							ParseBMSMETA(&meta, folderinfo, 0);
 							if (meta.judge != 2) meta.judge = 1;
+#ifdef __EMSCRIPTEN__
+							if (WebInsertFolderRow(sql, str.body, meta.title.body, AssignCRC32(meta.folderpath).body,
+								meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body,
+								meta.selLevel, newTime, meta.judge, meta.bannerpath.body, now) == 0) {
+								SearchSongsFromPath(str, sql, str);
+							}
+#else
 							if (SQL_Run(sqlite3_snprintf(512, sBuf, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type  , banner , adddate) VALUES(\'%q\',\'%q\',\'%q\',\'%q\',\'%q\',\'%q\',\'%q\',%d , %d , %d , \'%q\' , %d) ",
 								str.body, meta.title.body, AssignCRC32(meta.folderpath).body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, newTime, meta.judge, meta.bannerpath.body, now), sql) == 0) {
 								SearchSongsFromPath(str, sql, str);
 							}
+#endif
 						}
 						else {
 							if (SQL_Run(sqlite3_snprintf(512, sBuf, "UPDATE folder SET date = %d , adddate = %d WHERE path = \'%q\'", newTime, now, str.body), sql) == 0) {
