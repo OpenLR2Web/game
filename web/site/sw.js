@@ -26,7 +26,7 @@ const ASSETS = [
   'js/storage.js?v=1.0.56',
   'js/launcher.js?v=1.0.56',
   'js/tables.js',
-  'js/gingerrush.js',
+  'js/gingerrush.js?v=1.0.56',
   'vendor/fflate.js',
   'vendor/7z-wasm.js',
   'vendor/7z-wasm.wasm',

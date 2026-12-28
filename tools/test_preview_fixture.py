@@ -50,7 +50,7 @@ class PreviewFixtureTests(unittest.TestCase):
             self.assertTrue(all((target / path).is_file() for path in PUBLIC_FILES))
             self.assertTrue((target / "README-preview.txt").is_file())
             index = (target / "index.html").read_text()
-            self.assertEqual(index.count(f"?v={VERSION}-preview"), 5)
+            self.assertEqual(index.count(f"?v={VERSION}-preview"), 6)
             sw = (target / "sw.js").read_text()
             self.assertIn(f"openlr2-web-preview-v{VERSION}-", sw)
             self.assertIn(f"const CACHE_NAME = CACHE_PREFIX + '{VERSION}-preview'", sw)
@@ -91,7 +91,7 @@ class PreviewFixtureTests(unittest.TestCase):
             self.assertIn("openlr2-web-preview-cors-proxy-template-v1:1.0.53", storage)
             self.assertNotIn("openlr2-web-fs-preview-v1.0.52", storage)
 
-    def test_v54_catalog_selector_preview_is_namespaced_and_versioned(self):
+    def test_v56_gingerrush_handoff_preview_is_namespaced_and_versioned(self):
         source = Path(__file__).resolve().parents[1] / "web/site"
         with tempfile.TemporaryDirectory() as temp:
             target = prepare(source, temp, "1.0.56")
@@ -100,9 +100,11 @@ class PreviewFixtureTests(unittest.TestCase):
             index = (target / "index.html").read_text()
             self.assertIn("openlr2.js?v=1.0.56-preview", index)
             self.assertIn("js/launcher.js?v=1.0.56-preview", index)
+            self.assertIn("js/gingerrush.js?v=1.0.56-preview", index)
             sw = (target / "sw.js").read_text()
             self.assertIn("openlr2-web-preview-v1.0.56-", sw)
             self.assertIn("openlr2.wasm?v=1.0.56-preview", sw)
+            self.assertIn("js/gingerrush.js?v=1.0.56-preview", sw)
             storage = (target / "js/storage.js").read_text()
             self.assertIn("openlr2-web-fs-preview-v1.0.56", storage)
             self.assertIn("openlr2-web-preview-cors-proxy-template-v1:1.0.56", storage)
