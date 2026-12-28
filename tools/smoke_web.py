@@ -296,6 +296,14 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         require(state["state"] == "select", f"native table navigation left song select: {state}")
     else:
         result["table_navigation_states"] = navigation
+        shot = page.screenshot(path=out / "table-wheel-navigation-failed.png")
+        result["table_wheel_debug"] = page.evaluate("""() => {
+          const c=document.querySelector('#canvas'),r=c.getBoundingClientRect();
+          return {activeElement:document.activeElement?.id||document.activeElement?.tagName,
+            canvas:{left:r.left,top:r.top,width:r.width,height:r.height,bitmapWidth:c.width,bitmapHeight:c.height},
+            view:globalThis.__lr2Host.view};
+        }""")
+        result["table_wheel_png"] = "data:image/png;base64," + base64.b64encode(shot).decode("ascii")
         raise RuntimeError("native TABLES wheel did not reach the missing chart Play action")
     result["table_navigation_states"] = navigation
     result["table_navigation_events"] = test_state()["events"]
