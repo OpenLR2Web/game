@@ -198,7 +198,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const configPath = 'LR2files/Config/config.xml';
       const configXml = new TextDecoder('shift_jis').decode(LR2Storage.readFile(configPath));
       const isolatedXml = LR2LauncherSettings.writePaths(configXml,
-        ['LR2files/CustomFolder/TABLES/' + tableDir + '/']);
+        ['LR2files/CustomFolder/TABLES/' + tableDir + '/', 'LR2files/BMS/']);
       if (!LR2App.module.ccall('web_write_config_utf8','number',['string','string'],[configPath,isolatedXml]))
         throw Error('could not isolate native table wheel for the synthetic Play test');
       await LR2Storage.persist();
