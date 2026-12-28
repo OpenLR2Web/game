@@ -44,6 +44,7 @@ parser.add_argument(
     help="drive a missing native table chart through cancel, hash mismatch, correct import, resume, and reload",
 )
 parser.add_argument("--native-table-matrix", type=Path, help="validate published metadata by opening each native wheel level")
+parser.add_argument("--table-first-import", action="store_true", help="resolve and import the first archive without a previous attempt")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 start = time.monotonic()
@@ -294,6 +295,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     # This synthetic profile points the native jukebox only at the imported
     # table root. Traverse its table → level → placeholder with native keys.
+    if args.table_first_import:
+        page.evaluate("__nativeTableTest.variant='success'")
     navigation = []
     navigation_keys = ["Enter", "Enter", "Enter"]
     for attempt, key in enumerate(navigation_keys):
@@ -318,6 +321,32 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         raise RuntimeError("native TABLES wheel did not reach the missing chart Play action")
     result["table_navigation_states"] = navigation
     result["table_navigation_events"] = test_state()["events"]
+    if args.table_first_import:
+        page.wait_for_function("document.querySelector('.lr2-native-table-source')?.href==='https://pixeldrain.net/u/AbCd1234'")
+        start = len(logs)
+        page.locator("#lr2-native-table-download .lr2-native-table-file").set_input_files({
+            "name": "synthetic-first.zip", "mimeType": "application/zip", "buffer": correct_zip,
+        })
+        path = None
+        for _ in range(200):
+            parsed = [line.split("ParseBmsFile(", 1)[1].split(")", 1)[0] for line in logs[start:]
+                      if "ParseBmsFile(" in line and "/table-chart.bms)" in line]
+            state = json.loads(read(page, "nowstate.json"))
+            if parsed and state["state"] in ("play", "result"):
+                path = parsed[-1]
+                break
+            page.wait_for_timeout(250)
+        require(path and hashlib.md5(read(page, path)).hexdigest() == table_md5,
+                "gameplay did not parse the exact archive on the first import")
+        require([event["variant"] for event in test_state()["events"] if event["type"] == "resolver"] == ["success"],
+                "first import made more than one resolver request")
+        result["table_first_import"] = {"path": path, "scene": state["state"]}
+        page.reload()
+        page.wait_for_selector("#boot-start", timeout=30000)
+        require(hashlib.md5(read(page, path)).hexdigest() == table_md5,
+                "first-import chart did not persist after reload")
+        result["table_play_pass"] = True
+        return
     page.wait_for_function("window.__nativeTableTest.events.some(e=>e.type==='resolver-pending'&&e.variant==='cancel')", timeout=10000)
     page.screenshot(path=out / "table-wheel-before-play.png")
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-cancel:not([hidden])", timeout=10000)
@@ -491,6 +520,8 @@ def run_native_table_matrix(page, logs, result, metadata_dir):
                     matches = [int(m.group(1)) for line in logs[offset:] if (m := re.search(pattern, line))]
                     if matches:
                         require(matches[-1] == count, f"{label}: native {kind} count {matches[-1]}, expected {count}")
+                        # The loader logs before the wheel's Enter debounce (200 ms) expires.
+                        page.wait_for_timeout(450)
                         return
                     page.wait_for_timeout(100)
                 raise RuntimeError(f"{label}: no native {kind} count after {key}; tail {logs[offset:][-12:]}")
@@ -507,6 +538,7 @@ def run_native_table_matrix(page, logs, result, metadata_dir):
                     page.keyboard.press("ArrowDown", delay=85)
                     page.wait_for_timeout(350)
             measurements.append({"table": normal, "persisted": persisted, "levels": len(levels)})
+            result["table_matrix"] = measurements
             page.evaluate("async () => { await LR2Storage.persist(); }")
             page.reload()
             page.wait_for_selector("#boot-start", timeout=30000)

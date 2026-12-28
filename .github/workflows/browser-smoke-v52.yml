@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-and-regressions:
-    if: "!contains(github.event.head_commit.message, '[matrix-v57]')"
+    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]')"
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -610,10 +610,13 @@ jobs:
           HASHES
           )
           python tools/generate_browser_fixture.py fixture.zip
+          python tools/smoke_web.py fixture.zip --profile fresh --table-play --table-first-import --out matrix-first-import
           python tools/smoke_web.py fixture.zip --profile fresh --native-table-matrix metadata --out matrix
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-table-matrix-v57
-          path: matrix/
+          path: |
+            matrix/
+            matrix-first-import/
           if-no-files-found: ignore
