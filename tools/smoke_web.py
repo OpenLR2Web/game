@@ -351,11 +351,27 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     require(not page.locator("#lr2-native-table-download").evaluate("e=>e.hidden"),
             "local archive MD5 mismatch closed the fallback dialog")
     result["table_local_mismatch"] = page.locator(".lr2-native-table-download-label").text_content()
+    # Native archive import stores the chart under LR2files/BMS. Add that root
+    # after the table-only selection step so rescan can make the exact chart
+    # playable without letting the pre-import BMS wheel obscure this test.
+    page.evaluate("""async () => {
+      const decoder=new TextDecoder('shift_jis');
+      const docs={config:decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml')),
+        openlr2:decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'))};
+      const values=LR2LauncherSettings.readValues(docs.config,docs.openlr2);
+      values.jukeboxPaths += '\\nLR2files/BMS/';
+      const next=LR2LauncherSettings.applyValues(docs.config,docs.openlr2,values);
+      LR2LauncherSettings.saveConfig(LR2App.module,LR2Storage,next);
+      await LR2Storage.persist();
+    }""")
     # Retry is an explicit provider request and returns only synthetic public
     # metadata. The archive still enters through Chromium's local file picker.
     page.evaluate("__nativeTableTest.variant='success'")
     page.locator("#lr2-native-table-download .lr2-native-table-retry").click()
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
+    page.wait_for_function("document.querySelector('.lr2-native-table-source')?.href==='https://pixeldrain.net/u/AbCd1234'", timeout=10000)
+    result["table_success_link"] = page.locator(".lr2-native-table-source").get_attribute("href")
+    result["table_success_before_import_events"] = test_state()["events"]
     # The retry is an explicit provider attempt only. A correct local file is
     # then selected through Chromium's real file input; no ZIP is fetched.
     page.locator("#lr2-native-table-download .lr2-native-table-file").set_input_files({
