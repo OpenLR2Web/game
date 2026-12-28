@@ -213,6 +213,17 @@ def run_native_table_play(page, logs, result, out, table_md5):
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
 
+    # Capture native polling states; the terminal failure UI can be cleared
+    # within one frame when the C++ select loop consumes it.
+    page.evaluate("""() => {
+      const original = LR2GingerRush.nativeChartStatus.bind(LR2GingerRush);
+      globalThis.__nativeStatusEvents = [];
+      LR2GingerRush.nativeChartStatus = hash => {
+        const status = original(hash);
+        __nativeStatusEvents.push(status);
+        return status;
+      };
+    }""")
     # The startup Up in wait_for_native_select reaches the native root. Its
     # initial cursor is BMS, so move once to TABLES before opening table/level.
     page.keyboard.press("ArrowDown", delay=180)
@@ -245,9 +256,9 @@ def run_native_table_play(page, logs, result, out, table_md5):
 
     # Replay the selected sentinel with a synthetically valid ZIP containing a
     # different BMS. Native verification must reject it by exact chart MD5.
-    page.evaluate("__nativeTableTest.variant='mismatch'")
+    page.evaluate("__nativeTableTest.variant='mismatch'; __nativeStatusEvents.length=0")
     page.keyboard.press("Enter", delay=180)
-    page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('did not contain the selected chart MD5')", timeout=20000)
+    page.wait_for_function("window.__nativeStatusEvents.includes('failed')", timeout=20000)
     page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
     result["table_mismatch_events"] = test_state()["events"]
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "hash mismatch did not return to song select")
