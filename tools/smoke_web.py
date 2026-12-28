@@ -143,9 +143,9 @@ def wait_for_native_select(page, logs, result, label):
             page.wait_for_timeout(250)
     if state is None:
         # The native loop creates nowstate.json only after its first scene
-        # input on a clean session. This is the normal launcher → song-select
-        # action, sent only when there is no fresh telemetry to inspect.
-        page.keyboard.press("Enter", delay=450)
+        # input on a clean session. Use Up to reach song select without
+        # confirming/opening the default BMS folder.
+        page.keyboard.press("ArrowUp", delay=450)
         for _ in range(80):
             try:
                 state = json.loads(read(page, "nowstate.json"))
@@ -199,11 +199,10 @@ def run_native_table_play(page, logs, result, out, table_md5):
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
 
-    # The native root lists the BMS library before TABLES. Select and open the
-    # second root row, then open TABLES → table → level and press Play on the
-    # actual native chart row. Retrieval events prove the sentinel intercepted
-    # Play rather than an unrelated installed chart.
-    page.keyboard.press("ArrowDown", delay=180)
+    # The native root lists BMS before TABLES and starts at the first item.
+    # Wrap once to TABLES, then open table → level and press Play on the actual
+    # native chart row. Retrieval events prove the sentinel intercepted Play.
+    page.keyboard.press("ArrowUp", delay=180)
     page.wait_for_timeout(350)
     for attempt in range(6):
         page.keyboard.press("Enter", delay=180)
