@@ -1,0 +1,3 @@
+FFmpeg 7.1.3 source and relink materials are served beside this file as ffmpeg-source-bundle-v1.0.50.tar.gz.
+That bundle includes the exact upstream FFmpeg release archive, its SHA-256, full LGPL license, OpenLR2 wrappers/workers, pinned build script and replaceable module instructions.
+Configure reports LGPL version 2.1 or later; --disable-gpl --disable-version3 --disable-nonfree are all set.
