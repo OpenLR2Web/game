@@ -974,6 +974,37 @@ def run(page, url, archive):
             result["audio_timeline"] = "no active SELECT voice in fresh feature session"
         else:
             raise RuntimeError("native select scene has no active Web Audio source")
+        result["audio_dsp_smoke"] = page.evaluate("""async () => {
+          const audio = globalThis.__lr2Audio;
+          if (!audio || !audio.init()) throw new Error('Web Audio context did not initialize');
+          if (audio.context.state === 'suspended') await audio.context.resume();
+          const frames = 24000, samples = new Float32Array(frames);
+          for (let i = 0; i < frames; i++) samples[i] = 0.2 * Math.sin(2 * Math.PI * 440 * i / 48000);
+          const bufferId = await audio.decodePcm(samples, frames, 1, 48000);
+          if (bufferId <= 0) throw new Error('synthetic 440 Hz tone did not decode');
+          const groupId = audio.createGroup('synthetic DSP regression');
+          const specs = [[32, [[1,1000],[2,1.5],[3,6]]], [3, [[0,1400],[1,1.3]]],
+            [5, [[0,180],[1,1.2]]], [6, [[0,250],[1,35],[3,-8]]], [17, [[0,1200],[12,-14]]],
+            [8, [[0,0.5],[1,0.4],[2,0.25]]], [14, [[0,0.35],[1,0.4],[2,40]]], [9, [[0,35]]]];
+          const ids = [];
+          for (let i = 0; i < specs.length; i++) {
+            const [type, parameters] = specs[i], id = 500 + i; ids.push(id);
+            audio.attachDsp(groupId, id, type, true, false);
+            for (const [index, value] of parameters) audio.setDspParameter(id, index, value);
+          }
+          const voiceId = audio.play(bufferId, false, 0.2, groupId);
+          await new Promise(resolve => setTimeout(resolve, 140));
+          const voice = audio.inspectState().voices.find(v => v.id === voiceId);
+          const group = audio.inspectState().groups.find(g => g.id === groupId);
+          for (const id of ids) audio.removeDsp(groupId, id);
+          audio.stop(voiceId); audio.release(bufferId);
+          return { types: group.effects.map(effect => effect.type), active: !!voice?.active,
+            positionMs: voice?.positionMs || 0, group: group.name };
+        }""")
+        require(result["audio_dsp_smoke"]["types"] == [32,3,5,6,17,8,14,9],
+                "native browser DSP graph did not create the configured EQ and effects")
+        require(result["audio_dsp_smoke"]["active"] and result["audio_dsp_smoke"]["positionMs"] > 20,
+                "synthetic tone did not advance through the live DSP graph")
         result["scene"] = json.loads(read(page, "nowstate.json"))["state"]
         require(result["scene"] == "select", "native select")
         page.keyboard.press("ArrowDown")
