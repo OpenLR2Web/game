@@ -183,8 +183,9 @@ def run_native_table_play(page, logs, result, out, table_md5):
       globalThis.LR2GingerRush.provider={
         async lookup(md5){__nativeTableTest.events.push({type:'lookup',md5});return {
           available:true,package:{fileName:'synthetic-table.zip',containsRequested:true}};},
-        async download(pkg,opts){const variant=__nativeTableTest.variant;
+            async download(pkg,opts){const variant=__nativeTableTest.variant;
           __nativeTableTest.events.push({type:'download',variant});
+              opts.signal?.addEventListener('abort',()=>__nativeTableTest.events.push({type:'abort',variant}),{once:true});
           const r=await fetch('/synthetic/table-chart.zip?variant='+variant,{signal:opts.signal});
           if(!r.ok)throw Error('Synthetic fixture HTTP '+r.status);return r.arrayBuffer();}
       };
@@ -217,8 +218,9 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.screenshot(path=out / "table-download-cancel-pending.png")
     page.locator("#lr2-native-table-download button").click()
     page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('cancelled')", timeout=10000)
-    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
+    result["table_cancel_ui"] = page.locator(".lr2-native-table-download-label").text_content()
     result["table_cancel_events"] = test_state()["events"]
+    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "cancelled table Play left song select")
 
     # Replay the selected sentinel with a synthetically valid ZIP containing a
