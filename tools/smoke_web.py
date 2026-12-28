@@ -234,20 +234,6 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       return LR2LauncherSettings.readPaths(xml, false);
     }""")
     require(persisted_roots[:1] == [table_root], "native table root did not survive launcher reload")
-    # The app has installed files already; route only synthetic resolver
-    # metadata. Never fetch an archive or contact the real Worker in this test.
-    page.evaluate("""() => {
-      globalThis.__nativeTableTest={variant:'cancel',events:[]};
-      const nativeFetch=globalThis.fetch.bind(globalThis);
-      globalThis.fetch=(url,options)=>{
-        if (!String(url).startsWith('https://gingerrush2pixeldrain-api.dokishep.workers.dev/download/package/'))
-          return nativeFetch(url,options);
-        const variant=__nativeTableTest.variant;
-        __nativeTableTest.events.push({type:'resolver',md5:String(url).split('/').pop(),variant});
-        options?.signal?.addEventListener('abort',()=>__nativeTableTest.events.push({type:'abort',variant}),{once:true});
-        return nativeFetch(url,options);
-      };
-    }""")
     wait_for_native_select(page, logs, result, "table test")
     rows = db(read(page, "LR2files/Database/song.db"))
     placeholder = rows.execute("select title,path,mode from song where lower(hash)=lower(?)", (table_md5,)).fetchone()
