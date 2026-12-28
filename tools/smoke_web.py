@@ -224,9 +224,14 @@ def run_native_table_play(page, logs, result, out, table_md5):
         return status;
       };
     }""")
-    # The startup Up in wait_for_native_select reaches the native root. Click
-    # the second root row directly so persisted cursor state cannot route the
-    # test into BMS/Smoke. The generated wheel has BMS then TABLES rows.
+    # The native wheel reopens inside the last BMS folder after reload. Back
+    # out through Smoke and BMS to the root before targeting the second row.
+    for _ in range(2):
+        page.keyboard.press("Escape", delay=180)
+        page.wait_for_timeout(500)
+    require(json.loads(read(page, "nowstate.json"))["state"] == "select",
+            "could not return native wheel to root song select")
+    # The generated root wheel has BMS then TABLES rows.
     point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
       return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,
         y:r.top+(v.y+72*v.h/480)*r.height/c.height}; }""")
