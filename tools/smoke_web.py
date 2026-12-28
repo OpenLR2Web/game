@@ -345,6 +345,18 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         page.wait_for_selector("#boot-start", timeout=30000)
         require(hashlib.md5(read(page, path)).hexdigest() == table_md5,
                 "first-import chart did not persist after reload")
+        wait_for_native_select(page, logs, result, "first-import reload")
+        reloaded = db(read(page, "LR2files/Database/song.db"))
+        require(reloaded.execute("SELECT 1 FROM song WHERE hash = ?", (table_md5,)).fetchone(),
+                "table-only jukebox lost the imported chart from its native index")
+        page.evaluate("""() => {
+          const fetchOriginal = window.fetch.bind(window);
+          window.fetch = (input, init) => String(input).includes('/download/package/')
+            ? Promise.reject(Error('Unexpected resolver after reload')) : fetchOriginal(input, init);
+        }""")
+        local = page.evaluate("hash => LR2GingerRush.startNativeChart(hash)", table_md5)
+        require(local.get("ready") and local.get("local") and local.get("path") == path,
+                "reopening the imported chart did not resolve to the exact local file")
         result["table_play_pass"] = True
         return
     page.wait_for_function("window.__nativeTableTest.events.some(e=>e.type==='resolver-pending'&&e.variant==='cancel')", timeout=10000)

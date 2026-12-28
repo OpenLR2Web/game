@@ -765,20 +765,17 @@
       for (const lv of orderedLevels(table)) {
         const hashes = new Set();
         for (const e of lv.entries || []) {
-          const h = resolveHash(e);
-          if (h) {
-            hashes.add(h);
-          } else if (e.md5 && /^[0-9a-f]{32}$/i.test(e.md5)) {
-            hashes.add(e.md5.toLowerCase());
-            const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
-            const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
-            const levelNumber = String(nativeNumericLevel(levelText));
-            const md5 = e.md5.toLowerCase();
-            if (!placeholders.has(md5)) placeholders.set(md5, [
-              md5, clean(e.title), clean(e.artist || ''), clean(e.genre || ''), levelNumber,
-              String(Number(table.mode) === 14 ? 14 : 7),
-            ].join('\t'));
-          }
+          const resolved = resolveHash(e);
+          const md5 = resolved || (/^[0-9a-f]{32}$/i.test(e.md5 || '') ? e.md5.toLowerCase() : '');
+          if (!md5) continue;
+          hashes.add(md5);
+          const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
+          const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
+          const levelNumber = String(nativeNumericLevel(levelText));
+          if (!placeholders.has(md5)) placeholders.set(md5, [
+            md5, clean(e.title), clean(e.artist || ''), clean(e.genre || ''), levelNumber,
+            String(Number(table.mode) === 14 ? 14 : 7),
+          ].join('\t'));
         }
         if (hashes.size > 0) {
           const arr = Array.from(hashes);
@@ -795,9 +792,9 @@
         levelIdx++;
       }
     }
-    // Native OpenLR2 creates one lightweight song.db placeholder for each
-    // missing MD5 listed here. It is never playable; Scene02 gates explicit
-    // Play on its sentinel path and resumes only after an exact MD5 is found.
+    // Native imports a fallback row only when its own database has no real
+    // chart. Browser-imported files can exist outside its jukebox roots, so
+    // include them too. Play resolves the exact MD5 to the local file.
     const placeholderText = ['#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8', ...placeholders.values()].join('\r\n') + '\r\n';
     storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-placeholders.tsv', new TextEncoder().encode(placeholderText));
     await storage().persist();
