@@ -234,14 +234,14 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       };
     }""")
     # The native wheel reopens inside the last BMS folder after reload. Left
-    # closes Smoke and then BMS; the root cursor is on BMS, so Up wraps to the
-    # sibling CustomFolder path that contains TABLES.
+    # closes Smoke and then BMS; from there Down follows the sibling
+    # CustomFolder path that contains TABLES in the normal two-path wheel.
     for _ in range(2):
         page.keyboard.press("ArrowLeft", delay=180)
         page.wait_for_timeout(500)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select",
             "could not return native wheel to root song select")
-    page.keyboard.press("ArrowUp", delay=180)
+    page.keyboard.press("ArrowDown", delay=180)
     page.wait_for_timeout(700)
     navigation = []
     for attempt in range(6):
@@ -369,6 +369,12 @@ def run(page, url, archive):
                      {"level":"1","entries":[{"md5":"c" * 32,"title":"Synthetic Level 1","artist":"OpenLR2 Fixture"}]},
                      {"level":"7","entries":[{"md5":"d" * 32,"title":"Synthetic Level 7","artist":"OpenLR2 Fixture"}]}]
                     if item["id"] == "new-generation" else [])
+            if item["id"] == "new-generation-2":
+                metadata[f"https://openlr2web.github.io{item['headerUrlLocal']}"]["level_order"] = [11, "11+", 12, "12+"]
+                # Deliberately scrambled. The native wheel must use the
+                # explicit mixed integer/string header order above.
+                rows = [{"level": level, "entries": [{"md5": md5 * 32, "title": f"Synthetic {level}"}]}
+                        for level, md5 in [("12+", "e"), (11, "f"), (12, "a"), ("11+", "b")]]
             metadata[f"https://openlr2web.github.io{item['dataLocalUrl']}"] = rows
         result["catalog_metadata_requests"] = []
         def synthetic_metadata(route):
@@ -484,6 +490,9 @@ def run(page, url, archive):
         checkbox("bms-7").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('bms-7')")
         result["table_selection_after_opt_in"] = page.evaluate("LR2Tables.enabledCatalogIds()")
+        # Change only the catalog display name while the stable ID and saved
+        # checkbox remain the same; this models a catalog-side rename.
+        next(item for item in catalog_rows if item["id"] == "bms-7")["displayName"] = "[★] 発狂BMS難易度表 改訂 (Insane 1)"
         result["catalog_json_requests_before_reload"] = list(result["catalog_metadata_requests"])
         page.reload()
         page.wait_for_selector("#boot-start", timeout=30000)
@@ -493,8 +502,22 @@ def run(page, url, archive):
         page.wait_for_selector("#table-catalog-list input[data-catalog-id='bms-7']", timeout=20000)
         page.locator("#table-catalog-search").fill("Insane 1")
         require(checkbox("bms-7").is_checked(), "reloaded checkbox does not reflect the saved selection")
+        require(page.locator("#table-catalog-list label", has=checkbox("bms-7")).inner_text().find("発狂BMS難易度表 改訂") >= 0,
+                "catalog rename did not follow the stable table ID")
         checkbox("bms-7").uncheck()
         page.wait_for_function("!LR2Tables.enabledCatalogIds().includes('bms-7')")
+        page.locator("#table-catalog-search").fill("Insane 2")
+        checkbox("new-generation-2").check()
+        page.wait_for_function("LR2Tables.enabledCatalogIds().includes('new-generation-2')")
+        # Let the selected synthetic metadata create its native folder set.
+        page.wait_for_function("LR2Tables.getTables().some(t=>t.catalogId==='new-generation-2' && (t.levels||[]).length===4)")
+        special = page.evaluate("""() => {
+          const t=LR2Tables.getTables().find(x=>x.catalogId==='new-generation-2');
+          return LR2Tables.orderedLevels(t).map(x=>x.name);
+        }""")
+        result["native_special_table_level_order"] = special
+        require(special == ["11", "11+", "12", "12+"],
+                "mixed explicit level_order was not preserved in the native table model")
         result["table_selection_after_opt_out"] = page.evaluate("LR2Tables.enabledCatalogIds()")
         result["catalog_request_urls"] = list(result["catalog_metadata_requests"])
         require(not any("/new-generation-2/" in u or "/table-53/" in u for u in result["catalog_request_urls"]),
@@ -564,6 +587,12 @@ def run(page, url, archive):
             require([row[1].rsplit('/', 1)[-1] for row in table_levels] ==
                     [f"LEVEL_{i:03d}.lr2folder" for i in range(4)],
                     "native table folder filenames lost the deterministic level order")
+            special_levels = songs.execute(
+                "select title,path from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_003_new-generation-2/LEVEL_%' order by path"
+            ).fetchall()
+            result["native_special_table_folder_order"] = special_levels
+            require([row[0] for row in special_levels] == ["▼11", "▼11+", "▼12", "▼12+"],
+                    "native song database did not preserve mixed explicit level_order")
         require(
             result["charts"] == [("CloudSmoke5", 5), ("CloudSmoke7", 7)],
             "silent BMS scan",
