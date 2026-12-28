@@ -108,6 +108,7 @@ class PreviewFixtureTests(unittest.TestCase):
             storage = (target / "js/storage.js").read_text()
             self.assertIn("openlr2-web-fs-preview-v1.0.56", storage)
             self.assertIn("openlr2-web-preview-cors-proxy-template-v1:1.0.56", storage)
+            self.assertIn("openlr2-web-gingerrush-resolver-v1:1.0.56", (target / "js/gingerrush.js").read_text())
             self.assertIn("navigator.serviceWorker.register('sw.js', { scope: './' })", (target / "js/app.js").read_text())
             self.assertTrue((target / "vendor/ffmpeg.LICENSE.txt").is_file())
             self.assertTrue((target / "vendor/ffmpeg-relink.txt").is_file())

@@ -14,7 +14,7 @@
 
   const GINGER_BASE = 'https://gingerrush.com';
   const DEFAULT_RESOLVER_BASE = 'https://gingerrush2pixeldrain-api.dokishep.workers.dev';
-  const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1';
+  const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:1.0.56';
   const REQUEST_SPACING_MS = 250;
 
   function storage() { return globalThis.LR2Storage; }
