@@ -503,7 +503,7 @@ def run(page, url, archive):
                 "opt-in did not fetch exactly the selected table header and data once")
         page.screenshot(path=args.out / "table-catalog-selector.png")
         page.keyboard.press("Escape")
-        page.wait_for_selector("#modal.hidden")
+        page.wait_for_selector("#modal", state="hidden")
     for attempt in range(1 if args.preview_stress else 2):
         result["stage"] = f"native start {attempt+1}"
         offset = len(logs)
