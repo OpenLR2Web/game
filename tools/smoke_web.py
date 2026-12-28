@@ -229,6 +229,32 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     page.evaluate("async () => { LR2Storage.unlink('nowstate.json'); await LR2Storage.persist(); }")
     page.reload()
     page.wait_for_selector("#boot-start", timeout=30000)
+    # The reload above intentionally recreates the native launcher. Reinstall
+    # the synthetic resolver in that page before the engine starts.
+    page.evaluate("""() => {
+      globalThis.__nativeTableTest={variant:'cancel',events:[]};
+      const originalFetch=window.fetch.bind(window), test=globalThis.__nativeTableTest;
+      window.fetch=async (input,init={}) => {
+        const url=typeof input==='string'?input:input?.url||'';
+        if(!url.startsWith('https://gingerrush2pixeldrain-api.dokishep.workers.dev/download/package/'))
+          return originalFetch(input,init);
+        const variant=test.variant,md5=url.slice(url.lastIndexOf('/')+1);
+        test.events.push({type:'resolver',md5,variant});
+        if(variant==='cancel') {
+          test.events.push({type:'resolver-pending',variant});
+          const signal=init.signal||input?.signal;
+          return await new Promise((resolve,reject)=>{
+            const abort=()=>{test.events.push({type:'abort',variant});reject(new DOMException('Aborted','AbortError'));};
+            if(signal?.aborted) abort(); else signal?.addEventListener('abort',abort,{once:true});
+          });
+        }
+        if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
+          {status:403,headers:{'Content-Type':'application/json'}});
+        return new Response(JSON.stringify({fileName:'synthetic-table.zip',
+          downloadURL:'https://pixeldrain.net/u/AbCd1234',songs:[{md5}]}),
+          {status:200,headers:{'Content-Type':'application/json'}});
+      };
+    }""")
     persisted_roots = page.evaluate("""() => {
       const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
       return LR2LauncherSettings.readPaths(xml, false);
