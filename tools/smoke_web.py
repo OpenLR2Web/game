@@ -627,7 +627,7 @@ def run(page, url, archive):
             result["normal1_native_placeholder_count"] = len(normal1_rows)
             result["all_native_placeholder_count"] = len(all_pending_rows)
             result["normal1_distinct_titles"] = len({row[1] for row in normal1_rows})
-            result["normal1_unicode_example"] = next(row[:4] for row in normal1_rows if row[1] == "雨上がりの陽")
+            result["normal1_unicode_example"] = list(next(row[:4] for row in normal1_rows if row[1] == "雨上がりの陽"))
             require(result["normal1_distinct_titles"] == 625, "native Normal 1 distinct title count changed")
             require(result["normal1_unicode_example"][1:4] == ["雨上がりの陽", "Yu-dachi (BGI:佐藤 塩)", ""],
                     "native Japanese title, artist, or blank genre was corrupted")
