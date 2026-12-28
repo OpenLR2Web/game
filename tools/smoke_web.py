@@ -138,7 +138,7 @@ def run(page, url, archive):
         ]
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
-        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 9))
+        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 33))
         # The native mode classifier reads these full BMS channel numbers:
         # channel 15 is 5-key and channel 19 is 7-key.
         chart_lines.append(f"#002{15 if mode == 5 else 19}:0001")
