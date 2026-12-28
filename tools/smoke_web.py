@@ -171,9 +171,12 @@ def run_native_table_play(page, logs, result, out, table_md5):
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
 
-    # The clean profile starts at TABLES. Open TABLES → table → level, then
-    # press Play on the actual native chart row. Each Enter advances one
-    # native wheel level; retrieval events prove the sentinel intercepted Play.
+    # The native root lists the BMS library before TABLES. Select and open the
+    # second root row, then open TABLES → table → level and press Play on the
+    # actual native chart row. Retrieval events prove the sentinel intercepted
+    # Play rather than an unrelated installed chart.
+    page.keyboard.press("ArrowDown", delay=180)
+    page.wait_for_timeout(350)
     for attempt in range(6):
         page.keyboard.press("Enter", delay=180)
         page.wait_for_timeout(450)
