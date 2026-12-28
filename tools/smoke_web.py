@@ -695,10 +695,13 @@ def run(page, url, archive):
             point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
               return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")
             page.mouse.click(point["x"], point["y"], delay=100)
-            page.wait_for_timeout(250)
-            for _ in range(3):
+            page.wait_for_timeout(500)
+            # Each Enter initiates a native scene transition. Allow the state
+            # file and the screen to settle before considering another input;
+            # otherwise a delayed write can make one input open the next row.
+            for _ in range(2):
                 page.keyboard.press("Enter", delay=130)
-                page.wait_for_timeout(650)
+                page.wait_for_timeout(1600)
                 if json.loads(read(page, "nowstate.json"))["state"] == "play":
                     break
         else:
