@@ -472,6 +472,10 @@ def run(page, url, archive):
         require(result["webgl2"], "WebGL2 unavailable")
         page.keyboard.press("Enter", delay=450)
         page.wait_for_function("() => (window.__lr2Perf.getStats()?.frames||0)>10")
+        page.wait_for_function(
+            "() => __lr2Audio.inspectState().voices.some(voice => voice.active)",
+            timeout=10000,
+        )
         result["audio"] = page.evaluate("__lr2Audio.state")
         result["audio_runtime"] = page.evaluate("__lr2Audio.inspectState()")
         audio_errors = [line for line in logs[offset:] if "音声ファイルが見つかりません。LR2files/Bgm/*/select.wav" in line]
