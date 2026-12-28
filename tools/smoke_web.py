@@ -282,6 +282,10 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,
               y:r.top +(v.y+45*v.h/480)*r.height/c.height};
     }""")
+    wheel_point["y"] = page.evaluate("""() => {
+      const c=document.querySelector('#canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+      return r.top+(v.y+240*v.h/480)*r.height/c.height;
+    }""")
     page.mouse.click(wheel_point["x"], wheel_point["y"], delay=100)
     page.wait_for_timeout(500)
     navigation_keys = ["Enter", "Enter", "Enter"]

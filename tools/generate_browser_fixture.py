@@ -19,11 +19,27 @@ def wav_silence(seconds=0.2, rate=22050):
 
 def skin(kind, title):
     # Native parser's #INFORMATION fields: type,title,maker,thumbnail,flags,w,h.
-    return (f"#INFORMATION,{kind},{title},OpenLR2 test fixture,,0,640,480\n"
-            "#RESOLUTION,640,480\n"
-            "#IMAGE,LR2files/Theme/BrowserFixture/geometry.bmp\n"
-            "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0\n"
-            "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0,0,0,0,0,0,0\n").encode("ascii")
+    lines = [
+        f"#INFORMATION,{kind},{title},OpenLR2 test fixture,,0,640,480",
+        "#RESOLUTION,640,480",
+        "#IMAGE,LR2files/Theme/BrowserFixture/geometry.bmp",
+        "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0",
+        "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0,0,0,0,0,0,0",
+    ]
+    if kind == 5:
+        # Give the real song-select scene visible native bar hit targets and
+        # titles. The previous flat background alone hid the wheel and made
+        # pointer navigation impossible to diagnose or exercise.
+        lines.extend(["#FONT,20,0,0", "#BAR_CENTER,15"])
+        for bar_type in range(9):
+            lines.append(f"#SRC_BAR_BODY,{bar_type},0,0,0,2,2,1,1,0,0")
+        lines.append("#SRC_BAR_TITLE,0,0,0,0,0,0,0,0,0,0")
+        for index in range(30):
+            y = 18 + index * 14
+            lines.append(f"#DST_BAR_BODY_OFF,{index},0,32,{y},576,14,0,255,255,255,255,0,0,0")
+            lines.append(f"#DST_BAR_BODY_ON,{index},0,32,{y},576,14,0,255,255,255,255,1,0,0")
+        lines.append("#DST_BAR_TITLE,0,0,8,0,560,14,0,255,255,255,255,1,0,0")
+    return ("\n".join(lines) + "\n").encode("ascii")
 
 
 def bmp_geometry():
