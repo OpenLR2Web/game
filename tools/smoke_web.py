@@ -513,7 +513,7 @@ def run(page, url, archive):
             if variant == "cancel":
                 # Let native Play show its cancel control before aborting the
                 # synthetic request. This endpoint is a stub; no Worker call.
-                page.wait_for_timeout(1500)
+                page.wait_for_timeout(8000)
                 try:
                     route.fulfill(status=403, headers={"Access-Control-Allow-Origin": "*"}, body='{"error":"cancelled synthetic request"}')
                 except Exception:
