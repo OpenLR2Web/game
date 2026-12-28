@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenLR2</title>
+  <meta name="theme-color" content="#1a0524">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/lr2.css">
+</head>
+<body>
+<div id="shell">
+  <div id="topbar">
+    <span class="brand">OpenLR2</span>
+    <button id="btn-install" class="hidden">LR2 assets</button>
+    <button id="btn-bms">Import BMS</button>
+    <button id="btn-files">Import files</button>
+    <button id="btn-settings">Settings</button>
+    <button id="btn-tables">Tables</button>
+    <button id="btn-ginger">Downloads</button>
+    <button id="btn-backup">Backup</button>
+    <button id="btn-restore">Restore</button>
+    <button id="btn-fullscreen">Fullscreen</button>
+    <span class="spacer"></span>
+    <span id="status"></span>
+  </div>
+  <div id="browser-performance-warning" class="browser-warning hidden" role="status" aria-live="polite"></div>
+  <div id="stage">
+    <canvas id="canvas" width="640" height="480" tabindex="0"></canvas>
+    <div id="boot" class="overlay">
+      <div class="panel">
+        <div class="title-logo">OpenLR2</div>
+        <div class="sub">Lunatic Rave 2 in the browser &mdash; running the original OpenLR2 engine (WebAssembly)</div>
+        <div id="boot-body"></div>
+      </div>
+    </div>
+    <div id="modal" class="overlay hidden">
+      <div class="panel wide" id="modal-panel"></div>
+    </div>
+  </div>
+</div>
+<input type="file" id="file-picker" class="hidden">
+<script src="vendor/fflate.js"></script>
+<script src="vendor/7z-wasm.js"></script>
+<script src="js/md5.js"></script>
+<script src="js/input.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/movie.js?v=1.0.52-preview"></script>
+<script src="js/storage.js?v=1.0.52-preview"></script>
+<script src="js/launcher.js?v=1.0.52-preview"></script>
+<script src="js/tables.js"></script>
+<script src="js/gingerrush.js"></script>
+<script src="openlr2.js?v=1.0.52-preview"></script>
+<script src="js/perf.js"></script>
+<script src="js/app.js?v=1.0.52-preview"></script>
+</body>
+</html>

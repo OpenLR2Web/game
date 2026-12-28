@@ -1,0 +1,18 @@
+{
+  "name": "OpenLR2 Preview 1.0.52",
+  "short_name": "LR2 Preview",
+  "description": "Lunatic Rave 2 in the browser, running the original OpenLR2 engine (WebAssembly).",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#1a0524",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
