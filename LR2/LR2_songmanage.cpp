@@ -1634,9 +1634,16 @@ int SearchSongsFromPath(CSTR root, sqlite3 *sql, CSTR path) {
 			else if (IsLR2Folder(name.c_str())) {
 				ErrorLogFmtAdd("カスタムフォルダを発見しました。　パス:%s\n", childPath.c_str());
 				ParseBMSMETA(&meta, CSTR(childPath.c_str()), 1);
+#ifdef __EMSCRIPTEN__
 				if (WebInsertFolderRow(sql, childPath, meta.title.body, parentCrcValue.body,
 					meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body,
 					meta.selLevel, filetime, 2, meta.bannerpath.body, now) == 0) count++;
+#else
+				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , 2 , '%q' , %d) ",
+					childPath.c_str(), meta.title.body, parentCrcValue.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.bannerpath.body, now);
+				SQL_Run(str, sql);
+				count++;
+#endif
 			}
 		}
 		else {
@@ -1648,19 +1655,37 @@ int SearchSongsFromPath(CSTR root, sqlite3 *sql, CSTR path) {
 				ErrorLogAdd("ついでにフォルダインフォを発見しました\n");
 				ParseBMSMETA(&meta, CSTR(folderinfo.c_str()), 0);
 				if (meta.judge != 2) meta.judge = 1;
+#ifdef __EMSCRIPTEN__
 				if (WebInsertFolderRow(sql, dirPath, meta.title.body, parentCrcValue.body,
 					meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body,
 					meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now) == 0) {
 					ErrorLogAdd("再帰検索を行います。\n");
 					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
 				}
+#else
+				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , category , info_a , info_b , command , max , date , type , banner , adddate) VALUES('%q','%q','%q','%q','%q','%q','%q',%d , %d , %d , '%q' , %d) ",
+					dirPath.c_str(), meta.title.body, parentCrcValue.body, meta.genre.body, meta.artist.body, meta.subartist.body, meta.tag.body, meta.selLevel, filetime, meta.judge, meta.bannerpath.body, now);
+				if (SQL_Run(str, sql) == 0) {
+					ErrorLogAdd("再帰検索を行います。\n");
+					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
+				}
+#endif
 			}
 			else {
+#ifdef __EMSCRIPTEN__
 				if (WebInsertFolderRow(sql, dirPath, name.c_str(), parentCrcValue.body,
 					"", "", "", "", 0, filetime, 1, "", now) == 0) {
 					ErrorLogAdd("再帰検索を行います。\n");
 					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
 				}
+#else
+				sqlite3_snprintf(2048, str, "INSERT INTO folder (path , title , parent , date , type , adddate) VALUES('%q','%q','%q',%d , 1 , %d )",
+					dirPath.c_str(), name.c_str(), parentCrcValue.body, filetime, now);
+				if (SQL_Run(str, sql) == 0) {
+					ErrorLogAdd("再帰検索を行います。\n");
+					count += SearchSongsFromPath(CSTR(dirPath.c_str()), sql, CSTR(dirPath.c_str()));
+				}
+#endif
 			}
 		}
 	}
