@@ -54,5 +54,5 @@ table_args=()
 if [[ -f tools/test_native_table_download.mjs ]]; then table_args+=(--table-play); fi
 python3 tools/smoke_web.py "$FIXTURE" --profile fresh --play 5 "${table_args[@]}" --out "$OUT/browser" 2>&1 | tee "$OUT/browser.log"
 echo "[5/5] actual sandboxed Firefox/WebGL2 native smoke"
-python3 tools/smoke_web.py "$FIXTURE" --profile fresh --play 5 "${table_args[@]}" --browser firefox --out "$OUT/firefox" 2>&1 | tee "$OUT/firefox.log"
+python3 tools/smoke_web.py "$FIXTURE" --profile fresh --play 5 "${table_args[@]}" --preview-stress --browser firefox --out "$OUT/firefox" 2>&1 | tee "$OUT/firefox.log"
 echo "PASS: build, Node regressions, and Chromium/Firefox native browser smokes. Results: $OUT"

@@ -120,6 +120,13 @@ def require(condition, reason):
         raise RuntimeError(reason)
 
 
+def open_advanced_settings(page):
+    advanced = page.locator("#advanced-actions")
+    if not advanced.evaluate("element => element.open"):
+        advanced.locator("summary").click()
+    page.locator("#btn-settings").click()
+
+
 def read(page, path):
     return bytes(page.evaluate("p=>Array.from(LR2Storage.readFile(p))", path))
 
@@ -203,7 +210,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       if (!tableDir) throw Error('synthetic imported native table folder missing');
       return 'LR2files/CustomFolder/TABLES/' + tableDir + '/';
     }""", {"md5": table_md5})
-    page.click("#btn-settings")
+    open_advanced_settings(page)
     # Keep only the synthetic table root in the native jukebox. The physical
     # BMS directory remains available for the baseline flow and later imports.
     page.locator('[data-setting="jukeboxPaths"]').fill(table_root)
@@ -509,7 +516,7 @@ def run_native_table_matrix(page, logs, result, metadata_dir):
           if (!dir) throw Error('Generated table root was not found');
           return base + dir + '/';
         }""", [header, data])
-        page.click("#btn-settings")
+        open_advanced_settings(page)
         page.locator('[data-setting="jukeboxPaths"]').fill(root)
         page.locator('[data-setting="select.key"]').select_option("2")
         page.get_by_text("Save native settings", exact=True).click()
@@ -666,7 +673,7 @@ def run(page, url, archive):
         "!!document.createElement('canvas').getContext('webgl2')"
     )
     if args.profile != "fresh":
-        page.click("#btn-settings")
+        open_advanced_settings(page)
         page.get_by_text("Save native settings", exact=True).click()
         page.get_by_text("Saved to LR2files/Config.", exact=False).wait_for()
         page.get_by_text("Close", exact=True).click()
