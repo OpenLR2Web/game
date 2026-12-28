@@ -208,6 +208,14 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     require(result["table_test_jukebox_paths"][:1] == [table_root],
             "launcher did not persist the isolated native table root")
+    # Reset only these generated smoke charts and their generated song index,
+    # so native startup cannot restore its previous BMS cursor ahead of the
+    # table root. The imported archive later writes a fresh synthetic BMS.
+    page.evaluate("""async () => {
+      LR2Storage.removeRecursive('LR2files/BMS/Smoke');
+      LR2Storage.unlink('LR2files/Database/song.db');
+      await LR2Storage.persist();
+    }""")
     # nowstate.json is native telemetry persisted with the synthetic profile.
     # Remove the prior run's result/select state so the launcher helper can
     # distinguish the new native session from stale state after reload.
