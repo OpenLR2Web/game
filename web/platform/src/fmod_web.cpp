@@ -124,6 +124,22 @@ EM_JS(void, js_audio_group_dsp_pitch, (int groupId, double pitch), {
     const A = globalThis.__lr2Audio;
     if (A) A.setGroupDspPitch(groupId, pitch);
 });
+EM_JS(void, js_audio_dsp_attach, (int groupId, int dspId, int type, int active, int bypass), {
+    const A = globalThis.__lr2Audio;
+    if (A) A.attachDsp(groupId, dspId, type, active, bypass);
+});
+EM_JS(void, js_audio_dsp_remove, (int groupId, int dspId), {
+    const A = globalThis.__lr2Audio;
+    if (A) A.removeDsp(groupId, dspId);
+});
+EM_JS(void, js_audio_dsp_state, (int dspId, int active, int bypass), {
+    const A = globalThis.__lr2Audio;
+    if (A) A.setDspState(dspId, active, bypass);
+});
+EM_JS(void, js_audio_dsp_parameter, (int dspId, int index, double value), {
+    const A = globalThis.__lr2Audio;
+    if (A) A.setDspParameter(dspId, index, value);
+});
 EM_JS(void, js_audio_group_stop, (int groupId), {
     const A = globalThis.__lr2Audio;
     if (A) A.stopGroup(groupId);
@@ -157,11 +173,15 @@ struct FMOD_CHANNEL {
 };
 
 struct FMOD_DSP {
+    int id = 0;
     FMOD_DSP_TYPE type = FMOD_DSP_TYPE_UNKNOWN;
     bool active = true;
     bool bypass = false;
     int groupId = 1;
     float pitch = 1.0f;
+    bool attached = false;
+    std::unordered_map<int, float> floatParameters;
+    std::unordered_map<int, int> intParameters;
 };
 
 namespace {
@@ -169,6 +189,7 @@ std::vector<std::unique_ptr<FMOD_CHANNEL>> g_channels;
 std::vector<std::unique_ptr<FMOD_CHANNELGROUP>> g_groups;
 std::vector<std::unique_ptr<FMOD_DSP>> g_dsps;
 FMOD_CHANNELGROUP g_masterGroup;
+int g_nextDspId = 1;
 } // namespace
 
 extern "C" {
@@ -324,6 +345,7 @@ FMOD_RESULT F_API FMOD_System_CreateDSPByType(FMOD_SYSTEM* system, FMOD_DSP_TYPE
     (void)system;
     if (!dsp) return FMOD_ERR_INVALID_PARAM;
     auto d = std::make_unique<FMOD_DSP>();
+    d->id = g_nextDspId++;
     d->type = type;
     d->active = true;
     d->pitch = 1.0f;
@@ -535,8 +557,16 @@ FMOD_RESULT F_API FMOD_ChannelGroup_AddDSP(FMOD_CHANNELGROUP* channelgroup, int 
     (void)index;
     if (!channelgroup || !dsp) return FMOD_ERR_INVALID_PARAM;
     dsp->groupId = channelgroup->id;
+    dsp->attached = true;
+    js_audio_dsp_attach(dsp->groupId, dsp->id, static_cast<int>(dsp->type), dsp->active ? 1 : 0, dsp->bypass ? 1 : 0);
+    for (const auto& parameter : dsp->floatParameters) {
+        js_audio_dsp_parameter(dsp->id, parameter.first, static_cast<double>(parameter.second));
+    }
+    for (const auto& parameter : dsp->intParameters) {
+        js_audio_dsp_parameter(dsp->id, parameter.first, static_cast<double>(parameter.second));
+    }
     if (dsp->type == FMOD_DSP_TYPE_PITCHSHIFT) {
-        js_audio_group_dsp_pitch(dsp->groupId, dsp->active ? double(dsp->pitch) : 1.0);
+        js_audio_group_dsp_pitch(dsp->groupId, dsp->active && !dsp->bypass ? double(dsp->pitch) : 1.0);
     }
     return FMOD_OK;
 }
@@ -544,6 +574,8 @@ FMOD_RESULT F_API FMOD_ChannelGroup_AddDSP(FMOD_CHANNELGROUP* channelgroup, int 
 FMOD_RESULT F_API FMOD_ChannelGroup_RemoveDSP(FMOD_CHANNELGROUP* channelgroup, FMOD_DSP* dsp)
 {
     if (!channelgroup || !dsp) return FMOD_ERR_INVALID_PARAM;
+    if (dsp->attached) js_audio_dsp_remove(channelgroup->id, dsp->id);
+    dsp->attached = false;
     if (dsp->type == FMOD_DSP_TYPE_PITCHSHIFT) js_audio_group_dsp_pitch(channelgroup->id, 1.0);
     return FMOD_OK;
 }
@@ -566,7 +598,11 @@ FMOD_RESULT F_API FMOD_ChannelGroup_AddGroup(FMOD_CHANNELGROUP* channelgroup, FM
 
 FMOD_RESULT F_API FMOD_DSP_Release(FMOD_DSP* dsp)
 {
-    (void)dsp;
+    if (!dsp) return FMOD_ERR_INVALID_PARAM;
+    if (dsp->attached) {
+        js_audio_dsp_remove(dsp->groupId, dsp->id);
+        dsp->attached = false;
+    }
     return FMOD_OK;
 }
 
@@ -574,34 +610,42 @@ FMOD_RESULT F_API FMOD_DSP_SetActive(FMOD_DSP* dsp, FMOD_BOOL active)
 {
     if (!dsp) return FMOD_ERR_INVALID_PARAM;
     dsp->active = active != 0;
+    js_audio_dsp_state(dsp->id, dsp->active ? 1 : 0, dsp->bypass ? 1 : 0);
     if (dsp->type == FMOD_DSP_TYPE_PITCHSHIFT) {
-        js_audio_group_dsp_pitch(dsp->groupId, dsp->active ? double(dsp->pitch) : 1.0);
+        js_audio_group_dsp_pitch(dsp->groupId, dsp->active && !dsp->bypass ? double(dsp->pitch) : 1.0);
     }
     return FMOD_OK;
 }
 
 FMOD_RESULT F_API FMOD_DSP_SetBypass(FMOD_DSP* dsp, FMOD_BOOL bypass)
 {
-    if (dsp) dsp->bypass = bypass != 0;
+    if (dsp) {
+        dsp->bypass = bypass != 0;
+        js_audio_dsp_state(dsp->id, dsp->active ? 1 : 0, dsp->bypass ? 1 : 0);
+        if (dsp->type == FMOD_DSP_TYPE_PITCHSHIFT) {
+            js_audio_group_dsp_pitch(dsp->groupId, dsp->active && !dsp->bypass ? double(dsp->pitch) : 1.0);
+        }
+    }
     return FMOD_OK;
 }
 
 FMOD_RESULT F_API FMOD_DSP_SetParameterFloat(FMOD_DSP* dsp, int index, float value)
 {
     if (!dsp) return FMOD_ERR_INVALID_PARAM;
+    dsp->floatParameters[index] = value;
     if (dsp->type == FMOD_DSP_TYPE_PITCHSHIFT && index == FMOD_DSP_PITCHSHIFT_PITCH) {
         dsp->pitch = value;
-        if (dsp->active) js_audio_group_dsp_pitch(dsp->groupId, double(value));
+        if (dsp->active && !dsp->bypass) js_audio_group_dsp_pitch(dsp->groupId, double(value));
     }
-    // EQ and other effect parameters are accepted but not applied (documented limitation).
+    if (dsp->attached) js_audio_dsp_parameter(dsp->id, index, static_cast<double>(value));
     return FMOD_OK;
 }
 
 FMOD_RESULT F_API FMOD_DSP_SetParameterInt(FMOD_DSP* dsp, int index, int value)
 {
-    (void)dsp;
-    (void)index;
-    (void)value;
+    if (!dsp) return FMOD_ERR_INVALID_PARAM;
+    dsp->intParameters[index] = value;
+    if (dsp->attached) js_audio_dsp_parameter(dsp->id, index, static_cast<double>(value));
     return FMOD_OK;
 }
 
