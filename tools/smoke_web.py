@@ -359,7 +359,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const docs={config:decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml')),
         openlr2:decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'))};
       const values=LR2LauncherSettings.readValues(docs.config,docs.openlr2);
-      values.jukeboxPaths += '\nLR2files/BMS/';
+      values.jukeboxPaths = [values.jukeboxPaths,'LR2files/BMS/'].filter(Boolean).join(String.fromCharCode(10));
       const next=LR2LauncherSettings.applyValues(docs.config,docs.openlr2,values);
       LR2LauncherSettings.saveConfig(LR2App.module,LR2Storage,next);
       await LR2Storage.persist();
