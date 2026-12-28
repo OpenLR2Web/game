@@ -213,11 +213,8 @@ def run_native_table_play(page, logs, result, out, table_md5):
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
 
-    # The native root lists BMS before TABLES and starts at the first item.
-    # Wrap once to TABLES, then open table → level and press Play on the actual
-    # native chart row. Retrieval events prove the sentinel intercepted Play.
-    page.keyboard.press("ArrowUp", delay=180)
-    page.wait_for_timeout(350)
+    # The startup Up in wait_for_native_select reaches the native root and
+    # wraps to TABLES; open its table → level and press Play on the placeholder.
     navigation = []
     for attempt in range(6):
         page.keyboard.press("Enter", delay=150)
