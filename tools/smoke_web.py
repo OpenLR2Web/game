@@ -419,6 +419,7 @@ def run(page, url, archive):
     if args.play:
         result["stage"] = "keyboard play"
         play_offset = len(logs)
+        audio_buffers_before_play = page.evaluate("__lr2Audio.inspectState().buffers.length")
         if args.play == "5":
             # Fresh profile may start on TABLES; select visible BMS then descend.
             point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
@@ -453,19 +454,21 @@ def run(page, url, archive):
         require(state["state"] == "play", "play scene not reached")
         # Main.cpp writes bmsList[0] metadata even when another song is active.
         # Verify the selected parser input and key-specific stock skin instead.
-        # State enters Play before the chart's sound/voice load completes.
-        # Wait for the native initialization log before sending real key input.
+        # State enters Play before the chart's sound load completes. Wait for
+        # the synthetic WAV's decoded Web Audio buffer before sending keys.
         for _ in range(240):
-            play_logs = logs[play_offset:]
-            parse_positions = [i for i, line in enumerate(play_logs) if "ParseBmsFile(" in line]
-            if parse_positions and any(
-                "BMSの音を初期化しました" in line
-                for line in play_logs[parse_positions[-1] + 1:]
-            ):
+            audio_buffers_during_play = page.evaluate("__lr2Audio.inspectState().buffers.length")
+            if audio_buffers_during_play > audio_buffers_before_play:
                 break
+            if json.loads(read(page, "nowstate.json"))["state"] != "play":
+                raise RuntimeError("native chart left gameplay before its WAV was decoded")
             page.wait_for_timeout(250)
         else:
-            raise RuntimeError("native BMS audio initialization did not finish")
+            raise RuntimeError("native chart WAV did not decode before gameplay ended")
+        result["native_audio_buffers"] = {
+            "before": audio_buffers_before_play,
+            "during_play": audio_buffers_during_play,
+        }
         # Tap the generated P1 lane-1 key while the dense, silent chart runs.
         # This traverses Playwright, input.js, and the native judgement path.
         lane_taps = 0
