@@ -191,8 +191,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
         throw Error('synthetic table metadata did not preserve selected MD5');
       await LR2Tables.syncTableFolders();
+      const nativeTableId = String(imported.table.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
       const tableDir = LR2Storage.listDir('LR2files/CustomFolder/TABLES')
-        .find(name => name.endsWith('_' + imported.table.id));
+        .find(name => name.endsWith('_' + nativeTableId));
       if (!tableDir) throw Error('synthetic imported native table folder missing');
       const configPath = 'LR2files/Config/config.xml';
       const configXml = new TextDecoder('shift_jis').decode(LR2Storage.readFile(configPath));
