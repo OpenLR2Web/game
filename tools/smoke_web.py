@@ -197,15 +197,17 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       if (!tableDir) throw Error('synthetic imported native table folder missing');
       return 'LR2files/CustomFolder/TABLES/' + tableDir + '/';
     }""", {"md5": table_md5})
-    page.click("#btn-settings")
-    page.locator('[data-setting="jukeboxPaths"]').fill(table_root + "\nLR2files/BMS/")
-    page.get_by_text("Save native settings", exact=True).click()
-    page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
-    page.get_by_text("Close", exact=True).click()
-    result["table_test_jukebox_paths"] = page.evaluate("""() => {
-      const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
-      return LR2LauncherSettings.readPaths(xml, false);
-    }""")
+    result["table_test_jukebox_paths"] = page.evaluate("""async paths => {
+      const decoder = new TextDecoder('shift_jis');
+      const main = decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+      const open = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
+      const previous = LR2LauncherSettings.readValues(main, open);
+      const values = {...previous, jukeboxPaths: paths.join('\\n')};
+      const docs = LR2LauncherSettings.applyValues(main, open, values);
+      LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage, docs);
+      await LR2Storage.persist();
+      return LR2LauncherSettings.readPaths(docs.config, false);
+    }""", [table_root, "LR2files/BMS/"])
     require(result["table_test_jukebox_paths"][:1] == [table_root],
             "launcher did not persist the isolated native table root")
     # Reset only these generated smoke charts and their generated song index,
@@ -536,11 +538,16 @@ def run(page, url, archive):
         # native first-root wheel starts with only the table placeholder.
         run_native_table_play(page, logs, result, args.out, table_md5, correct_zip, mismatch_zip)
         # Restore normal BMS-first roots before native gameplay smoke.
-        page.click("#btn-settings")
-        page.locator('[data-setting="jukeboxPaths"]').fill("LR2files/BMS/\nLR2files/CustomFolder/TABLES/")
-        page.get_by_text("Save native settings", exact=True).click()
-        page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
-        page.get_by_text("Close", exact=True).click()
+        page.evaluate("""async paths => {
+          const decoder = new TextDecoder('shift_jis');
+          const main = decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          const open = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
+          const previous = LR2LauncherSettings.readValues(main, open);
+          const values = {...previous, jukeboxPaths: paths.join('\\n')};
+          const docs = LR2LauncherSettings.applyValues(main, open, values);
+          LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage, docs);
+          await LR2Storage.persist();
+        }""", ["LR2files/BMS/", "LR2files/CustomFolder/TABLES/"])
     # Write stress file first so the native folder scanner inserts it ahead of
     # the two smoke charts; its numeric title also sorts first in title order.
     for mode in [5, 7]:
