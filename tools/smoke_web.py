@@ -142,6 +142,19 @@ def wait_for_native_select(page, logs, result, label):
         except Exception:
             page.wait_for_timeout(250)
     if state is None:
+        # The native loop creates nowstate.json only after its first scene
+        # input on a clean session. This is the normal launcher → song-select
+        # action, sent only when there is no fresh telemetry to inspect.
+        page.keyboard.press("Enter", delay=450)
+        for _ in range(80):
+            try:
+                state = json.loads(read(page, "nowstate.json"))
+                if state["state"] == "select":
+                    return
+            except Exception:
+                pass
+            page.wait_for_timeout(250)
+    if state is None:
         raise RuntimeError(label + ": native state telemetry did not appear")
     if state["state"] != "select":
         page.keyboard.press("Enter", delay=450)
