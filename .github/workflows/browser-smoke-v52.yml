@@ -422,7 +422,7 @@ jobs:
       - name: Checkout exact tested v1.0.56 source
         uses: actions/checkout@v4
         with:
-          ref: TO_BE_TESTED_COMMIT
+          ref: 9a7ab26ef81e3c9fa7301ab93b57bc1120cd38ec
           path: source
           persist-credentials: false
 
@@ -432,9 +432,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_commit=TO_BE_TESTED_COMMIT
+          source_commit=9a7ab26ef81e3c9fa7301ab93b57bc1120cd38ec
           current_commit='${{ github.sha }}'
-          run_id=TO_BE_TESTED_RUN
+          run_id=52363402605
           test "$(git -C source rev-parse HEAD)" = "$source_commit"
           metadata=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
@@ -448,7 +448,7 @@ jobs:
         with:
           name: browser-build-v56-gingerrush
           path: artifact
-          run-id: TO_BE_TESTED_RUN
+          run-id: 52363402605
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Assemble isolated runtime package
@@ -486,12 +486,12 @@ jobs:
           set -euo pipefail
           git -C pages add preview-v1.0.56
           paths=$(git -C pages diff --cached --name-only)
-          if [[ -z "$paths" ]] || grep -Ev '^preview-v1\.0\.55/' <<<"$paths"; then
+          if [[ -z "$paths" ]] || grep -Ev '^preview-v1\.0\.56/' <<<"$paths"; then
             echo "Staged paths escaped preview-v1.0.56" >&2
             exit 1
           fi
           git -C pages -c user.name='Doki' -c user.email='dokishep@gmail.com' commit -m 'Publish isolated OpenLR2 Web 1.0.56 preview'
-          test "$(git -C pages rev-parse HEAD^)" = "ac41d5dbccff6108ee1723ae930f35e5161dcfd9"
+          test "$(git -C pages rev-parse HEAD^)" = "e17fffb7b7bd234e28b00a9dacd67899dcf89504"
           git -C pages push origin HEAD:gh-pages
 
       - name: Verify live HTTPS version, hashes, and isolation
@@ -508,7 +508,7 @@ jobs:
           last = None
           for attempt in range(48):
               try:
-                  q = f"?v54verify={attempt}"
+                  q = f"?v56verify={attempt}"
                   assert json.loads(urlopen(base + "version.json" + q, timeout=20).read())["version"] == "1.0.56"
                   for name, digest in expected.items():
                       actual = hashlib.sha256(urlopen(base + name + q, timeout=60).read()).hexdigest()
