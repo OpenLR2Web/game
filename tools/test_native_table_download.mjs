@@ -44,7 +44,7 @@ function loadHarness(options = {}) {
   const storage = {
     async importBmsArchive(bytes, filename, progress) {
       calls.import++;
-      assert.equal(filename, 'synthetic.zip');
+      assert.match(filename, /\.zip$/i);
       assert.ok(bytes instanceof ArrayBuffer);
       const unpacked = fflate.unzipSync(new Uint8Array(bytes));
       assert.ok(unpacked['synthetic-silent/fixture.bms']);
@@ -104,14 +104,51 @@ function loadHarness(options = {}) {
   await assert.rejects(h.api.startNativeChart(MD5), /embed_not_allowed/);
   assert.equal(h.calls.download, 0);
   assert.equal(h.calls.import, 0);
-  assert.equal(h.api.nativeChartStatus(MD5), 'failed');
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+  const imported = await h.api.importNativeChartFile(MD5, {
+    name: 'user-selected.zip',
+    async arrayBuffer() { return syntheticArchive.slice().buffer; },
+  });
+  assert.equal(imported.ready, true);
+  assert.equal(imported.local, true);
+  assert.equal(imported.md5, MD5);
+  assert.equal(h.api.nativeChartStatus(MD5), 'ready');
+  assert.equal(h.calls.lookup, 1);
+  assert.equal(h.calls.download, 0);
+  assert.equal(h.calls.import, 1);
+}
+
+// An HTTP 403 from the package endpoint exposes the local-import fallback and
+// does not silently route the request through another provider or proxy.
+{
+  const h = loadHarness({
+    download: async () => {
+      const error = new Error('HTTP 403');
+      error.status = 403;
+      throw error;
+    },
+  });
+  await assert.rejects(h.api.startNativeChart(MD5), /HTTP 403/);
+  assert.equal(h.calls.lookup, 1);
+  assert.equal(h.calls.download, 1);
+  assert.equal(h.calls.import, 0);
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+  const result = await h.api.importNativeChartFile(MD5, {
+    name: 'selected-local.zip',
+    async arrayBuffer() { return syntheticArchive.slice().buffer; },
+  });
+  assert.equal(result.ready, true);
+  assert.equal(result.local, true);
+  assert.equal(h.api.nativeChartStatus(MD5), 'ready');
+  assert.equal(h.calls.download, 1);
+  assert.equal(h.calls.import, 1);
 }
 
 // Importing another chart never auto-starts the selected MD5.
 {
   const h = loadHarness({ installChart: false });
   await assert.rejects(h.api.startNativeChart(MD5), /did not contain the selected chart MD5/);
-  assert.equal(h.api.nativeChartStatus(MD5), 'failed');
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
 }
 
 // Cancellation aborts the provider's request and leaves no success state.

@@ -29,7 +29,11 @@
   // The native song wheel calls this only after the player presses Play on a
   // table placeholder. Keep this path separate from the preview/hover flow and
   // serialize it so one selection can never start duplicate package downloads.
-  const nativePlay = { md5: '', state: 'idle', error: '', path: '', controller: null, promise: null, clearOnSettled: false };
+  const nativePlay = {
+    md5: '', state: 'idle', error: '', path: '', controller: null,
+    promise: null, clearOnSettled: false, manualFallbackOpen: false,
+    sourceUrl: '', importPromise: null,
+  };
   let nativePlayPanel = null;
 
   function registerProvider(provider) {
@@ -41,31 +45,172 @@
     return await st.fetchText(url);
   }
 
-  function renderNativePlay(message, canCancel) {
+  function closeManualFallback() {
+    if (!nativePlay.manualFallbackOpen) return false;
+    nativePlay.manualFallbackOpen = false;
+    nativePlay.state = 'cancelled';
+    nativePlay.error = 'Local archive selection cancelled';
+    renderNativePlay('', false);
+    return true;
+  }
+
+  function safeProviderPage(value) {
+    try {
+      const url = new URL(String(value || GINGER_BASE));
+      return url.protocol === 'https:' && !url.username && !url.password && !url.hash
+        ? url.href : GINGER_BASE;
+    } catch (_) { return GINGER_BASE; }
+  }
+
+  function renderNativePlay(message, canCancel, fallback) {
     if (typeof document === 'undefined') return;
     if (!nativePlayPanel) {
       const panel = document.createElement('div');
       panel.id = 'lr2-native-table-download';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-label', 'Selected table chart download');
       panel.style.cssText = 'position:fixed;z-index:10000;left:50%;top:12px;transform:translateX(-50%);max-width:80vw;padding:10px 14px;background:#181818;color:#fff;border:1px solid #777;border-radius:4px;font:14px sans-serif;box-shadow:0 2px 12px #0009';
       const label = document.createElement('span');
       label.className = 'lr2-native-table-download-label';
+      label.setAttribute('aria-live', 'polite');
+      const source = document.createElement('a');
+      source.className = 'lr2-native-table-source';
+      source.textContent = 'Open provider page';
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
+      source.style.marginLeft = '12px';
+      const choose = document.createElement('button');
+      choose.className = 'lr2-native-table-choose';
+      choose.textContent = 'Choose local ZIP/7z';
+      choose.style.marginLeft = '12px';
+      const retry = document.createElement('button');
+      retry.className = 'lr2-native-table-retry';
+      retry.textContent = 'Retry provider';
+      retry.style.marginLeft = '8px';
       const cancel = document.createElement('button');
-      cancel.className = 'lr2btn';
+      cancel.className = 'lr2-native-table-cancel';
       cancel.textContent = 'Cancel';
-      cancel.style.marginLeft = '12px';
+      cancel.style.marginLeft = '8px';
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.zip,.7z,application/zip,application/x-7z-compressed';
+      input.className = 'lr2-native-table-file';
+      input.hidden = true;
+      choose.addEventListener('click', function () { input.click(); });
+      input.addEventListener('change', function () {
+        const file = input.files && input.files[0];
+        input.value = '';
+        if (!file || !nativePlay.manualFallbackOpen || nativePlay.importPromise) return;
+        importNativeChartFile(nativePlay.md5, file).catch(function () {});
+      });
+      retry.addEventListener('click', function () {
+        if (!nativePlay.manualFallbackOpen || nativePlay.importPromise || nativePlay.promise) return;
+        const id = nativePlay.md5;
+        nativePlay.manualFallbackOpen = false;
+        nativePlay.sourceUrl = '';
+        nativePlay.error = '';
+        renderNativePlay('Retrying the selected chart from the configured provider…', true);
+        startNativeChart(id).catch(function () {});
+      });
       cancel.addEventListener('click', function () {
         if (nativePlay.controller) nativePlay.controller.abort();
+        else closeManualFallback();
       });
       panel.appendChild(label);
+      panel.appendChild(source);
+      panel.appendChild(choose);
+      panel.appendChild(retry);
       panel.appendChild(cancel);
+      panel.appendChild(input);
       document.body.appendChild(panel);
       nativePlayPanel = panel;
+      document.addEventListener('keydown', function (event) {
+        if (!nativePlay.manualFallbackOpen || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeManualFallback();
+      }, true);
     }
     const label = nativePlayPanel.querySelector('.lr2-native-table-download-label');
     if (label) label.textContent = message;
-    const cancel = nativePlayPanel.querySelector('button');
-    if (cancel) cancel.hidden = !canCancel;
+    const source = nativePlayPanel.querySelector('.lr2-native-table-source');
+    const choose = nativePlayPanel.querySelector('.lr2-native-table-choose');
+    const retry = nativePlayPanel.querySelector('.lr2-native-table-retry');
+    const cancel = nativePlayPanel.querySelector('.lr2-native-table-cancel');
+    const fallbackOpen = !!fallback || nativePlay.manualFallbackOpen;
+    if (source) {
+      source.href = safeProviderPage((fallback && fallback.sourceUrl) || nativePlay.sourceUrl);
+      source.hidden = !fallbackOpen;
+    }
+    if (choose) choose.hidden = !fallbackOpen;
+    if (retry) retry.hidden = !fallbackOpen;
+    const importing = !!nativePlay.importPromise;
+    if (choose) choose.disabled = importing;
+    if (retry) retry.disabled = importing;
+    if (cancel) {
+      cancel.hidden = !canCancel && !fallbackOpen;
+      cancel.textContent = fallbackOpen ? 'Cancel' : 'Cancel download';
+      cancel.disabled = importing;
+    }
+    const input = nativePlayPanel.querySelector('.lr2-native-table-file');
+    if (input) input.disabled = importing;
     nativePlayPanel.hidden = !message;
+    if (fallbackOpen && nativePlayPanel.hidden === false) {
+      nativePlayPanel.setAttribute('aria-modal', 'false');
+    }
+  }
+
+  async function importNativeChartArchive(id, archive, fileName) {
+    const st = storage();
+    const tbl = tables();
+    if (!st || !tbl) throw new Error('Local chart import is unavailable');
+    nativePlay.state = 'verifying';
+    renderNativePlay('Importing local archive and verifying the selected chart MD5…', false, { sourceUrl: nativePlay.sourceUrl });
+    const imported = await st.importBmsArchive(archive, fileName || ('table-chart-' + id + '.zip'), function (p) {
+      if (p.phase === 'extract') renderNativePlay('Importing local chart archive: ' + p.done + ' / ' + (p.total || '?') + ' files', false, { sourceUrl: nativePlay.sourceUrl });
+      else if (p.phase === 'install') renderNativePlay('Saving local chart files…', false, { sourceUrl: nativePlay.sourceUrl });
+    });
+    await st.persist();
+    tbl.invalidateScanCache();
+    const charts = await tbl.ensureCharts(true);
+    if (!charts.has(id)) throw new Error('Imported package did not contain the selected chart MD5 ' + id);
+    nativePlay.path = charts.get(id).path;
+    if (tbl.syncTableFolders) await tbl.syncTableFolders();
+    window.dispatchEvent(new CustomEvent('lr2-library-changed'));
+    nativePlay.manualFallbackOpen = false;
+    nativePlay.state = 'ready';
+    nativePlay.error = '';
+    renderNativePlay('Chart verified. Starting selected chart…', false);
+    return { md5: id, path: nativePlay.path, destDir: imported && imported.destDir, ready: true, local: true };
+  }
+
+  function importNativeChartFile(md5, file) {
+    const id = String(md5 || '').trim().toLowerCase();
+    if (!nativePlay.manualFallbackOpen || id !== nativePlay.md5 || !file) {
+      return Promise.reject(new Error('The selected chart changed before local import started'));
+    }
+    if (nativePlay.importPromise) return nativePlay.importPromise;
+    nativePlay.importPromise = (async function () {
+      try {
+        const name = String(file.name || 'local-chart.zip');
+        if (!/\.(?:zip|7z)$/i.test(name)) throw new Error('Choose a ZIP or 7z chart archive');
+        const result = await importNativeChartArchive(id, await file.arrayBuffer(), name);
+        return result;
+      } catch (e) {
+        nativePlay.manualFallbackOpen = true;
+        nativePlay.state = 'manual';
+        nativePlay.error = e && e.message ? e.message : String(e);
+        renderNativePlay(nativePlay.error + ' Choose another archive or retry the provider.', false, { sourceUrl: nativePlay.sourceUrl });
+        throw e;
+      } finally {
+        nativePlay.importPromise = null;
+        if (nativePlay.manualFallbackOpen) {
+          renderNativePlay(nativePlay.error + ' Choose another archive or retry the provider.', false,
+            { sourceUrl: nativePlay.sourceUrl });
+        }
+      }
+    })();
+    return nativePlay.importPromise;
   }
 
   async function startNativeChart(md5) {
@@ -97,7 +242,12 @@
         renderNativePlay('Checking authorized GingerRush availability…', true);
         const lookup = await globalThis.LR2GingerRush.provider.lookup(id);
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        if (!lookup || !lookup.available) throw new Error((lookup && lookup.reason) || 'Chart package is unavailable');
+        if (!lookup || !lookup.available) {
+          const error = new Error((lookup && lookup.reason) || 'Chart package is unavailable');
+          error.url = lookup && lookup.url;
+          error.status = lookup && lookup.status;
+          throw error;
+        }
         pkg = lookup.package;
         if (!pkg || pkg.containsRequested === false) throw new Error('Provider package does not list the requested chart MD5');
         nativePlay.state = 'downloading';
@@ -110,27 +260,16 @@
         });
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         nativePlay.state = 'extracting';
-        const imported = await st.importBmsArchive(archive, pkg.fileName || ('gingerrush_' + id + '.7z'), function (p) {
-          if (p.phase === 'extract') renderNativePlay('Importing chart package: ' + p.done + ' / ' + (p.total || '?') + ' files', true);
-          else if (p.phase === 'install') renderNativePlay('Saving chart files…', true);
-        });
-        await st.persist();
-        nativePlay.state = 'verifying';
-        renderNativePlay('Verifying selected chart MD5…', false);
-        tbl.invalidateScanCache();
-        const charts = await tbl.ensureCharts(true);
-        if (!charts.has(id)) throw new Error('Imported package did not contain the selected chart MD5 ' + id);
-        nativePlay.path = charts.get(id).path;
-        if (tbl.syncTableFolders) await tbl.syncTableFolders();
-        window.dispatchEvent(new CustomEvent('lr2-library-changed'));
-        nativePlay.state = 'ready';
-        renderNativePlay('Chart verified. Starting selected chart…', false);
-        return { md5: id, destDir: imported && imported.destDir, ready: true };
+        const result = await importNativeChartArchive(id, archive, pkg.fileName || ('gingerrush_' + id + '.7z'));
+        return result;
       } catch (e) {
         const cancelled = signal.aborted || (e && e.name === 'AbortError');
-        nativePlay.state = cancelled ? 'cancelled' : 'failed';
+        nativePlay.state = cancelled ? 'cancelled' : 'manual';
         nativePlay.error = cancelled ? 'Download cancelled' : (e && e.message ? e.message : String(e));
-        renderNativePlay(nativePlay.error, false);
+        nativePlay.manualFallbackOpen = !cancelled;
+        nativePlay.sourceUrl = safeProviderPage((e && e.url) || (pkg && pkg.lookupUrl) || GINGER_BASE);
+        renderNativePlay(cancelled ? nativePlay.error : nativePlay.error + ' You can open the provider page or choose a local archive.', false,
+          cancelled ? null : { sourceUrl: nativePlay.sourceUrl });
         throw e;
       } finally {
         nativePlay.controller = null;
@@ -160,6 +299,7 @@
 
   function clearNativeChartStatus(md5) {
     if (String(md5 || '').toLowerCase() !== nativePlay.md5) return false;
+    if (nativePlay.manualFallbackOpen) return true;
     // The native select loop may observe cancelled/failed just before this
     // async operation reaches finally. Remember the clear so its settled
     // status cannot remain stuck after native stops polling this MD5.
@@ -176,8 +316,10 @@
   }
 
   function cancelNativeChart(md5) {
-    if (String(md5 || '').toLowerCase() !== nativePlay.md5 || !nativePlay.controller) return false;
-    nativePlay.controller.abort();
+    if (String(md5 || '').toLowerCase() !== nativePlay.md5) return false;
+    if (nativePlay.controller) nativePlay.controller.abort();
+    else if (nativePlay.manualFallbackOpen) closeManualFallback();
+    else return false;
     return true;
   }
 
@@ -204,6 +346,7 @@
         const err = new Error('GingerRush metadata lookup failed: ' + (e && e.message ? e.message : e));
         if (e && e.code) err.code = e.code;
         if (e && e.status) err.status = e.status;
+        err.url = url;
         throw err;
       }
       let json;
@@ -892,6 +1035,7 @@
     nativeChartPath,
     clearNativeChartStatus,
     cancelNativeChart,
+    importNativeChartFile,
   };
   // Also expose providers registry globally for future sources.
   globalThis.LR2SongProviders = { register: registerProvider, get providers() { return providers; } };

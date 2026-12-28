@@ -69,6 +69,14 @@ class SmokeHandler(SimpleHTTPRequestHandler):
             return
         if request.path == "/synthetic/table-chart.zip":
             variant = parse_qs(request.query).get("variant", ["correct"])[0]
+            if variant == "forbidden":
+                self.send_response(403)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+                return
             if variant == "cancel":
                 # Keep the real browser fetch pending until the native Cancel
                 # button aborts it. The test server never reads external data.
@@ -168,7 +176,7 @@ def wait_for_native_select(page, logs, result, label):
     raise RuntimeError(label + ": native select did not open: " + str(state))
 
 
-def run_native_table_play(page, logs, result, out, table_md5):
+def run_native_table_play(page, logs, result, out, table_md5, correct_zip, mismatch_zip):
     result["stage"] = "native table placeholder Play"
     # Import the generated table only after the baseline BMS flow. This keeps
     # its native root wheel independent, then tests the feature on a fresh scan.
@@ -200,7 +208,8 @@ def run_native_table_play(page, logs, result, out, table_md5):
           __nativeTableTest.events.push({type:'download',variant});
               opts.signal?.addEventListener('abort',()=>__nativeTableTest.events.push({type:'abort',variant}),{once:true});
           const r=await fetch('/synthetic/table-chart.zip?variant='+variant,{signal:opts.signal});
-          if(!r.ok)throw Error('Synthetic fixture HTTP '+r.status);return r.arrayBuffer();}
+          if(!r.ok){const e=Error('Synthetic fixture HTTP '+r.status);e.status=r.status;throw e;}
+          return r.arrayBuffer();}
       };
     }""")
     wait_for_native_select(page, logs, result, "table test")
@@ -248,9 +257,9 @@ def run_native_table_play(page, logs, result, out, table_md5):
     result["table_navigation_states"] = navigation
     result["table_navigation_events"] = test_state()["events"]
     page.screenshot(path=out / "table-wheel-before-play.png")
-    page.wait_for_selector("#lr2-native-table-download:not([hidden]) button:not([hidden])", timeout=10000)
+    page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-cancel:not([hidden])", timeout=10000)
     page.screenshot(path=out / "table-download-cancel-pending.png")
-    page.locator("#lr2-native-table-download button").click()
+    page.locator("#lr2-native-table-download .lr2-native-table-cancel").click()
     # Native polling can clear the terminal UI label within one frame. Verify
     # the actual AbortSignal event from the controlled fetch and the native
     # status reset instead of racing the short-lived message text.
@@ -260,17 +269,39 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "cancelled table Play left song select")
 
-    # Replay the selected sentinel with a synthetically valid ZIP containing a
-    # different BMS. Native verification must reject it by exact chart MD5.
-    page.evaluate("__nativeTableTest.variant='mismatch'; __nativeStatusEvents.length=0")
+    # A synthetic same-origin HTTP 403 opens a manual fallback. Escape closes
+    # it safely while leaving the selected placeholder in song select.
+    page.evaluate("__nativeTableTest.variant='forbidden'; __nativeStatusEvents.length=0")
     page.keyboard.press("Enter", delay=180)
-    page.wait_for_function("window.__nativeStatusEvents.includes('failed')", timeout=20000)
+    page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
+    result["table_fallback_error"] = page.locator(".lr2-native-table-download-label").text_content()
+    result["table_fallback_source"] = page.locator(".lr2-native-table-source").get_attribute("href")
+    require("403" in result["table_fallback_error"], "HTTP 403 did not explain manual fallback")
+    require(result["table_fallback_source"].startswith("https://"), "manual fallback has no safe provider page")
+    page.keyboard.press("Escape")
     page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
-    result["table_mismatch_events"] = test_state()["events"]
-    require(json.loads(read(page, "nowstate.json"))["state"] == "select", "hash mismatch did not return to song select")
+    result["table_cancelled_fallback_events"] = test_state()["events"]
+    require(json.loads(read(page, "nowstate.json"))["state"] == "select", "fallback cancellation left song select")
 
-    page.evaluate("__nativeTableTest.variant='correct'")
+    # Retry the denied provider, then import a different synthetic BMS locally.
+    # Exact MD5 mismatch must keep the dialog open for another selection.
+    page.evaluate("__nativeTableTest.variant='forbidden'; __nativeStatusEvents.length=0")
     page.keyboard.press("Enter", delay=180)
+    page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
+    page.locator("#lr2-native-table-download .lr2-native-table-file").set_input_files({
+        "name": "synthetic-mismatch.zip", "mimeType": "application/zip", "buffer": mismatch_zip,
+    })
+    page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('did not contain the selected chart MD5')", timeout=20000)
+    require(not page.locator("#lr2-native-table-download").evaluate("e=>e.hidden"),
+            "local archive MD5 mismatch closed the fallback dialog")
+    result["table_local_mismatch"] = page.locator(".lr2-native-table-download-label").text_content()
+    page.locator("#lr2-native-table-download .lr2-native-table-retry").click()
+    page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
+    # The retry is an explicit provider attempt only. A correct local file is
+    # then selected through Chromium's real file input; no ZIP is fetched.
+    page.locator("#lr2-native-table-download .lr2-native-table-file").set_input_files({
+        "name": "synthetic-correct.zip", "mimeType": "application/zip", "buffer": correct_zip,
+    })
     for _ in range(240):
         state = json.loads(read(page, "nowstate.json"))
         if state["state"] in ("decide", "play"):
@@ -281,8 +312,9 @@ def run_native_table_play(page, logs, result, out, table_md5):
     result["table_success_events"] = test_state()["events"]
     lookups = [e["md5"] for e in result["table_success_events"] if e["type"] == "lookup"]
     downloads = [e["variant"] for e in result["table_success_events"] if e["type"] == "download"]
-    require(lookups == [table_md5, table_md5, table_md5], "native Play did not retrieve the exact selected MD5 on each retry")
-    require(downloads == ["cancel", "mismatch", "correct"], "native Play did not execute cancel, mismatch, and successful download in order")
+    require(lookups == [table_md5] * 4, "native Play did not retrieve the exact selected MD5 on each explicit retry")
+    require(downloads == ["cancel", "forbidden", "forbidden", "forbidden"],
+            "native Play did not exercise cancellation, HTTP 403, and explicit retries in order")
     path = page.evaluate("""async hash => {
       const charts=await LR2Tables.ensureCharts(true),entry=charts.get(hash);
       if(!entry)throw Error('exact selected MD5 absent after import');
@@ -985,7 +1017,7 @@ def run(page, url, archive):
         # this isolated browser profile. Restore the previously verified score
         # DB before the feature test starts a fresh native engine.
         page.evaluate(await_persist, [score, list(seed)])
-        run_native_table_play(page, logs, result, args.out, table_md5)
+        run_native_table_play(page, logs, result, args.out, table_md5, correct_zip, mismatch_zip)
     result["pass"] = True
 
 
