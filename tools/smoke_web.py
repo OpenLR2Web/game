@@ -346,8 +346,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     require(resolvers == [table_md5] * 4, "native Play did not resolve the exact selected MD5 on each explicit retry")
     require(variants == ["cancel", "forbidden", "forbidden", "forbidden"],
             "native Play did not exercise cancellation, HTTP 403, and explicit retries in order")
-    require(any("pixeldrain.net/u/AbCd1234" in url for url in result["blocked_pixeldrain_requests"]),
-            "resolver success did not open the permitted Pixeldrain link in a browser tab")
+    link = page.locator("#lr2-native-table-download .lr2-native-table-source").get_attribute("href")
+    require(link == "https://pixeldrain.net/u/AbCd1234",
+            "resolver success did not expose the permitted Pixeldrain link in the handoff")
     require(not any("/api/file/" in url or ".zip" in url.lower() or ".7z" in url.lower()
                     for url in result["blocked_pixeldrain_requests"]),
             "browser attempted an archive URL instead of an ordinary provider page")
