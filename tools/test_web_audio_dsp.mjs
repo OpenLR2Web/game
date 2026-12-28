@@ -65,4 +65,8 @@ assert.equal(effects[1].bypass, true);
 bridge.removeDsp(group, 102);
 effects = bridge.inspectState().groups.find(g => g.id === group).effects;
 assert.deepEqual(Array.from(effects, effect => effect.id), [101, 103, 104]);
+bridge.attachDsp(1, 105, 3, true, false);
+bridge.setDspParameter(105, 0, 1800);
+assert.deepEqual(Array.from(bridge.inspectState().groups.find(g => g.id === 1).effects, effect => effect.id), [105]);
+bridge.removeDsp(1, 105);
 console.log('Web Audio FMOD DSP graph tests passed (EQ, filters, echo, distortion, bypass, removal)');

@@ -112,8 +112,12 @@
       previous.connect(dsp.input);
       previous = dsp.output;
     }
-    const parent = audio.groups.get(g.parent) || audio.groups.get(1);
-    previous.connect(parent.id === 1 ? audio.masterGain : parent.gain);
+    if (g.id === 1) {
+      previous.connect(audio.ctx.destination);
+    } else {
+      const parent = audio.groups.get(g.parent) || audio.groups.get(1);
+      previous.connect(parent.id === 1 ? audio.masterGain : parent.gain);
+    }
   }
 
   function dbToGain(db) { return Math.pow(10, Math.max(-80, Math.min(20, db)) / 20); }
