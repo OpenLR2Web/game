@@ -1,8 +1,8 @@
-name: Browser build v1.0.56 GingerRush local handoff
+name: Browser build 0.9.0 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ffmpeg
           python -m pip install -r tools/requirements-browser.txt
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium firefox
       - name: Run reproducible native browser pipeline
         shell: bash
         run: |
@@ -49,7 +49,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-build-v56-gingerrush
+          name: browser-build-v0.9.0-native-smoke
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/browser-smoke-results/

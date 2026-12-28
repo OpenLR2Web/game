@@ -1,5 +1,6 @@
 import unittest
 import tempfile
+import json
 from pathlib import Path
 
 from preview_fixture import (
@@ -14,6 +15,22 @@ from prepare_preview_site import PUBLIC_FILES, SUBPATH, VERSION, prepare
 
 
 class PreviewFixtureTests(unittest.TestCase):
+    def test_v09_release_preview_is_namespaced_and_uses_the_requested_version(self):
+        source = Path(__file__).resolve().parents[1] / "web/site"
+        with tempfile.TemporaryDirectory() as temp:
+            target = prepare(source, temp)
+            self.assertEqual(target.name, "preview-v0.9.0")
+            self.assertEqual(json.loads((target / "version.json").read_text())["version"], "0.9.0")
+            index = (target / "index.html").read_text()
+            for script in ("openlr2.js", "js/launcher.js", "js/gingerrush.js"):
+                self.assertIn(script + "?v=0.9.0-preview", index)
+            sw = (target / "sw.js").read_text()
+            self.assertIn("openlr2-web-preview-v0.9.0-", sw)
+            self.assertIn("openlr2.wasm?v=0.9.0-preview", sw)
+            storage = (target / "js/storage.js").read_text()
+            self.assertIn("openlr2-web-fs-preview-v0.9.0", storage)
+            self.assertIn("openlr2-web-preview-cors-proxy-template-v1:0.9.0", storage)
+
     def test_stress_chart_is_large_silent_and_sorted_before_smoke_charts(self):
         path, chart, slots = build_preview_stress_chart()
         self.assertEqual(path, PREVIEW_STRESS_PATH)

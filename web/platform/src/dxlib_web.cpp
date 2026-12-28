@@ -1384,6 +1384,14 @@ static void PresentTextureToDefault(GLuint texture, int texW, int texH)
 extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
 {
     if (!g_ctxReady || !g_back.tex || g_back.texW <= 0 || g_back.texH <= 0) return;
+    // The normal frame path should not perform a texture copy plus GL error
+    // query every refresh. Capture only when a cooperative preview starts.
+    PresentTextureToDefault(g_back.tex, g_back.texW, g_back.texH);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void web_capture_frame()
+{
+    if (!g_ctxReady || !g_back.tex || g_back.texW <= 0 || g_back.texH <= 0) return;
     const bool captured = g_presentedFrame.capture(
         g_back.texW, g_back.texH,
         [](int width, int height) {
@@ -1419,14 +1427,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
             glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
             return copied;
         });
-    if (!captured) {
-        // ScreenFlip is a complete native frame even if a snapshot copy fails.
-        // Preserve ordinary presentation; preview yields still require a valid
-        // cached snapshot and never take this mutable-backbuffer fallback.
-        PresentTextureToDefault(g_back.tex, g_back.texW, g_back.texH);
-        return;
-    }
-    web_present_cached_frame();
+    if (captured) web_present_cached_frame();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void web_present_cached_frame()

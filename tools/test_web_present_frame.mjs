@@ -12,7 +12,13 @@ test('native preview frame replay and preview work budgets are deterministic', (
   const dxlib = readFileSync(join(root, 'web/platform/src/dxlib_web.cpp'), 'utf8');
   const bms = readFileSync(join(root, 'LR2/LR2_bmsload.cpp'), 'utf8');
   const scene = readFileSync(join(root, 'LR2/Scene02_Songselect.cpp'), 'utf8');
+  const presentStart = dxlib.indexOf('extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()');
+  const captureStart = dxlib.indexOf('extern "C" EMSCRIPTEN_KEEPALIVE void web_capture_frame()');
+  const present = dxlib.slice(presentStart, captureStart);
+  assert.match(present, /PresentTextureToDefault\(g_back\.tex/);
+  assert.doesNotMatch(present, /capture|glCopyTexSubImage2D|glGetError/);
   assert.match(dxlib, /g_presentedFrame\.capture\(/);
+  assert.match(dxlib, /void web_capture_frame\(\)[\s\S]*?g_presentedFrame\.capture\(/);
   assert.match(dxlib, /g_presentedFrame\.presentCached\(/);
   const copyCall = dxlib.indexOf('glCopyTexSubImage2D');
   const copyStart = dxlib.lastIndexOf('[](int width, int height) {', copyCall);
@@ -24,7 +30,7 @@ test('native preview frame replay and preview work budgets are deterministic', (
   const cachedStart = dxlib.indexOf('extern "C" EMSCRIPTEN_KEEPALIVE void web_present_cached_frame()\n{');
   const cachedPath = cachedStart >= 0 ? dxlib.slice(cachedStart).split('// DxLib API implementation')[0] : '';
   assert.doesNotMatch(cachedPath, /g_back\.tex/);
-  assert.match(dxlib, /if\s*\(!captured\)[\s\S]*?PresentTextureToDefault\(g_back\.tex/);
+  assert.match(dxlib, /if \(captured\) web_present_cached_frame\(\)/);
   assert.match(bms, /previewLineBudget\.afterItem\(previewLineBytes, emscripten_get_now\(\)\)/);
   assert.match(bms, /previewNoteBudget\.afterItem\(sizeof\(NoteStruct\), emscripten_get_now\(\)\)/);
   assert.match(bms, /previewScanBudget\.afterItem\(sizeof\(NoteStruct\), emscripten_get_now\(\)\)/);
@@ -33,6 +39,8 @@ test('native preview frame replay and preview work budgets are deterministic', (
   assert.match(bms, /PreviewWorkBudget previewLineBudget\(4, 256 \* 1024, 4\.0\)/);
   assert.match(scene, /web_await_next_frame\(0\)/);
   assert.match(scene, /PreviewRequestToken previewToken/);
+  assert.match(scene, /IsFileExist\(g->sSelect\.bmsList\[g->sSelect\.cur_song\]\.filepath\)[\s\S]*?ThreadProc_LoadPreview/);
+  assert.match(scene, /web_capture_frame\(\)/);
   assert.match(dxlib, /if \(unlocked \|\| !presentCurrent\)/);
   const dir = mkdtempSync(join(tmpdir(), 'openlr2-preview-frame-'));
   try {

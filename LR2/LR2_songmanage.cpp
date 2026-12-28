@@ -89,26 +89,29 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 		-1, &actual, nullptr) != SQLITE_OK) return;
 	const char* insertSql =
 		"INSERT OR REPLACE INTO song (hash,title,subtitle,genre,artist,subartist,tag,path,type,folder,stagefile,banner,backbmp,parent,level,difficulty,maxbpm,minbpm,mode,judge,longnote,bga,random,date,favorite,txt,karinotes,adddate,exlevel) "
-		"VALUES (?1,?2,'',?3,?4,'',NULL,?5,0,'','','','',?6,?7,0,0,0,?8,0,0,0,0,0,0,0,0,0,0)";
+		"VALUES (?1,?2,'',?3,?4,'',NULL,?5,0,'','','','',?6,?7,0,0,0,?8,?9,0,0,0,0,0,0,0,0,0)";
 	if (sqlite3_prepare_v2(sql, insertSql, -1, &insert, nullptr) != SQLITE_OK) {
 		sqlite3_finalize(actual);
 		return;
 	}
-	static const std::string utf8Header = "#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8";
+	static const std::string utf8HeaderV1 = "#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8";
+	static const std::string utf8HeaderV2 = "#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8";
 	bool firstLine = true;
 	bool versionedUtf8 = false;
+	bool hasJudgeColumn = false;
 	std::string line;
 	while (std::getline(input, line)) {
 		if (!line.empty() && line.back() == '\r') line.pop_back();
 		if (firstLine) {
 			firstLine = false;
-			if (line == utf8Header) {
+			if (line == utf8HeaderV1 || line == utf8HeaderV2) {
 				versionedUtf8 = true;
+				hasJudgeColumn = line == utf8HeaderV2;
 				continue;
 			}
 		}
 		auto v = fields(line);
-		if (v.size() != 6 || !validMd5(v[0])) continue;
+		if (v.size() != (hasJudgeColumn ? 7u : 6u) || !validMd5(v[0])) continue;
 		// v1.0.54 wrote CP932 without a header. Keep old profiles readable
 		// while the launcher regenerates this file in versioned UTF-8.
 		if (!versionedUtf8) {
@@ -123,6 +126,11 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 		int level = 0;
 		std::from_chars(v[4].data(), v[4].data() + v[4].size(), level);
 		const int mode = v[5] == "14" ? 14 : 7;
+		int judge = -1;
+		if (hasJudgeColumn) {
+			const auto parsed = std::from_chars(v[6].data(), v[6].data() + v[6].size(), judge);
+			if (parsed.ec != std::errc{} || parsed.ptr != v[6].data() + v[6].size() || judge < 0 || judge > 3) judge = -1;
+		}
 		const std::string path = "OPENLR2_TABLE_PENDING/" + v[0];
 		sqlite3_reset(insert);
 		sqlite3_clear_bindings(insert);
@@ -134,6 +142,7 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 		sqlite3_bind_text(insert, 6, "OPENLR2_TABLE_PENDING", -1, SQLITE_STATIC);
 		sqlite3_bind_int(insert, 7, level);
 		sqlite3_bind_int(insert, 8, mode);
+		sqlite3_bind_int(insert, 9, judge);
 		const int insertResult = sqlite3_step(insert);
 		if (insertResult != SQLITE_DONE) {
 			ErrorLogFmtAdd("OpenLR2 placeholder insert failed for %s: %s\n", v[0].c_str(), sqlite3_errmsg(sql));

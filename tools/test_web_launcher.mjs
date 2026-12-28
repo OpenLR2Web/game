@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../web/site/js/launcher.js', import.meta.url), 'utf8');
 const appSource = fs.readFileSync(new URL('../web/site/js/app.js', import.meta.url), 'utf8');
-const context = { globalThis: {}, document: {} };
+const context = { globalThis: {}, document: {}, TextDecoder, TextEncoder };
 vm.runInNewContext(source, context);
 const launcher = context.globalThis.LR2LauncherSettings;
 
@@ -14,7 +14,9 @@ const openTemplate = `<?xml version="1.0" encoding="shift_jis"?>\n<config>\n  <s
 
 test('native launcher field defaults match the config readers and enum choices', () => {
   const defaults = Object.fromEntries(launcher.fields.main.concat(launcher.fields.openlr2).map(f => [f.section + '.' + f.tag, f.def]));
-  assert.equal(defaults['play.hs'], 100);
+  assert.equal(defaults['play.hs'], 150);
+  assert.equal(defaults['play.bga'], 3);
+  assert.equal(defaults['play.hstype'], 3);
   assert.equal(defaults['play.hsmin'], 10);
   assert.equal(defaults['play.hsmax'], 900);
   assert.equal(defaults['play.gauge'], 0);
@@ -23,6 +25,32 @@ test('native launcher field defaults match the config readers and enum choices',
   assert.equal(defaults['sound.volumemaster'], 100);
   assert.deepEqual(Array.from(launcher.fields.openlr2.find(f => f.tag === 'resolution').options, x => x[0]), [0, 1, 2]);
   assert.deepEqual(Array.from(launcher.fields.main.find(f => f.tag === 'gauge').options, x => x[0]), [0, 1, 2, 3, 4, 5]);
+});
+
+test('fresh asset install applies the three starter defaults and keeps unrelated config fields', async () => {
+  const files = new Map([
+    ['LR2files/Config/config.xml', new TextEncoder().encode(mainTemplate)],
+    ['LR2files/Config/openlr2-config.xml', new TextEncoder().encode(openTemplate)],
+  ]);
+  const storage = {
+    readFile: path => files.get(path),
+    mkdirp() {},
+    markDirty() {},
+    async persist() {},
+  };
+  const module = { ccall(name, _ret, _types, args) {
+    assert.equal(name, 'web_write_config_utf8');
+    files.set(args[0], new TextEncoder().encode(args[1]));
+    return 1;
+  } };
+  await launcher.applyFreshDefaults(module, storage);
+  const config = new TextDecoder('shift_jis').decode(files.get('LR2files/Config/config.xml'));
+  const open = new TextDecoder('shift_jis').decode(files.get('LR2files/Config/openlr2-config.xml'));
+  assert.equal(launcher.readTag(config, 'play', 'hs', ''), '150');
+  assert.equal(launcher.readTag(config, 'play', 'bga', ''), '3');
+  assert.equal(launcher.readTag(open, 'play', 'hstype', ''), '3');
+  assert.equal(launcher.readTag(config, 'select', 'preview', ''), '1', 'starter setup leaves the imported preview preference alone');
+  assert.equal(launcher.readTag(config, 'play', 'gauge', ''), '0', 'other native settings are unchanged');
 });
 
 test('fresh native config disables previews without replacing saved preferences', () => {
@@ -212,6 +240,64 @@ test('fixed archive button calls the preset ZIP installer flow with cancellable 
   assert.match(installer, /dl\.addEventListener\('click'/);
   assert.match(installer, /downloadAndInstallLr2Assets\(upd, \{ signal: presetAbort\.signal \}\)/);
   assert.match(installer, /cancelDownload\.addEventListener\('click', function \(\) \{ if \(presetAbort\) presetAbort\.abort\(\); \}\)/);
+});
+
+test('fresh defaults only run when neither native config file existed before asset install', () => {
+  const installer = appSource.slice(appSource.indexOf('function renderBootInstaller'), appSource.indexOf('function renderBootStart'));
+  assert.match(installer, /const freshProfile = !globalThis\.LR2Storage\.exists\('LR2files\/Config\/config\.xml'\)[\s\S]*?!globalThis\.LR2Storage\.exists\('LR2files\/Config\/openlr2-config\.xml'\)/);
+  assert.match(installer, /if \(freshProfile && globalThis\.LR2LauncherSettings[\s\S]*?applyFreshDefaults/);
+});
+
+test('free-up-space inventory is restricted to BMS, theme, and sound paths', () => {
+  const elements = new Map();
+  const element = () => ({
+    classList: { add() {}, remove() {}, toggle() {} },
+    addEventListener() {},
+  });
+  const appContext = {
+    globalThis: {},
+    window: { addEventListener() {} },
+    navigator: {},
+    location: { protocol: 'file:' },
+    document: {
+      getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+      addEventListener() {},
+    },
+    setTimeout, clearTimeout, console, URL, AbortController,
+  };
+  vm.runInNewContext(appSource, appContext);
+  const paths = new Map([
+    ['LR2files/BMS', { isDir: true }],
+    ['LR2files/BMS/pack', { isDir: true }],
+    ['LR2files/BMS/pack/chart.bms', { size: 20, isDir: false }],
+    ['LR2files/BMS/pack/sub/second.bme', { size: 8, isDir: false }],
+    ['LR2files/BMS/pack/sub', { isDir: true }],
+    ['LR2files/Theme', { isDir: true }],
+    ['LR2files/Theme/custom', { isDir: true }],
+    ['LR2files/Theme/custom/select.lr2skin', { size: 45, isDir: false }],
+    ['LR2files/Sound', { isDir: true }],
+    ['LR2files/Sound/fixture.lr2ss', { size: 12, isDir: false }],
+    ['LR2files/Config/config.xml', { size: 99, isDir: false }],
+    ['LR2files/Database/Score/player.db', { size: 999, isDir: false }],
+  ]);
+  const mockStorage = {
+    statInfo: path => paths.get(path) || null,
+    isDir: path => !!paths.get(path)?.isDir,
+    listDir: path => Array.from(paths.keys()).filter(key => {
+      const rest = key.startsWith(path + '/') ? key.slice(path.length + 1) : '';
+      return rest && !rest.includes('/');
+    }).map(key => key.slice(path.length + 1)),
+  };
+  appContext.globalThis.LR2Storage = mockStorage;
+  appContext.LR2Storage = mockStorage;
+  assert.deepEqual(mockStorage.listDir('LR2files/BMS'), ['pack']);
+  const inventory = (appContext.globalThis.LR2App || appContext.LR2App).storageInventory();
+  assert.deepEqual(Array.from(inventory, item => item.path), [
+    'LR2files/BMS/pack', 'LR2files/BMS/pack/chart.bms', 'LR2files/BMS/pack/sub',
+    'LR2files/BMS/pack/sub/second.bme', 'LR2files/Sound/fixture.lr2ss', 'LR2files/Theme/custom',
+  ]);
+  assert.equal(inventory.reduce((sum, item) => sum + item.size, 0), 121);
+  assert.ok(inventory.every(item => /^(?:LR2files\/BMS|LR2files\/Theme|LR2files\/Sound)\//.test(item.path)));
 });
 
 test('launcher update bumps matching service-worker cache and app version', () => {

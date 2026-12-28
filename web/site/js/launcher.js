@@ -5,7 +5,8 @@
 
   const fields = {
     main: [
-      { section: 'play', tag: 'hs', label: 'Hi speed', type: 'number', def: 100, min: 10, max: 990, step: 1 },
+      { section: 'play', tag: 'hs', label: 'Hi speed', type: 'number', def: 150, min: 10, max: 990, step: 1 },
+      { section: 'play', tag: 'bga', label: 'BGA display', type: 'select', def: 3, options: [[0, 'Off'], [1, 'On'], [2, 'Auto'], [3, 'Expand']] },
       { section: 'play', tag: 'hsmin', label: 'Minimum hi speed', type: 'number', def: 10, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'hsmax', label: 'Maximum hi speed', type: 'number', def: 900, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'hsmargin', label: 'Hi speed adjustment step', type: 'number', def: 10, min: 1, max: 100, step: 1 },
@@ -38,7 +39,7 @@
     ],
     openlr2: [
       { section: 'system', tag: 'resolution', label: 'Fallback skin resolution', type: 'select', def: 0, options: [[0, 'SD · 640×480'], [1, 'HD · 1280×720'], [2, 'Full HD · 1920×1080']] },
-      { section: 'play', tag: 'hstype', label: 'Hi speed fix', type: 'select', def: 0, options: [[0, 'Off'], [1, 'Max BPM'], [2, 'Min BPM'], [3, 'Average BPM'], [4, 'Constant'], [5, 'Main BPM']] },
+      { section: 'play', tag: 'hstype', label: 'Hi speed fix', type: 'select', def: 3, options: [[0, 'Off'], [1, 'Max BPM'], [2, 'Min BPM'], [3, 'Average BPM'], [4, 'Constant'], [5, 'Main BPM']] },
       { section: 'play', tag: 'gaugeautoshift', label: 'Gauge Auto Shift', type: 'select', def: 0, options: [[0, 'Off'], [1, 'On']] },
       { section: 'play', tag: 'lift', label: 'Lift amount', type: 'number', def: 0, min: 0, max: 100, step: 1 },
       { section: 'play', tag: 'lifttype', label: 'Lift', type: 'select', def: 0, options: [[0, 'Off'], [1, 'On']] },
@@ -207,6 +208,16 @@
       // same-size update in the same MEMFS timestamp tick is still mirrored.
       if (storage.markDirty) storage.markDirty(paths[i]);
     }
+  }
+  async function applyFreshDefaults(module, storage) {
+    const docs = await readConfig(storage);
+    const values = readValues(docs.config, docs.openlr2);
+    values['play.hs'] = '150';
+    values['play.bga'] = '3';
+    values['play.hstype'] = '3';
+    const updated = applyValues(docs.config, docs.openlr2, values);
+    saveConfig(module, storage, updated);
+    return storage.persist();
   }
 
   function createSettingsSaveQueue(saveSnapshot, onState) {
@@ -384,5 +395,5 @@
     }, { wide: true });
   }
 
-  globalThis.LR2LauncherSettings = { fields, skinTags, isGeckoEngine, readTag, readPaths, writeTag, writePaths, readValues, applyValues, clampField, saveConfig, createSettingsSaveQueue, open };
+  globalThis.LR2LauncherSettings = { fields, skinTags, isGeckoEngine, readTag, readPaths, writeTag, writePaths, readValues, applyValues, clampField, saveConfig, applyFreshDefaults, createSettingsSaveQueue, open };
 })();

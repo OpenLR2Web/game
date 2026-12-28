@@ -772,9 +772,13 @@
           const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
           const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
           const levelNumber = String(nativeNumericLevel(levelText));
+          const rawJudge = e.judge != null ? e.judge : e.rank;
+          const hasJudge = rawJudge != null && String(rawJudge).trim() !== '' && Number.isInteger(Number(rawJudge));
+          const judge = hasJudge && Number(rawJudge) >= 0 && Number(rawJudge) <= 3
+            ? String(Number(rawJudge)) : '-1';
           if (!placeholders.has(md5)) placeholders.set(md5, [
             md5, clean(e.title), clean(e.artist || ''), clean(e.genre || ''), levelNumber,
-            String(Number(table.mode) === 14 ? 14 : 7),
+            String(Number(table.mode) === 14 ? 14 : 7), judge,
           ].join('\t'));
         }
         if (hashes.size > 0) {
@@ -795,7 +799,7 @@
     // Native imports a fallback row only when its own database has no real
     // chart. Browser-imported files can exist outside its jukebox roots, so
     // include them too. Play resolves the exact MD5 to the local file.
-    const placeholderText = ['#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8', ...placeholders.values()].join('\r\n') + '\r\n';
+    const placeholderText = ['#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8', ...placeholders.values()].join('\r\n') + '\r\n';
     storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-placeholders.tsv', new TextEncoder().encode(placeholderText));
     await storage().persist();
     // Native LR2 reads this file on startup; do not force a reload here.

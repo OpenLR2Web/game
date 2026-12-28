@@ -31,6 +31,7 @@ parser.add_argument(
     default=Path(os.environ["PLAYWRIGHT_CHROMIUM"]) if os.environ.get("PLAYWRIGHT_CHROMIUM") else None,
     help="sandboxed Chromium executable (defaults to system chromium)",
 )
+parser.add_argument("--browser", choices=["chromium", "firefox"], default="chromium")
 parser.add_argument(
     "--menu-tests", action="store_true",
     help="click the stock native key-config and skin/sound menu entries and capture their scenes",
@@ -875,7 +876,7 @@ def run(page, url, archive):
             # checks all placeholder rows and all table folder commands before
             # any reload or synthetic on-Play download can mask import issues.
             all_pending_rows = songs.execute(
-                "select hash,title,artist,genre,path,level from song where path like 'OPENLR2_TABLE_PENDING/%' order by hash"
+                "select hash,title,artist,genre,path,level,judge from song where path like 'OPENLR2_TABLE_PENDING/%' order by hash"
             ).fetchall()
             expected_fixture = json.loads((Path(__file__).parent / "fixtures/normal1-table33-metadata.json").read_text(encoding="utf-8"))
             expected_by_hash = {row["md5"]: row for row in expected_fixture["data"]}
@@ -888,6 +889,7 @@ def run(page, url, archive):
                 require(row[1] == expected["title"], f"native title mismatch/corruption for {row[0]}")
                 require(row[2] == expected.get("artist", ""), f"native artist mismatch/corruption for {row[0]}")
                 require(row[3] == expected.get("genre", ""), f"unknown placeholder genre was not blank for {row[0]}")
+                require(row[6] == -1, f"missing placeholder judge was not represented as unknown for {row[0]}")
             result["normal1_native_placeholder_count"] = len(normal1_rows)
             result["all_native_placeholder_count"] = len(all_pending_rows)
             result["normal1_distinct_titles"] = len({row[1] for row in normal1_rows})
@@ -1464,10 +1466,13 @@ try:
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         result["stage"] = "browser"
-        browser = pw.chromium.launch(
-            executable_path=str(args.chromium) if args.chromium else shutil.which("chromium"),
-            chromium_sandbox=True,
-        )
+        if args.browser == "firefox":
+            browser = pw.firefox.launch()
+        else:
+            browser = pw.chromium.launch(
+                executable_path=str(args.chromium) if args.chromium else shutil.which("chromium"),
+                chromium_sandbox=True,
+            )
         page = browser.new_page()
         try:
             run(

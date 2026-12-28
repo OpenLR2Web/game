@@ -68,10 +68,10 @@ for (let index = 0; index < folderFiles.length; index++) {
 }
 const tsv = new TextDecoder('utf-8', { fatal:true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
 const lines = tsv.trimEnd().split('\r\n');
-assert.equal(lines[0], '#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8');
+assert.equal(lines[0], '#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8');
 assert.equal(lines.length - 1, 634);
 const placeholders = new Map(lines.slice(1).map(line => {
-  const cells = line.split('\t'); assert.equal(cells.length, 6); return [cells[0], cells];
+  const cells = line.split('\t'); assert.equal(cells.length, 7); return [cells[0], cells];
 }));
 assert.equal(placeholders.size, 634);
 for (const entry of fixture.data) {
@@ -80,6 +80,7 @@ for (const entry of fixture.data) {
   assert.equal(cells[1], entry.title);
   assert.equal(cells[2], entry.artist || '');
   assert.equal(cells[3], '', 'Normal 1 has no source genre metadata');
+  assert.equal(cells[6], '-1', 'Normal 1 has no source judge metadata');
 }
 const unicode = fixture.data.find(x => x.title === '雨上がりの陽');
 assert.deepEqual(Array.from(placeholders.get(unicode.md5).slice(1, 4)),
@@ -102,5 +103,5 @@ const offlineTitles = Array.from(offline.files.keys()).filter(p => p.startsWith(
   .map(p => new TextDecoder().decode(offline.files.get(p)).match(/^#TITLE (.+)$/m)[1]);
 assert.deepEqual(offlineTitles, ['☆1','☆2','☆3','☆4','☆5','☆6','☆7','☆8','☆9','☆10','☆11','☆12','☆13','☆X']);
 const regenerated = new TextDecoder('utf-8', { fatal:true }).decode(offline.files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
-assert.ok(regenerated.startsWith('#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8\r\n'));
+assert.ok(regenerated.startsWith('#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8\r\n'));
 console.log('Normal 1 metadata: 634 exact MD5s, 625 titles, 14 native levels, Unicode placeholders and v54 cache migration passed');

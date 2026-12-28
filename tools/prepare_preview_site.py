@@ -5,7 +5,7 @@ import json
 import shutil
 from pathlib import Path
 
-VERSION = "1.0.56"
+VERSION = "0.9.0"
 SUBPATH = f"preview-v{VERSION}"
 PUBLIC_FILES = (
     "OFL.txt",
@@ -99,6 +99,11 @@ def prepare(source, destination, version=VERSION):
         storage,
         "const CORS_PROXY_KEY = 'openlr2-web-cors-proxy-template-v1';",
         f"const CORS_PROXY_KEY = 'openlr2-web-preview-cors-proxy-template-v1:{version}';",
+    )
+    replace_once(
+        target / "js/gingerrush.js",
+        f"const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:{source_version}';",
+        f"const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:{version}';",
     )
     replace_once(
         target / "js/app.js",

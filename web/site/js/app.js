@@ -120,6 +120,8 @@
   // Boot / LR2 asset installer UI
   // -------------------------------------------------------------------
   function renderBootInstaller(message, kind) {
+    const freshProfile = !globalThis.LR2Storage.exists('LR2files/Config/config.xml') &&
+      !globalThis.LR2Storage.exists('LR2files/Config/openlr2-config.xml');
     bootEl.classList.remove('hidden');
     bootBody.innerHTML = '';
     const intro = document.createElement('p');
@@ -279,6 +281,10 @@
       err.textContent = '';
       try {
         await fn();
+        if (freshProfile && globalThis.LR2LauncherSettings && globalThis.LR2LauncherSettings.applyFreshDefaults) {
+          await globalThis.LR2LauncherSettings.applyFreshDefaults(state.Module, globalThis.LR2Storage);
+          setStatus('Fresh profile defaults set: BGA Expand, Average hi-speed fix, speed 150.');
+        }
         finish();
       } catch (e) {
         console.error(e);
@@ -317,8 +323,7 @@
     bootEl.classList.remove('hidden');
     bootBody.innerHTML = '';
     const p = document.createElement('p');
-    p.innerHTML = 'LR2 Beta 3 assets are installed in this browser.<br>' +
-      'Click the button below to enable audio and launch the original OpenLR2 engine.';
+    p.innerHTML = 'LR2 files are installed in this browser. Launch the original OpenLR2 engine to play.';
     bootBody.appendChild(p);
     const row = document.createElement('div');
     row.className = 'row';
@@ -327,14 +332,14 @@
     start.id = 'boot-start';
     start.style.fontWeight = 'bold';
     start.style.padding = '4px 18px';
-    start.textContent = 'START OPENLR2';
+    start.textContent = 'Launch game';
     row.appendChild(start);
     bootBody.appendChild(row);
     const note = document.createElement('div');
     note.className = 'note';
-    note.textContent =
-      'Controls: use the LR2 key configuration (default 1P: Z S X D C F V and LShift/LControl for scratch; arrows/Enter/Esc for menus). ' +
-      'Gamepads and arcade controllers are supported. F11 or the Fullscreen button toggles fullscreen.';
+    note.innerHTML = '<strong>First time playing</strong><br>' +
+      'Open Manage tables, enable a table, then select a chart and press Enter. Default 1P keys: Shift for scratch, then Z S X D C F V. ' +
+      'Use the arrow keys to adjust speed in game. Gamepads and arcade controllers also work.';
     bootBody.appendChild(note);
     start.addEventListener('click', function () {
       startEngine();
@@ -346,10 +351,17 @@
     if (btnInstall) {
       btnInstall.classList.toggle('hidden', state.assetsInstalled || state.engineStarted);
     }
-    for (const id of ['btn-bms', 'btn-tables', 'btn-ginger', 'btn-backup', 'btn-restore']) {
+    for (const id of ['btn-bms', 'btn-tables', 'btn-ginger', 'btn-backup', 'btn-restore', 'btn-free-space', 'btn-files']) {
       const b = $(id);
       if (b) b.disabled = !state.assetsInstalled && !state.engineStarted;
     }
+    const launch = $('btn-launch');
+    if (launch) {
+      launch.disabled = !state.assetsInstalled || state.engineStarted || state.booting;
+      launch.textContent = state.engineStarted ? 'Game running' : 'Launch game';
+    }
+    const existing = $('btn-existing-folder');
+    if (existing) existing.classList.toggle('hidden', typeof window.showDirectoryPicker !== 'function' || state.engineStarted);
     const settings = $('btn-settings');
     if (settings) settings.disabled = !state.Module;
   }
@@ -365,8 +377,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.56';
-        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.56';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.0';
+        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.0';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
@@ -468,10 +480,197 @@
     }
   }
 
+  function safeRelativePath(value) {
+    const clean = globalThis.LR2Storage.sanitizeArchivePath(String(value || ''));
+    if (!clean || clean.startsWith('/') || clean.split('/').some(function (part) { return part === '..' || part === '.'; })) return '';
+    return clean;
+  }
+
+  async function importExistingFolder() {
+    if (typeof window.showDirectoryPicker !== 'function') return;
+    let picked;
+    try { picked = await window.showDirectoryPicker({ mode: 'read' }); }
+    catch (e) { if (e && e.name === 'AbortError') return; throw e; }
+    let lr2 = picked;
+    if (String(picked.name || '').toLowerCase() !== 'lr2files') {
+      const entries = [];
+      for await (const entry of picked.values()) entries.push(entry);
+      lr2 = entries.find(function (entry) { return entry.kind === 'directory' && entry.name.toLowerCase() === 'lr2files'; });
+    }
+    if (!lr2 || lr2.kind !== 'directory') throw new Error('Choose an OpenLR2 folder that contains LR2files.');
+    const entries = [];
+    async function walk(dir, prefix, depth) {
+      if (depth > 32) throw new Error('Folder depth exceeds the safe import limit.');
+      for await (const child of dir.values()) {
+        const relative = prefix ? prefix + '/' + child.name : child.name;
+        const clean = safeRelativePath(relative);
+        if (!clean) continue;
+        if (child.kind === 'directory') await walk(child, clean, depth + 1);
+        else if (child.kind === 'file') {
+          const file = await child.getFile();
+          if (!/\.(?:exe|dll|sys)$/i.test(file.name)) entries.push({ relative: clean, file: file, size: file.size || 0 });
+        }
+        if (entries.length > 100000) throw new Error('This folder has too many files to import safely.');
+      }
+    }
+    await walk(lr2, '', 0);
+    const bytes = entries.reduce(function (sum, entry) { return sum + entry.size; }, 0);
+    const existing = entries.filter(function (entry) { return globalThis.LR2Storage.exists('LR2files/' + entry.relative); }).length;
+    if (!window.confirm('Import ' + entries.length + ' files (' + formatBytes(bytes) + ') from LR2files? ' +
+        existing + ' existing files will be kept.')) return;
+    let copied = 0, skipped = 0, copiedBytes = 0, lastYield = performance.now();
+    setStatus('Importing existing OpenLR2 folder…');
+    for (const entry of entries) {
+      const destination = 'LR2files/' + entry.relative;
+      if (globalThis.LR2Storage.exists(destination)) { skipped++; continue; }
+      const data = new Uint8Array(await entry.file.arrayBuffer());
+      globalThis.LR2Storage.writeFileAtomic(destination, data);
+      copied++; copiedBytes += data.byteLength;
+      if (performance.now() - lastYield > 35) {
+        setStatus('Importing OpenLR2 folder: ' + copied + ' / ' + entries.length + ' (' + formatBytes(copiedBytes) + ')');
+        await new Promise(function (resolve) { setTimeout(resolve, 0); });
+        lastYield = performance.now();
+      }
+    }
+    await globalThis.LR2Storage.persist();
+    state.assetsInstalled = globalThis.LR2Storage.hasRequiredAssets();
+    updateTopbar();
+    if (state.assetsInstalled) renderBootStart();
+    setStatus('Imported ' + copied + ' files; kept ' + skipped + ' existing files.');
+  }
+
+  function storageInventory() {
+    const storage = globalThis.LR2Storage;
+    const candidates = [];
+    function sizeOf(path) {
+      const info = storage.statInfo(path);
+      if (!info) return 0;
+      if (!info.isDir) return info.size;
+      return storage.listDir(path).reduce(function (total, name) { return total + sizeOf(path + '/' + name); }, 0);
+    }
+    function add(path, label, kind) {
+      const info = storage.statInfo(path);
+      if (info) candidates.push({ path: path, label: label, kind: kind, size: sizeOf(path) });
+    }
+    const bmsRoot = 'LR2files/BMS';
+    function scanBms(path) {
+      for (const name of storage.listDir(path)) {
+        const child = path + '/' + name;
+        if (storage.isDir(child)) {
+          add(child, 'BMS folder · ' + child.slice(bmsRoot.length + 1), 'song-folder');
+          scanBms(child);
+        } else if (/\.(?:bms|bme|bml|pms)$/i.test(name)) {
+          add(child, 'Chart file · ' + child.slice(bmsRoot.length + 1), 'chart');
+        }
+      }
+    }
+    scanBms(bmsRoot);
+    for (const root of ['LR2files/Theme', 'LR2files/Sound']) {
+      for (const name of storage.listDir(root)) {
+        const path = root + '/' + name;
+        if (storage.isDir(path)) add(path, (root.endsWith('/Theme') ? 'Skin folder · ' : 'Sound set folder · ') + name, 'skin-folder');
+        else if (/\.(?:lr2skin|lr2ss)$/i.test(name)) add(path, 'Skin or sound set · ' + name, 'skin-file');
+      }
+    }
+    return candidates.sort(function (a, b) { return a.path.localeCompare(b.path); });
+  }
+
+  function openStorageCleanupModal() {
+    openModal('Free up space', function (el) {
+      const candidates = storageInventory();
+      if (!candidates.length) {
+        el.innerHTML = '<p>No removable BMS charts or skin folders are stored in this browser profile.</p>';
+        return;
+      }
+      el.innerHTML = '<p>Choose BMS charts or folders and skins stored inside this browser profile. Score databases, replay files, configuration, and linked external folders are not included.</p>' +
+        '<div class="row"><button class="lr2btn" id="space-all">Select all listed items</button><button class="lr2btn" id="space-none">Clear selection</button></div>' +
+        '<div class="scrollbox" id="space-items"></div><p id="space-summary" aria-live="polite"></p><div class="error" id="space-error"></div>' +
+        '<div class="row"><button class="lr2btn" id="space-delete" disabled>Delete selected files</button></div>';
+      const list = el.querySelector('#space-items');
+      const checkboxes = [];
+      for (const item of candidates) {
+        const row = document.createElement('label');
+        row.className = 'storage-row';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = item.path;
+        box.dataset.bytes = String(item.size);
+        row.appendChild(box);
+        const text = document.createElement('span');
+        text.textContent = item.label;
+        row.appendChild(text);
+        const size = document.createElement('span');
+        size.className = 'storage-size';
+        size.textContent = formatBytes(item.size);
+        row.appendChild(size);
+        list.appendChild(row);
+        checkboxes.push(box);
+      }
+      const summary = el.querySelector('#space-summary');
+      const deleteButton = el.querySelector('#space-delete');
+      function selectedBytes(selected) {
+        return selected.reduce(function (total, box, index) {
+          const nested = selected.some(function (parent, parentIndex) {
+            return parentIndex !== index && box.value.startsWith(parent.value.replace(/\/$/, '') + '/');
+          });
+          return total + (nested ? 0 : Number(box.dataset.bytes || 0));
+        }, 0);
+      }
+      function update() {
+        const selected = checkboxes.filter(function (box) { return box.checked; });
+        const bytes = selectedBytes(selected);
+        summary.textContent = selected.length + ' items selected · ' + formatBytes(bytes) + ' estimated space';
+        deleteButton.disabled = selected.length === 0;
+      }
+      for (const box of checkboxes) box.addEventListener('change', update);
+      el.querySelector('#space-all').addEventListener('click', function () { checkboxes.forEach(function (box) { box.checked = true; }); update(); });
+      el.querySelector('#space-none').addEventListener('click', function () { checkboxes.forEach(function (box) { box.checked = false; }); update(); });
+      deleteButton.addEventListener('click', async function () {
+        const selected = checkboxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+        if (!selected.length) return;
+        const paths = selected.filter(function (path) {
+          return /^(?:LR2files\/BMS|LR2files\/Theme|LR2files\/Sound)\//.test(path);
+        }).filter(function (path, index, all) {
+          return !all.some(function (parent, parentIndex) { return parentIndex !== index && path.startsWith(parent.replace(/\/$/, '') + '/'); });
+        });
+        if (!paths.length) return;
+        const bytes = selectedBytes(checkboxes.filter(function (box) { return box.checked; }));
+        if (!window.confirm('Delete ' + paths.length + ' selected stored paths (' + formatBytes(bytes) + ' estimated)? This cannot be undone.')) return;
+        deleteButton.disabled = true;
+        try {
+          for (const path of paths) globalThis.LR2Storage.removeRecursive(path);
+          await globalThis.LR2Storage.persist();
+          if (globalThis.LR2Tables) globalThis.LR2Tables.invalidateScanCache();
+          setStatus('Removed ' + paths.length + ' stored paths (' + formatBytes(bytes) + ' estimated).');
+          openStorageCleanupModal();
+        } catch (e) {
+          el.querySelector('#space-error').textContent = 'Delete failed: ' + (e && e.message ? e.message : String(e));
+          deleteButton.disabled = false;
+        }
+      });
+      update();
+    });
+  }
+
   // -------------------------------------------------------------------
   // Top bar actions
   // -------------------------------------------------------------------
   function wireTopbar() {
+    $('btn-launch').addEventListener('click', function () {
+      if (globalThis.LR2Storage.hasRequiredAssets()) startEngine();
+      else {
+        bootEl.classList.remove('hidden');
+        renderBootInstaller('', '');
+      }
+    });
+    $('btn-existing-folder').addEventListener('click', function () {
+      importExistingFolder().catch(function (e) {
+        openModal('Import existing OpenLR2 folder', function (el) {
+          el.innerHTML = '<p class="error">' + escapeHtml(e && e.message ? e.message : String(e)) + '</p>';
+        });
+      });
+    });
+    $('btn-free-space').addEventListener('click', openStorageCleanupModal);
     const btnInstall = $('btn-install');
     if (btnInstall) btnInstall.addEventListener('click', function () {
       bootEl.classList.remove('hidden');
@@ -835,6 +1034,9 @@
     escapeHtml,
     showFilePicker,
     importFiles: openImportFilesModal,
+    importExistingFolder,
+    openStorageCleanupModal,
+    storageInventory,
     get module() { return state.Module; },
     get engineStarted() { return state.engineStarted; },
     get assetsInstalled() { return state.assetsInstalled; },

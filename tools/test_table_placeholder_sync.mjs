@@ -13,6 +13,7 @@ const manifest = {
     levels: [{ name: '☆1', entries: [
       { md5: installed, title: 'Local silent fixture', artist: 'Fixture', level: '☆1' },
       { md5: missing, title: '雨上がりの陽', artist: 'Yu-dachi (BGI:佐藤 塩)', level: '☆1' },
+      { md5: '33333333333333333333333333333333', title: 'Known judge fixture', level: '☆1', judge: 3 },
     ] }],
   }],
 };
@@ -51,12 +52,14 @@ assert.match(folder, new RegExp(installed));
 assert.match(folder, new RegExp(missing));
 const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
 const rows = utf8Text.trim().split('\r\n');
-assert.equal(rows[0], '#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8');
-assert.equal(rows.length, 3);
+assert.equal(rows[0], '#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8');
+assert.equal(rows.length, 4);
 assert.equal(rows[1].split('\t')[0], installed, 'locally imported charts still need a native fallback row');
 const columns = rows[2].split('\t');
 assert.equal(columns[0], missing);
 assert.equal(columns[1], '雨上がりの陽');
 assert.equal(columns[2], 'Yu-dachi (BGI:佐藤 塩)');
 assert.equal(columns[3], '', 'unknown placeholder genre stays blank');
+assert.equal(columns[6], '-1', 'missing chart judge metadata is represented as unknown');
+assert.equal(rows[3].split('\t')[6], '3', 'known source judge metadata is preserved');
 console.log('native table placeholder export: synthetic checks passed');

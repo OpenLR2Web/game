@@ -1,111 +1,43 @@
-# OpenLR2
+# OpenLR2 Web
 
-Rewritten source code of BMS player Lunatic Rave 2. Project started in January 2021.
-Original code accessible at [LR2Beta3-v100201](https://github.com/GOMazk/OpenLR2/tree/LR2Beta3-v100201)
+OpenLR2 Web runs the original OpenLR2 rhythm game engine in a browser through WebAssembly. The engine is based on [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), a rewrite of Lunatic Rave 2 Beta 3. The browser release line is 0.9.0.
 
-## Open source?
+## Play
 
-After the closure of LR2IR, the project has been made public.
+Open the launcher, import LR2 files you are entitled to use, and choose **Launch game**. Game content is not included in this repository. The launcher accepts a local LR2 archive or an existing OpenLR2 folder. It stores imported files in the browser profile and does not execute Windows programs from archives.
 
-## Installation
+Use **Manage tables** to choose difficulty tables. In the game, open TABLES, select a table and chart, then press Enter. The default 1P setup uses Shift for scratch and Z, S, X, D, C, F, V for the seven keys. Arrow keys change hi-speed during play. Key configuration remains available in the native game.
 
-- Download unmodified Lunatic Rave 2 beta3 100201 [archive.org Download](
-https://web.archive.org/web/20190802100906/http://www.dream-pro.info/~lavalse/LR2IR/search.cgi?mode=download)
+**Import skin archive** installs user-provided skins into LR2files/Theme. **Free up space** lists stored BMS chart files and folders, skins, and sound sets before deletion. The confirmation step limits deletion to the selected files inside this browser profile; score and configuration files are kept separately. Use **Advanced → Backup** before moving or clearing a profile.
 
-- Place the OpenLR2 executable in the root folder of your freshly downloaded LR2. You can also optionally replace the original LR2body.exe.
+Each preview or deployment path has separate browser storage. Existing saves do not move between the old dokishep.github.io origin and openlr2web.github.io. To move data, export a backup from the old app, open the new app, and use Advanced → Restore. Review the restore summary before applying it; the game does not silently copy or replace another profile.
 
-> [!CAUTION]
-> OpenLR2 uses the same score DB as the original LR2.
->
-> To avoid data corruption, it's generally recommended to have a fresh LR2 directory, or use the "-ns" flag.
->
-> Backing up your "LR2files\Database\Score\" folder is highly recommended.
+## Build and test
 
-> [!NOTE]
-> Existing song.db will be refreshed on first OpenLR2 launch.
-> That is normal.
-> This is needed because LR2 didn't account for leap year days in database timestamps.
+The source build uses Emscripten 7.0.5, CMake, and Ninja:
 
-## New Features
-
-- Proper fullscreen support – The game doesn't crash on Alt+Tab or when toggling window mode with F4 in-game.
-- Gauge Auto Shift (GAS) – Changes the gauge to the easier one automatically if you failed on the selected one. You can access GAS options in MANIAC OPTIONS by pressing F2 in-game and going to the 3rd page using the arrow keys.
-- Native fast/slow support
-- Quick restart – Lets you restart the chart without going to result screen. Press both Start and Select, then quickly release and press either Start for a new random, or Select for the same random you had before.
-- MainBPM Hi-Speed Fix – Hi-Speed anchor is set at the most prevalent BPM in the chart.
-- UTF-8 support – Essentially means you don't need to change the locale in Windows settings to play.
-- Frame Limiter - Replace vSync, which has a problem with tickrate.
-- Unrandomizer - Input '/random 1357246' or any number you want into search bar.
-  You can also use b, w, or x for blue, white, or any columns respectively, like '/random 1bxxxww'.
-  Input '/random 0' to reset the unrandomizer.
-  Input '/random last' to use random from the last play/replay.
-- Mordern BMS command support ([Document](new_command(bms).md))
-  * Base62 support – support more keysounds on some newer charts that require them.
-- New skin command support  ([Document](new_command(skin).md))
-
-## How do I use HD skins with OpenLR2?
-
-<img width="441" height="64" alt="image" src="https://github.com/user-attachments/assets/30f21a53-aa14-430b-ae74-9a11c62f3c49" />
-
-- Add the corresponding #RESOLUTION under #INFORMATION in your .lr2skin files for each of the game scenes (music select, decide, play, result, course result...) Refer to the image above as an example.
-
-- You can also set default resolution in "LR2files/Config/openlr2-config.xml" (0:SD 1:HD 2:FHD). Every option in that file is listed in [openlr2-config.md](docs/openlr2-config.md).
-
-## Third party tools
-- Launcher (partial support OpenLR2)
-  
-  [lr2-launcher](https://github.com/SayakaIsBaka/lr2-launcher) (recommended)
-
-  [LR2Nexus](https://github.com/Unengine/LR2Nexus)
-
-
-- Score importer
-  
-  [BokutachiToOpenLR2ScoreImporter](https://github.com/Unengine/BokutachiToOpenLR2ScoreImporter)
-
-- Skin Editor
-
-  [LR2SkinEditor](https://github.com/GOMazk/LR2SkinEditor) (AI slop)
-
-## Known issues
-
-- score save issue on NONSTOP MIX
-- readme left click scroll is faster than original (not important)
-
-# For developers
-
-## Building
-
-Open the project folder in Visual Studio.
-It will automatically pick up the CMake project.
-
-Alternatively, use the .sln build. Open the `OpenLR2.sln` file in Visual Studio. ([you need vcpkg installed](https://devblogs.microsoft.com/cppblog/vcpkg-is-now-included-with-visual-studio/))
-
-### Linux
-
-Only provided for development purposes, not for use in production.
-
-```bash
-make -C ./dep/dxlib-for-linux/DxLib clean
-CXXFLAGS=$(pkg-config --cflags opusfile) make -C ./dep/dxlib-for-linux/DxLib -j$(nproc)
-rm -rf build
-cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=1
-cmake --build build -j$(nproc)
+```sh
+tools/build_web.sh build-web
 ```
 
-## Libraries (you don't need to get these)
+For the repeatable native browser pipeline, install Node.js 20+, Python 3.11+, Playwright Chromium, FFmpeg, and Emscripten 7.0.5 as documented in [Browser testing](docs/web/BROWSER_TESTING.md), then run:
 
-- DxLib 3.01a => 3.24f (custom old dxa) – currently using custom dxlib to read dxa files.
-- FMODex 4.13.4(080401) => FMOD 2.3.10
-- SQLite 3.6.7
-- tinyxml
-- md5.c, md5.h
-  from https://github.com/Zunawe/md5-c. not in original LR2 but to save time I used this.
+```sh
+tools/test_browser.sh "" browser-smoke-results
+```
 
-## Ghidra archive (decompiler file)
-https://drive.google.com/file/d/1yruE-PLypH40WMsl-zNi2l6uWkoe360u/view?usp=sharing
+The pipeline generates original flat-color geometry and silent fixtures. It does not retrieve or bundle songs, charts, skins, or other user assets.
 
-# Thanks to
+## Development
 
-- .red who wrote lr2skin specification
-- All contributors
+The project uses CMake. On Windows, open the root folder in Visual Studio or use `OpenLR2.sln` with vcpkg installed. Linux builds are for development; follow the Linux commands in [Browser testing](docs/web/BROWSER_TESTING.md) and the Emscripten script above for the web target.
+
+Browser platform code lives under `web/platform/`; the launcher and browser integrations live in `web/site/`. The launcher uses the native LR2 config and database formats. Keep user profiles, imported media, and generated test fixtures out of runtime deployments.
+
+## Credits and licenses
+
+- OpenLR2 engine and original LR2 work: [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), Lunatic Rave 2 Beta 3, and the contributors credited in the upstream project. The original LR2 skin specification was written by .red.
+- The browser runtime includes third-party libraries and decoder components. Their licenses and source/relink notices are distributed beside the relevant files under `web/site/vendor/`; preserve them in builds and deployments.
+- OpenLR2 also uses DxLib, FMOD, SQLite, tinyxml, and md5-c; see upstream notices and vendored license files for their terms.
+
+OpenLR2 uses the LR2 score database format. Back up score data before importing an existing library or restoring a profile.

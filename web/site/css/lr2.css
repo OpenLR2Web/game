@@ -55,6 +55,31 @@ html, body {
 #topbar button:active, .lr2btn:active { border-top-color: #2b3e56; border-left-color: #2b3e56; background: #121a26; }
 #topbar button:disabled, .lr2btn:disabled { color: #5d6c7c; border-color: #2c3948; cursor: default; background: #121820; }
 #topbar .spacer { flex: 1 1 auto; }
+#advanced-actions { position: relative; flex: 0 0 auto; }
+#advanced-actions > summary {
+  list-style: none;
+  cursor: pointer;
+  height: 22px;
+  padding: 2px 8px;
+  background: #1a2432;
+  color: #cfe2f5;
+  border: 1px solid #46607e;
+}
+#advanced-actions > summary::-webkit-details-marker { display: none; }
+#advanced-actions[open] > summary { background: #263a54; color: #fff; }
+.advanced-menu {
+  position: absolute;
+  right: 0;
+  top: 25px;
+  z-index: 20;
+  min-width: 145px;
+  padding: 4px;
+  border: 1px solid #46607e;
+  background: #10161f;
+  display: grid;
+  gap: 3px;
+}
+.advanced-menu button { width: 100%; text-align: left; }
 #status {
   color: #8fb5d6;
   overflow: hidden;
@@ -196,9 +221,14 @@ html, body {
 .list .item:hover { background: #172839; }
 .list .item.active { background: #23405f; color: #fff; }
 .scrollbox { max-height: 55vh; overflow: auto; }
+.storage-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-bottom: 1px solid #263646; }
+.storage-row:nth-child(even) { background: #101926; }
+.storage-row input { flex: 0 0 auto; }
+.storage-row span:nth-child(2) { flex: 1 1 auto; overflow-wrap: anywhere; }
+.storage-size { color: #9bb4cb; white-space: nowrap; }
 .kv { display: flex; gap: 8px; margin: 2px 0; }
 .kv .k { color: #8ca3b8; min-width: 96px; }
-#boot .panel { width: 520px; }
+#boot .panel { width: min(720px, calc(100% - 32px)); }
 #boot .title-logo {
   font-size: 26px;
   font-weight: bold;
@@ -208,3 +238,9 @@ html, body {
   margin-bottom: 4px;
 }
 #boot .sub { color: #7fb6de; margin-bottom: 12px; }
+@media (max-width: 760px) {
+  #topbar { overflow: visible; }
+  #topbar .brand { display: none; }
+  #topbar button { padding-left: 5px; padding-right: 5px; }
+  #status { max-width: 22vw; }
+}

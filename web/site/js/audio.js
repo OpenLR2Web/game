@@ -420,7 +420,7 @@
     if (activeLegacyAudioWorkers >= maxLegacyAudioWorkers) return null;
     let worker;
     try {
-      worker = new Worker(new URL('js/legacy_audio_worker.js?v=1.0.56', document.baseURI));
+      worker = new Worker(new URL('js/legacy_audio_worker.js?v=0.9.0', document.baseURI));
     } catch (e) { return null; }
     activeLegacyAudioWorkers++;
     const copy = arrayBuffer.slice(0);

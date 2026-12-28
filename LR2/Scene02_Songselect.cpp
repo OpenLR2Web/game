@@ -25,6 +25,7 @@
 #include <emscripten.h>
 #include "../web/platform/src/web_preview_schedule.h"
 extern "C" void web_await_next_frame(int presentCurrent);
+extern "C" void web_capture_frame();
 extern "C" unsigned int web_preview_input_serial(void);
 
 EM_JS(int, web_table_native_start, (const char* hash), {
@@ -1955,6 +1956,9 @@ static void ThreadProc_LoadPreview(game *g) {
 		g->gameplay.previewStatus = 0;
 		return;
 	}
+	// Keep one stable select frame during preview work. The ordinary frame
+	// path avoids a full backbuffer copy and synchronous GL error query.
+	web_capture_frame();
 #endif
 
 	meta = g->sSelect.metaSelected;
@@ -3149,6 +3153,7 @@ int ProcI_Select(game *g, sqlite3 *sql) {
 
 	if (g->config.select.isPreview) {
 		if (GetTimeLapse(11, &g->timer1) >= 500.0 && g->gameplay.previewStatus == 0 &&
+				IsFileExist(g->sSelect.bmsList[g->sSelect.cur_song].filepath) &&
 				g->sSelect.bmsList[g->sSelect.cur_song].keymode >= 5 &&
 				g->sSelect.bmsList[g->sSelect.cur_song].courseStageCount == 0 &&
 				(!g->gameplay.hThreadPreview.valid() ||
