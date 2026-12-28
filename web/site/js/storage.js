@@ -1340,7 +1340,7 @@
     const lower = String(filename || '').toLowerCase();
     const baseName = sanitizeFolderName(filename || 'package');
     // Extract to a temporary folder first, then move into BMS/<name> only after success.
-    const tmpDir = 'LR2files/BMS/.import_' + baseName + '_' + Date.now();
+    const tmpDir = IMPORTED_BMS_ROOT + '/.import_' + baseName + '_' + Date.now();
     const res = await extractArchive(arrayBuffer, lower, {
       destDir: tmpDir,
       stripRoot: false,
@@ -1348,7 +1348,7 @@
     });
     // Determine actual folder structure: if archive had a single top-level dir and
     // no bms files directly at tmp root, strip that level when moving.
-    const destDir = 'LR2files/BMS/' + baseName;
+    const destDir = IMPORTED_BMS_ROOT + '/' + baseName;
     const entries = listDir(tmpDir);
     let sourceRoot = tmpDir;
     if (entries.length === 1 && isDir(tmpDir + '/' + entries[0])) {
@@ -1430,13 +1430,14 @@
   // BMS library scan + MD5 cache (used by difficulty tables)
   // ---------------------------------------------------------------------
   const SCAN_CACHE_FILE = '.openlr2-web/chart-hashes.json';
+  const IMPORTED_BMS_ROOT = 'LR2files/BMS';
   const BMS_EXT = /\.(bms|bme|bml|pms|bmson)$/i;
   const SCAN_YIELD_CHECK_EVERY = 25;
   const SCAN_MAX_FILES_PER_SLICE = 100;
   const SCAN_SLICE_BUDGET_MS = 8;
 
   function configuredJukeboxRoots() {
-    const fallback = ['LR2files/BMS'];
+    const fallback = [IMPORTED_BMS_ROOT];
     let xml;
     try { xml = new TextDecoder('shift_jis').decode(readFile('LR2files/Config/config.xml')); }
     catch (e) { return fallback; }
@@ -1484,7 +1485,9 @@
     const cache = loadScanCache();
     const results = new Map(); // md5 -> {path, size, mtime, sha256?}
     const seen = new Set();
-    const bmsRoots = configuredJukeboxRoots();
+    // Archives imported by the browser belong to its library even if the
+    // native jukebox shows only table folders or custom song locations.
+    const bmsRoots = new Set([...configuredJukeboxRoots(), IMPORTED_BMS_ROOT]);
     const files = [];
     const walked = new Set();
     async function walk(dir) {

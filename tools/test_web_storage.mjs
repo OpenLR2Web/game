@@ -868,3 +868,15 @@ test('CP932 launcher config paths decode and scan Japanese roots', async () => {
   const md5 = crypto.createHash('md5').update(chart).digest('hex');
   assert.equal(storage.findChartByHash(md5, indexed).path, 'LR2files/日本語 Path/space chart.bms');
 });
+
+test('browser-imported charts are discoverable with a table-only jukebox', async () => {
+  const storage = await loadStorage();
+  const config = '<config><jukebox><path>LR2files/CustomFolder/TABLES/</path></jukebox></config>';
+  storage.writeFile('LR2files/Config/config.xml', new TextEncoder().encode(config));
+  const chart = Buffer.from('#TITLE Imported Silent Fixture\n#BPM 120\n#00111:01\n');
+  storage.writeFile('LR2files/BMS/imported/chart.bms', chart);
+  const digest = crypto.createHash('md5').update(chart).digest('hex');
+  const charts = await storage.scanCharts();
+  assert.equal(charts.get(digest).path, 'LR2files/BMS/imported/chart.bms');
+  assert.equal(new TextDecoder().decode(storage.readFile('LR2files/Config/config.xml')), config);
+});
