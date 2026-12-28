@@ -270,14 +270,18 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     # This synthetic profile points the native jukebox at the imported table
     # folder, so the actual canvas flow does not depend on BMS-folder sorting.
     navigation = []
-    for attempt in range(6):
+    # The engine may restore its current row on either configured root. Step
+    # once in each direction to land on the isolated TABLES root, then follow
+    # the visible table folder and level folder with Enter.
+    navigation_keys = ["ArrowUp", "ArrowDown", "Enter", "Enter", "Enter", "Enter"]
+    for attempt, key in enumerate(navigation_keys):
         before = json.loads(read(page, "nowstate.json"))
-        page.keyboard.press("Enter", delay=150)
+        page.keyboard.press(key, delay=150)
         page.wait_for_timeout(1000)
         if any(e["type"] == "lookup" for e in test_state()["events"]):
             break
         state = json.loads(read(page, "nowstate.json"))
-        navigation.append({"before": before, "after": state})
+        navigation.append({"key": key, "before": before, "after": state})
         require(state["state"] == "select", f"native table navigation left song select: {state}")
     else:
         result["table_navigation_states"] = navigation
