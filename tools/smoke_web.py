@@ -234,7 +234,10 @@ def run_native_table_play(page, logs, result, out, table_md5):
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) button:not([hidden])", timeout=10000)
     page.screenshot(path=out / "table-download-cancel-pending.png")
     page.locator("#lr2-native-table-download button").click()
-    page.wait_for_function("document.querySelector('.lr2-native-table-download-label')?.textContent.includes('cancelled')", timeout=10000)
+    # Native polling can clear the terminal UI label within one frame. Verify
+    # the actual AbortSignal event from the controlled fetch and the native
+    # status reset instead of racing the short-lived message text.
+    page.wait_for_function("window.__nativeTableTest.events.some(e=>e.type==='abort'&&e.variant==='cancel')", timeout=10000)
     result["table_cancel_ui"] = page.locator(".lr2-native-table-download-label").text_content()
     result["table_cancel_events"] = test_state()["events"]
     page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", table_md5, timeout=10000)
