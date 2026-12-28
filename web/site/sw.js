@@ -1,6 +1,6 @@
 // OpenLR2 Web service worker: static app-shell caching for offline play.
 // Bump CACHE_NAME together with version.json when app files change.
-const CACHE_NAME = 'openlr2-web-1.0.52';
+const CACHE_NAME = 'openlr2-web-1.0.54';
 const ROOT_CACHE_PREFIX = 'openlr2-web-';
 const PREVIEW_CACHE_PREFIX = 'openlr2-web-preview-';
 const ASSETS = [
@@ -10,21 +10,21 @@ const ASSETS = [
   'icon.svg',
   'version.json',
   'css/lr2.css',
-  'js/app.js?v=1.0.52',
+  'js/app.js?v=1.0.54',
   'js/perf.js',
   'js/input.js',
   'js/audio.js',
-  'js/movie.js?v=1.0.52',
-  'js/legacy_mpeg_decoder.js?v=1.0.52',
-  'js/legacy_mpeg_decoder.wasm?v=1.0.52',
-  'js/legacy_mpeg_worker.js?v=1.0.52',
-  'js/legacy_av_decoder.js?v=1.0.52',
-  'js/legacy_av_decoder.wasm?v=1.0.52',
-  'js/legacy_av_worker.js?v=1.0.52',
-  'js/legacy_audio_worker.js?v=1.0.52',
+  'js/movie.js?v=1.0.54',
+  'js/legacy_mpeg_decoder.js?v=1.0.54',
+  'js/legacy_mpeg_decoder.wasm?v=1.0.54',
+  'js/legacy_mpeg_worker.js?v=1.0.54',
+  'js/legacy_av_decoder.js?v=1.0.54',
+  'js/legacy_av_decoder.wasm?v=1.0.54',
+  'js/legacy_av_worker.js?v=1.0.54',
+  'js/legacy_audio_worker.js?v=1.0.54',
   'js/md5.js',
-  'js/storage.js?v=1.0.52',
-  'js/launcher.js?v=1.0.52',
+  'js/storage.js?v=1.0.54',
+  'js/launcher.js?v=1.0.54',
   'js/tables.js',
   'js/gingerrush.js',
   'vendor/fflate.js',
@@ -32,9 +32,9 @@ const ASSETS = [
   'vendor/7z-wasm.wasm',
   'vendor/ffmpeg.LICENSE.txt',
   'vendor/ffmpeg-source.txt',
-  'openlr2.js?v=1.0.52',
-  'openlr2.wasm?v=1.0.52',
-  'openlr2.data?v=1.0.52',
+  'openlr2.js?v=1.0.54',
+  'openlr2.wasm?v=1.0.54',
+  'openlr2.data?v=1.0.54',
 ];
 
 self.addEventListener('install', function (event) {

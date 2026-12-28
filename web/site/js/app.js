@@ -358,8 +358,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.52';
-        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.52';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=1.0.54';
+        if (path.endsWith('.data')) return 'openlr2.data?v=1.0.54';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
@@ -414,17 +414,17 @@
     setStatus('Starting OpenLR2...');
     await new Promise(r => setTimeout(r, 30));
     try {
-      // Seed public table metadata and missing-chart placeholders before the
-      // native engine opens song.db. This fetches metadata only; packages are
-      // retrieved later only after an explicit Play on a missing table chart.
+      // Seed only the user's selected public table metadata and missing-chart
+      // placeholders before the native engine opens song.db. Unselected table
+      // data is never requested; chart packages still require explicit Play.
       if (globalThis.LR2Tables && globalThis.LR2Tables.ensureCatalogTables) {
         try {
           const tableCatalog = await globalThis.LR2Tables.ensureCatalogTables(function (p) {
-            if (p.done < p.total) setStatus('Caching public table metadata: ' + p.done + ' / ' + p.total);
+            if (p.done < p.total) setStatus('Caching selected table metadata: ' + p.done + ' / ' + p.total);
             else setStatus('Preparing native table wheel…');
           });
           if (tableCatalog.failed && tableCatalog.failed.length) {
-            setStatus('Native table wheel ready; ' + tableCatalog.failed.length + ' metadata entries unavailable.');
+            setStatus('Selected table metadata partly unavailable; ' + tableCatalog.failed.length + ' source(s) failed.');
           }
         } catch (e) {
           console.warn('[tables] public catalog bootstrap unavailable', e);

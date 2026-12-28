@@ -1,4 +1,4 @@
-"""Sandboxed real-Chromium smoke for the v1.0.52 launcher and canvas."""
+"""Sandboxed real-Chromium smoke for the v1.0.54 launcher and canvas."""
 
 import argparse
 import json

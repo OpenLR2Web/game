@@ -56,8 +56,8 @@ python3 tools/test_preview_fixture.py
 ```
 
 `tools/test_preview_fixture.py` runs in the same one-command pipeline and checks
-the isolated Pages packaging for both v1.0.52 and v1.0.53 from the v1.0.52
-source tree. Versioned loader/WASM/data URLs, explicit worker scope, separate
+the isolated Pages packaging for v1.0.52, v1.0.53, and v1.0.54 from their
+versioned source trees. Versioned loader/WASM/data URLs, explicit worker scope, separate
 IndexedDB and proxy keys, and preview-only service-worker cache prefixes are
 checked. The fixture ZIP test checks deterministic bytes and confirms the
 archive's removable wrapper keeps the required `LR2files/` paths after import.
@@ -82,7 +82,19 @@ that verifies the imported file and MD5. The local ZIP files are generated in
 memory; no chart package is requested from a public host.
 
 To assemble an isolated subpath from source runtime files, use
-`python3 tools/prepare_preview_site.py web/site <output> --version 1.0.52` or
-`--version 1.0.53`. The packaging tests verify each preview has separate browser
+`python3 tools/prepare_preview_site.py web/site <output> --version 1.0.52`,
+`--version 1.0.53`, or `--version 1.0.54`. The packaging tests verify each preview has separate browser
 storage and service-worker namespaces. Only the public runtime file allowlist
 is copied; native test fixtures and generated synthetic ZIPs are excluded.
+
+## v1.0.54 table selection coverage
+
+The v1.0.54 launcher uses stable catalog IDs for Normal 1 (`table-33`, ☆) and
+NEW GENERATION Normal 2 (`new-generation`, ▽) as its only first-run defaults.
+The searchable catalog lets users opt into other available tables. It loads
+header/data JSON only for enabled sources, writes exact symbol-prefixed native
+table and level names, and persists selections across reloads. Native Chromium
+smoke checks the two defaults, opt-in/reload/opt-out, numeric table level order,
+that unselected sources are not fetched, and that disabling a table leaves
+local charts and score data alone. Existing manual import and on-Play archive
+fallback tests still run from the generated synthetic fixtures.

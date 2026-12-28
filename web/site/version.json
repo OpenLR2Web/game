@@ -1,6 +1,6 @@
 {
   "name": "OpenLR2 Web",
-  "version": "1.0.52",
+  "version": "1.0.54",
   "engine": "OpenLR2 upstream (GOMazk/OpenLR2)",
   "wasmBuild": "Emscripten 7.0.5"
 }

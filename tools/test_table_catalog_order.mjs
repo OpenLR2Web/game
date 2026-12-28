@@ -3,73 +3,145 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../web/site/js/tables.js', import.meta.url), 'utf8');
-const general = Array.from({ length: 82 }, (_, i) => ({
-  id: `general-${String(i + 1).padStart(2, '0')}`,
-  classification: 'General',
-  name: `General ${i + 1}`,
-  symbol: `G${i + 1}`,
-  useUrl: `/tables/general-${String(i + 1).padStart(2, '0')}/`,
+const ids = ['table-33', 'bms-7', 'new-generation', 'new-generation-2', 'table-53'];
+const identities = {
+  'table-33': ['通常難易度表', '☆'],
+  'bms-7': ['発狂BMS難易度表', '★'],
+  'new-generation': ['NEW GENERATION 通常難易度表', '▽'],
+  'new-generation-2': ['NEW GENERATION 発狂難易度表', '▼'],
+  'table-53': ['カスタム通常難易度表', 'c☆'],
+};
+const entries = ids.map((id, index) => ({
+  id,
+  name: identities[id][0],
+  symbol: identities[id][1],
+  easyName: ({'table-33':'Normal 1','bms-7':'Insane 1','new-generation':'Normal 2','new-generation-2':'Insane 2'})[id] || null,
+  classification: id === 'table-53' ? 'Personal' : 'General',
+  category: 'SP',
+  status: 'available',
+  sourceUrl: `https://provider.invalid/${id}/`,
+  sourceHeaderUrl: `https://provider.invalid/${id}/header.json`,
+  sourceDataUrl: `https://provider.invalid/${id}/data.json`,
+  headerUrlLocal: `/tables/${id}/header.json`,
+  dataLocalUrl: `/tables/${id}/data.json`,
+  useUrl: `/tables/${id}/`,
 }));
-const normal = { id: 'table-33', classification: 'General', name: '通常難易度表', symbol: '☆', sourceUrl: 'https://darksabun.club/table/archive/normal1/', useUrl: '/tables/table-33/' };
-general[32] = normal;
-const normal2 = { id: 'table-53', classification: 'Personal', name: 'カスタム通常難易度表', symbol: 'c☆', sourceUrl: 'https://dl.dropboxusercontent.com/s/zer8j7lhl6acbdr/custom_normal2.html', useUrl: '/tables/table-53/' };
-const rows = [general[43], ...general.slice(0, 43), normal2, ...general.slice(44), { id: 'excluded', classification: 'Personal', name: 'Personal X', symbol: 'X', useUrl: '/tables/excluded/' }];
-const expectedIds = [normal.id, normal2.id, ...rows.filter(t => t.classification === 'General' && t.id !== normal.id).map(t => t.id)];
-const metadata = new Map([["https://openlr2web.github.io/tables/catalog.json", JSON.stringify({ tables: rows })]]);
-for (const entry of rows) {
-  const base = `https://openlr2web.github.io/tables/${entry.id}/`;
-  metadata.set(base, `<meta name="bmstable" content="header.json">`);
-  metadata.set(base + 'header.json', JSON.stringify({ name: entry.name, symbol: entry.symbol, data_url: 'data.json' }));
-  metadata.set(base + 'data.json', JSON.stringify([{ level: '1', entries: [
-    { md5: 'a'.repeat(32), title: entry.name + ' chart', artist: 'metadata fixture' },
-  ] }]));
+const catalog = { schemaVersion: 1, tables: entries };
+const fixtureHash = 'a'.repeat(32);
+const levelData = {
+  '10': [{md5: fixtureHash, title: 'Ten'}],
+  '-2': [{md5: '9'.repeat(32), title: 'Negative'}],
+  '2': [{md5: 'b'.repeat(32), title: 'Two'}],
+  '1': [{md5: 'c'.repeat(32), title: 'One'}],
+  '7': [{md5: 'd'.repeat(32), title: 'Seven'}],
+  '3-5': [{md5: 'e'.repeat(32), title: 'Range'}],
+  '★': [{md5: 'f'.repeat(32), title: 'Special'}],
+};
+const remote = new Map([["https://openlr2web.github.io/tables/catalog.json", JSON.stringify(catalog)]]);
+for (const item of entries) {
+  remote.set(`https://openlr2web.github.io/tables/${item.id}/header.json`, JSON.stringify({
+    name: item.name, symbol: item.symbol, data_url: 'ignored-by-explicit-catalog-data-url'
+  }));
+  remote.set(`https://openlr2web.github.io/tables/${item.id}/data.json`, JSON.stringify(levelData));
 }
-const files = new Map();
-let activeMetadataRequests = 0;
-let maxActiveMetadataRequests = 0;
-let metadataRequests = 0;
+const files = new Map([['LR2files/Database/Score/player.db', new Uint8Array([7, 8, 9])], ['LR2files/BMS/local-silent.bms', new Uint8Array([1, 2, 3])]]);
+const requests = [];
+const dirs = new Set(['LR2files/CustomFolder/TABLES']);
 const storage = {
   exists: p => files.has(p),
   readText: p => new TextDecoder().decode(files.get(p)),
-  writeFileAtomic: (p, b) => files.set(p, new Uint8Array(b)),
-  mkdirp() {},
-  listDir: p => Array.from(files.keys()).filter(k => k.startsWith(p + '/')).map(k => k.slice(p.length + 1)),
+  writeFileAtomic: (p, b) => { files.set(p, new Uint8Array(b)); },
+  mkdirp: p => dirs.add(p),
+  listDir: p => {
+    const result = new Set();
+    for (const d of dirs) if (d.startsWith(p + '/')) result.add(d.slice(p.length + 1).split('/')[0]);
+    for (const f of files.keys()) if (f.startsWith(p + '/')) result.add(f.slice(p.length + 1).split('/')[0]);
+    return Array.from(result);
+  },
   unlink: p => files.delete(p),
-  removeRecursive: p => { for (const k of Array.from(files.keys())) if (k === p || k.startsWith(p + '/')) files.delete(k); },
+  removeRecursive: p => {
+    for (const k of Array.from(files.keys())) if (k === p || k.startsWith(p + '/')) files.delete(k);
+    for (const k of Array.from(dirs)) if (k === p || k.startsWith(p + '/')) dirs.delete(k);
+  },
   fetchText: async url => {
-    if (!metadata.has(url)) throw new Error('fixture route unavailable: ' + url);
-    metadataRequests++;
-    activeMetadataRequests++;
-    maxActiveMetadataRequests = Math.max(maxActiveMetadataRequests, activeMetadataRequests);
-    await Promise.resolve();
-    activeMetadataRequests--;
-    return metadata.get(url);
+    requests.push(url);
+    if (!remote.has(url)) throw new Error('fixture route unavailable: ' + url);
+    return remote.get(url);
   },
   async persist() {},
   async scanCharts() { return new Map(); },
   loadScanCache() { return { files: {} }; },
 };
-const ctx = vm.createContext({
-  console, TextEncoder, TextDecoder, Uint8Array, URL, setTimeout,
-  window: { addEventListener() {}, dispatchEvent() {} },
-  globalThis: null, LR2Storage: storage, LR2App: { escapeHtml: String, formatBytes: String },
-});
-ctx.globalThis = ctx;
-vm.runInContext(source, ctx, { filename: 'tables.js' });
-const started = Date.now();
-const result = await ctx.LR2Tables.ensureCatalogTables();
-const elapsed = Date.now() - started;
-assert.equal(result.tables, 83);
-assert.deepEqual(Array.from(ctx.LR2Tables.manifest.tables, t => t.catalogId), expectedIds);
-assert.equal(ctx.LR2Tables.manifest.tables.some(t => t.catalogId === 'excluded'), false);
-assert.equal(ctx.LR2Tables.manifest.tables[0].name, '通常難易度表');
-assert.equal(ctx.LR2Tables.manifest.tables[0].symbol, '☆');
-assert.equal(ctx.LR2Tables.manifest.tables[1].name, 'カスタム通常難易度表');
-assert.equal(ctx.LR2Tables.manifest.tables[1].symbol, 'c☆');
+function loadApi() {
+  const ctx = vm.createContext({
+    console, TextEncoder, TextDecoder, Uint8Array, URL, setTimeout, Event,
+    window: { addEventListener() {}, dispatchEvent() {} },
+    globalThis: null, LR2Storage: storage, LR2App: { escapeHtml: String, formatBytes: String },
+  });
+  ctx.globalThis = ctx;
+  vm.runInContext(source, ctx, { filename: 'tables.js' });
+  return ctx.LR2Tables;
+}
+const api = loadApi();
+const result = await api.ensureCatalogTables(undefined, catalog);
+assert.equal(result.tables, 2);
+assert.deepEqual(Array.from(api.manifest.enabledCatalogIds), ['table-33', 'new-generation']);
+assert.deepEqual(Array.from(api.manifest.tables, t => t.catalogId || 'custom-import'), ['table-33', 'new-generation']);
+assert.equal(requests.length, 4, 'only header and data for the two defaults are requested');
+assert.equal(requests.some(u => u.includes('/bms-7/')), false);
+assert.equal(requests.some(u => u.includes('/new-generation-2/')), false);
+assert.equal(requests.some(u => u.includes('/table-53/')), false);
 assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_table-33/folderinfo.txt'));
-assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_001_table-53/folderinfo.txt'));
-assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_' + expectedIds[2] + '/LEVEL_000.lr2folder'));
-assert.equal(metadataRequests, 250);
-assert.ok(maxActiveMetadataRequests <= 2, 'catalog bootstrap bounds concurrent metadata requests');
-assert.ok(elapsed < 3000, `synthetic metadata bootstrap yielded promptly (${elapsed} ms)`);
-console.log('catalog filtering and Normal / Normal 2 order: synthetic checks passed');
+assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/folderinfo.txt'));
+assert.equal(api.catalogDisplayName(entries[2]), '[▽] NEW GENERATION 通常難易度表 (Normal 2)');
+assert.equal(api.catalogDisplayName(entries[1]), '[★] 発狂BMS難易度表 (Insane 1)');
+api.manifest.tables.push({ id: 'manual-local-table', name: 'Imported table', symbol: 'L', levels: [], courses: [] });
+api.saveManifest();
+
+const table = api.manifest.tables.find(t => t.catalogId === 'new-generation');
+const sorted = api.orderedLevels(table).map(level => api.nativeLevelName(table, level));
+assert.deepEqual(Array.from(sorted), ['▽-2', '▽1', '▽2', '▽7', '▽10', '▽3-5', '▽★']);
+assert.equal(api.nativeLevelName(table, {name:'▽7'}), '▽7');
+assert.equal(api.nativeNumericLevel('▽-2'), -2);
+assert.equal(api.nativeNumericLevel('3-5'), 3);
+assert.equal(api.nativeNumericLevel('Extra'), 0);
+const levelFiles = Array.from(files.keys())
+  .filter(p => p.startsWith('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/LEVEL_'))
+  .sort();
+const titles = levelFiles.map(p => new TextDecoder().decode(files.get(p)).match(/^#TITLE (.+)$/m)[1]);
+assert.deepEqual(titles, ['▽-2', '▽1', '▽2', '▽7', '▽10', '▽3-5', '▽★']);
+
+const ordered = api.orderedLevels({ levelOrder: ['Very Hard', 'Beginner', 'Normal'], levels: [
+  {key:'Normal',name:'Normal'}, {key:'Beginner',name:'Beginner'}, {key:'Very Hard',name:'Very Hard'},
+] });
+assert.deepEqual(Array.from(ordered, x => x.name), ['Very Hard', 'Beginner', 'Normal']);
+
+await api.setCatalogTableEnabled('bms-7', true, undefined, catalog);
+assert.ok(api.enabledCatalogIds().includes('bms-7'));
+assert.equal(requests.filter(u => u.includes('/bms-7/')).length, 2, 'opt-in fetches only the selected table JSON');
+assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_001_bms-7/folderinfo.txt'));
+const localSongAndScore = Array.from(files.get('LR2files/Database/Score/player.db'));
+await api.setCatalogTableEnabled('bms-7', false, undefined, catalog);
+assert.ok(!api.enabledCatalogIds().includes('bms-7'));
+assert.equal(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_001_bms-7/folderinfo.txt'), false);
+assert.deepEqual(Array.from(files.get('LR2files/Database/Score/player.db')), localSongAndScore);
+assert.ok(api.manifest.tables.some(t => t.id === 'manual-local-table'));
+assert.deepEqual(Array.from(files.get('LR2files/BMS/local-silent.bms')), [1, 2, 3]);
+
+const reloaded = loadApi();
+assert.deepEqual(Array.from(reloaded.enabledCatalogIds()), ['table-33', 'new-generation']);
+assert.ok(reloaded.manifest.tables.some(t => t.id === 'manual-local-table'));
+
+// A pre-checkbox v1.0.53 profile had automatically installed every General
+// table plus Personal table-53. Migration narrows that automatic set to the
+// two requested defaults and retains user-imported entries.
+files.set('LR2files/CustomFolder/OPENLR2_TABLES.json', new TextEncoder().encode(JSON.stringify({
+  version: 1,
+  tables: ids.map(id => ({ id, catalogId: id, name: identities[id][0], symbol: identities[id][1], levels: [] }))
+    .concat([{ id: 'preexisting-manual', name: 'My local table', levels: [] }]),
+})));
+const migrated = loadApi();
+assert.deepEqual(Array.from(migrated.enabledCatalogIds()), ['table-33', 'new-generation']);
+assert.deepEqual(Array.from(migrated.manifest.tables.map(t => t.catalogId || t.id)),
+  ['table-33', 'new-generation', 'preexisting-manual']);
+console.log('catalog defaults, migration, opt-in persistence, lazy metadata, native labels/order, and safe removal: synthetic checks passed');

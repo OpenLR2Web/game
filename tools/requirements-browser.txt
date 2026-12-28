@@ -1,4 +1,4 @@
-# Versions exercised by the v1.0.52 GitHub Actions browser runner.
+# Versions exercised by the pinned GitHub Actions browser runner.
 cmake==4.5.2
 ninja==1.13.2
 playwright==1.66.1

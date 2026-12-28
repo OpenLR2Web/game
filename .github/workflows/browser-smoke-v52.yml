@@ -1,8 +1,8 @@
-name: Browser build baseline v1.0.52
+name: Browser build v1.0.54 tables
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables]
   workflow_dispatch:
 
 permissions:
@@ -47,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-build-baseline-v52
+          name: browser-build-v54-tables
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/browser-smoke-results/

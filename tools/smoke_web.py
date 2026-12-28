@@ -352,24 +352,27 @@ def run(page, url, archive):
         _, _, mismatch_zip = chart_package("BrowserTableDifferent")
         SYNTHETIC_ARCHIVES.update(cancel=correct_zip, mismatch=mismatch_zip, correct=correct_zip)
         result["table_fixture_md5"] = table_md5
-        catalog = {"tables": [
-            {"id": "table-33", "name": "通常難易度表", "symbol": "☆", "classification": "General",
-             "sourceUrl": "https://darksabun.club/table/archive/normal1/",
-             "useUrl": "https://openlr2web.github.io/synthetic/table-normal.json"},
-            {"id": "table-53", "name": "カスタム通常難易度表", "symbol": "c☆", "classification": "Personal",
-             "sourceUrl": "https://dl.dropboxusercontent.com/s/zer8j7lhl6acbdr/custom_normal2.html",
-             "useUrl": "https://openlr2web.github.io/synthetic/table-custom.json"},
-        ]}
-        metadata = {
-            "https://openlr2web.github.io/tables/catalog.json": catalog,
-            "https://openlr2web.github.io/synthetic/table-normal.json": {
-                "name": "通常難易度表", "symbol": "☆", "entries": []},
-            "https://openlr2web.github.io/synthetic/table-custom.json": {
-                "name": "カスタム通常難易度表", "symbol": "c☆",
-                "entries": [{"md5": table_md5, "title": "BrowserTableSilent",
-                             "artist": "OpenLR2 Fixture", "level": "1"}]},
-        }
+        catalog_rows = [
+            {"id":"table-33","name":"通常難易度表","symbol":"☆","easyName":"Normal 1","classification":"General","status":"available","category":"SP","sourceUrl":"https://darksabun.club/table/archive/normal1/","headerUrlLocal":"/tables/table-33/header.json","dataLocalUrl":"/tables/table-33/data.json"},
+            {"id":"bms-7","name":"発狂BMS難易度表","symbol":"★","easyName":"Insane 1","classification":"General","status":"available","category":"SP","sourceUrl":"https://darksabun.club/table/archive/insane1/","headerUrlLocal":"/tables/bms-7/header.json","dataLocalUrl":"/tables/bms-7/data.json"},
+            {"id":"new-generation","name":"NEW GENERATION 通常難易度表","symbol":"▽","easyName":"Normal 2","classification":"General","status":"available","category":"SP","sourceUrl":"https://rattoto10.jounin.jp/table.html","headerUrlLocal":"/tables/new-generation/header.json","dataLocalUrl":"/tables/new-generation/data.json"},
+            {"id":"new-generation-2","name":"NEW GENERATION 発狂難易度表","symbol":"▼","easyName":"Insane 2","classification":"General","status":"available","category":"SP","sourceUrl":"https://rattoto10.jounin.jp/table_insane.html","headerUrlLocal":"/tables/new-generation-2/header.json","dataLocalUrl":"/tables/new-generation-2/data.json"},
+            {"id":"table-53","name":"カスタム通常難易度表","symbol":"c☆","classification":"Personal","status":"available","category":"SP","sourceUrl":"https://dl.dropboxusercontent.com/s/zer8j7lhl6acbdr/custom_normal2.html","headerUrlLocal":"/tables/table-53/header.json","dataLocalUrl":"/tables/table-53/data.json"},
+        ]
+        catalog = {"schemaVersion":1,"tables":catalog_rows}
+        metadata = {"https://openlr2web.github.io/tables/catalog.json": catalog}
+        for item in catalog_rows:
+            metadata[f"https://openlr2web.github.io{item['headerUrlLocal']}"] = {
+                "name": item["name"], "symbol": item["symbol"], "data_url": "ignored-by-catalog-data-url"}
+            rows = ([{"level":"10","entries":[{"md5":"a" * 32,"title":"Synthetic Level 10","artist":"OpenLR2 Fixture"}]},
+                     {"level":"2","entries":[{"md5":"b" * 32,"title":"Synthetic Level 2","artist":"OpenLR2 Fixture"}]},
+                     {"level":"1","entries":[{"md5":"c" * 32,"title":"Synthetic Level 1","artist":"OpenLR2 Fixture"}]},
+                     {"level":"7","entries":[{"md5":"d" * 32,"title":"Synthetic Level 7","artist":"OpenLR2 Fixture"}]}]
+                    if item["id"] == "new-generation" else [])
+            metadata[f"https://openlr2web.github.io{item['dataLocalUrl']}"] = rows
+        result["catalog_metadata_requests"] = []
         def synthetic_metadata(route):
+            result["catalog_metadata_requests"].append(route.request.url)
             payload = metadata[route.request.url]
             route.fulfill(status=200, content_type="application/json",
                           headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(payload, ensure_ascii=False))
@@ -465,6 +468,40 @@ def run(page, url, archive):
         )
     page.evaluate("([src,dst])=>LR2Storage.writeFile(dst,LR2Storage.readFile(src))",
                   ["LR2files/Sound/lr2/decide.wav", "LR2files/BMS/Smoke/silence.wav"])
+    if args.table_play:
+        result["stage"] = "launcher catalog selection"
+        page.click("#btn-tables")
+        page.wait_for_selector("#table-catalog-list input[data-catalog-id='table-33']", timeout=20000)
+        checkbox = lambda table_id: page.locator(f"#table-catalog-list input[data-catalog-id='{table_id}']")
+        require(checkbox("table-33").is_checked(), "Normal 1 is not enabled by default")
+        require(checkbox("new-generation").is_checked(), "NEW GENERATION Normal 2 is not enabled by default")
+        require(not checkbox("bms-7").is_checked(), "Insane 1 should be opt-in by default")
+        require(not checkbox("new-generation-2").is_checked(), "NEW GENERATION Insane 2 should be opt-in by default")
+        require(not checkbox("table-53").is_checked(), "the c☆ Personal table must not be the Normal 2 default")
+        page.fill("#table-catalog-search", "Insane 1")
+        require(checkbox("bms-7").is_visible(), "catalog search hid the Insane 1 result")
+        require(not checkbox("new-generation").is_visible(), "catalog search did not filter unrelated results")
+        checkbox("bms-7").check()
+        page.wait_for_function("LR2Tables.enabledCatalogIds().includes('bms-7')")
+        result["table_selection_after_opt_in"] = page.evaluate("LR2Tables.enabledCatalogIds()")
+        result["catalog_json_requests_before_reload"] = list(result["catalog_metadata_requests"])
+        page.reload()
+        page.wait_for_selector("#boot-start", timeout=30000)
+        result["table_selection_after_reload"] = page.evaluate("LR2Tables.enabledCatalogIds()")
+        require("bms-7" in result["table_selection_after_reload"], "checkbox selection did not persist across reload")
+        page.click("#btn-tables")
+        page.wait_for_selector("#table-catalog-list input[data-catalog-id='bms-7']", timeout=20000)
+        page.locator("#table-catalog-search").fill("Insane 1")
+        require(checkbox("bms-7").is_checked(), "reloaded checkbox does not reflect the saved selection")
+        checkbox("bms-7").uncheck()
+        page.wait_for_function("!LR2Tables.enabledCatalogIds().includes('bms-7')")
+        result["table_selection_after_opt_out"] = page.evaluate("LR2Tables.enabledCatalogIds()")
+        result["catalog_request_urls"] = list(result["catalog_metadata_requests"])
+        require(not any("/new-generation-2/" in u or "/table-53/" in u for u in result["catalog_request_urls"]),
+                "an unselected table's header/data metadata was requested")
+        require(sum("/bms-7/" in u for u in result["catalog_request_urls"]) == 2,
+                "opt-in did not fetch exactly the selected table header and data once")
+        page.screenshot(path=args.out / "table-catalog-selector.png")
     for attempt in range(1 if args.preview_stress else 2):
         result["stage"] = f"native start {attempt+1}"
         offset = len(logs)
@@ -515,6 +552,16 @@ def run(page, url, archive):
         result["charts"] = songs.execute(
             "select title,mode from song where title like 'CloudSmoke%' order by title"
         ).fetchall()
+        if args.table_play:
+            table_levels = songs.execute(
+                "select title,path from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/LEVEL_%' order by path"
+            ).fetchall()
+            result["native_table_level_order"] = table_levels
+            require([row[0] for row in table_levels] == ["▽1", "▽2", "▽7", "▽10"],
+                    "native song manager did not preserve numeric table level order")
+            require([row[1].rsplit('/', 1)[-1] for row in table_levels] ==
+                    [f"LEVEL_{i:03d}.lr2folder" for i in range(4)],
+                    "native table folder filenames lost the deterministic level order")
         require(
             result["charts"] == [("CloudSmoke5", 5), ("CloudSmoke7", 7)],
             "silent BMS scan",

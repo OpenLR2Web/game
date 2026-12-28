@@ -91,6 +91,25 @@ class PreviewFixtureTests(unittest.TestCase):
             self.assertIn("openlr2-web-preview-cors-proxy-template-v1:1.0.53", storage)
             self.assertNotIn("openlr2-web-fs-preview-v1.0.52", storage)
 
+    def test_v54_catalog_selector_preview_is_namespaced_and_versioned(self):
+        source = Path(__file__).resolve().parents[1] / "web/site"
+        with tempfile.TemporaryDirectory() as temp:
+            target = prepare(source, temp, "1.0.54")
+            self.assertEqual(target.name, "preview-v1.0.54")
+            self.assertIn('"version": "1.0.54"', (target / "version.json").read_text())
+            index = (target / "index.html").read_text()
+            self.assertIn("openlr2.js?v=1.0.54-preview", index)
+            self.assertIn("js/launcher.js?v=1.0.54-preview", index)
+            sw = (target / "sw.js").read_text()
+            self.assertIn("openlr2-web-preview-v1.0.54-", sw)
+            self.assertIn("openlr2.wasm?v=1.0.54-preview", sw)
+            storage = (target / "js/storage.js").read_text()
+            self.assertIn("openlr2-web-fs-preview-v1.0.54", storage)
+            self.assertIn("openlr2-web-preview-cors-proxy-template-v1:1.0.54", storage)
+            self.assertIn("navigator.serviceWorker.register('sw.js', { scope: './' })", (target / "js/app.js").read_text())
+            self.assertTrue((target / "vendor/ffmpeg.LICENSE.txt").is_file())
+            self.assertTrue((target / "vendor/ffmpeg-relink.txt").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

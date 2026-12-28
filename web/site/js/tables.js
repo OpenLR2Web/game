@@ -15,11 +15,19 @@
   const CATALOG_URL = 'https://openlr2web.github.io/tables/catalog.json';
   const CATALOG_ROOT = 'https://openlr2web.github.io';
   const CATALOG_VERSION = 1;
+  const DEFAULT_CATALOG_IDS = ['table-33', 'new-generation'];
+  const EASY_NAMES = {
+    'table-33': 'Normal 1',
+    'bms-7': 'Insane 1',
+    'new-generation': 'Normal 2',
+    'new-generation-2': 'Insane 2',
+  };
 
   const T = {
     manifest: null,
     charts: null, // md5 -> {path,size,mtime}
     sha256Map: null, // sha256 -> md5
+    catalog: null,
     listeners: new Set(),
     busy: false,
   };
@@ -28,6 +36,81 @@
   function app() { return globalThis.LR2App; }
   function esc(s) { return app() ? app().escapeHtml(s) : String(s == null ? '' : s); }
   function fmtBytes(n) { return app() ? app().formatBytes(n) : String(n); }
+
+  function catalogEasyName(item) {
+    return String((item && item.easyName) || EASY_NAMES[item && item.id] || '').trim();
+  }
+
+  function tableDisplayName(table) {
+    const symbol = String(table && (table.catalogSymbol || table.symbol) || '').trim();
+    const name = String(table && (table.catalogName || table.name) || 'Table').trim();
+    const displayName = String(table && table.catalogDisplayName || '').trim();
+    if (displayName) return displayName;
+    const easy = String(table && (table.catalogEasyName || table.easyName) || '').trim();
+    return (symbol ? '[' + symbol + '] ' : '') + name + (easy ? ' (' + easy + ')' : '');
+  }
+
+  function levelOrderValue(levelOrder, index) {
+    if (!Array.isArray(levelOrder) || index < 0 || index >= levelOrder.length) return null;
+    const value = levelOrder[index];
+    if (value && typeof value === 'object') return value.level ?? value.name ?? value.key ?? null;
+    return value == null ? null : value;
+  }
+
+  function levelSortKey(value) {
+    const text = String(value == null ? '' : value).trim();
+    const number = /^-?\d+(?:\.\d+)?$/.exec(text);
+    if (number) return { kind: 0, first: Number(text), second: 0, text };
+    const range = /^(-?\d+(?:\.\d+)?)\s*[-~〜～]\s*(-?\d+(?:\.\d+)?)$/.exec(text);
+    if (range) return { kind: 1, first: Number(range[1]), second: Number(range[2]), text };
+    return { kind: 2, first: 0, second: 0, text };
+  }
+
+  function compareLevelNames(a, b) {
+    const aa = levelSortKey(a), bb = levelSortKey(b);
+    if (aa.kind !== bb.kind) return aa.kind - bb.kind;
+    if (aa.first !== bb.first) return aa.first - bb.first;
+    if (aa.second !== bb.second) return aa.second - bb.second;
+    return aa.text.localeCompare(bb.text, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  function orderedLevels(table) {
+    const levels = (table.levels || []).slice();
+    const order = table.levelOrder || table.sourceLevelOrder;
+    if (Array.isArray(order) && order.length) {
+      const rank = new Map();
+      order.forEach((entry, index) => {
+        const value = levelOrderValue(order, index);
+        if (value != null) rank.set(String(value), index);
+      });
+      levels.sort((a, b) => {
+        const ar = rank.get(String(a.key)) ?? rank.get(String(a.name));
+        const br = rank.get(String(b.key)) ?? rank.get(String(b.name));
+        if (ar != null || br != null) {
+          if (ar == null) return 1;
+          if (br == null) return -1;
+          if (ar !== br) return ar - br;
+        }
+        return compareLevelNames(a.name, b.name);
+      });
+      return levels;
+    }
+    return levels.sort((a, b) => compareLevelNames(a.name, b.name));
+  }
+
+  function nativeLevelName(table, level) {
+    const symbol = String(table.catalogSymbol || table.symbol || '').trim();
+    let label = String(level.name || level.level || level.key || '');
+    if (symbol && label.startsWith(symbol)) label = label.slice(symbol.length).trim();
+    return symbol + label;
+  }
+
+  function nativeNumericLevel(value) {
+    const match = /^\s*[^0-9+\-]*(-?\d+(?:\.\d+)?)/.exec(String(value == null ? '' : value));
+    if (!match) return 0;
+    const number = Number(match[1]);
+    return Number.isFinite(number) ? Math.trunc(number) : 0;
+  }
 
   function loadManifest() {
     if (T.manifest) return T.manifest;
@@ -280,6 +363,7 @@
       id,
       name,
       symbol,
+      levelOrder: Array.isArray(levelOrder) ? levelOrder.slice() : null,
       sourceUrl: info.sourceUrl || '',
       headerUrl: info.headerUrl || '',
       dataUrl: info.dataUrl || '',
@@ -376,72 +460,141 @@
     });
   }
 
-  async function ensureCatalogTables(onProgress) {
+  async function loadCatalog(force) {
+    if (T.catalog && !force) return T.catalog;
+    let catalog;
+    try { catalog = JSON.parse(await storage().fetchText(CATALOG_URL)); }
+    catch (e) { throw new Error('Could not load public difficulty table catalog: ' + (e && e.message ? e.message : e)); }
+    if (!catalog || !Array.isArray(catalog.tables)) throw new Error('Public table catalog has an invalid format');
+    const expected = {
+      'table-33': ['通常難易度表', '☆'],
+      'bms-7': ['発狂BMS難易度表', '★'],
+      'new-generation': ['NEW GENERATION 通常難易度表', '▽'],
+      'new-generation-2': ['NEW GENERATION 発狂難易度表', '▼'],
+    };
+    const byId = new Map(catalog.tables.filter(t => t && t.id).map(t => [String(t.id), t]));
+    for (const [id, identity] of Object.entries(expected)) {
+      const item = byId.get(id);
+      if (item && (item.name !== identity[0] || item.symbol !== identity[1])) {
+        throw new Error('Table catalog identity mismatch for ' + id);
+      }
+    }
+    T.catalog = catalog;
+    return catalog;
+  }
+
+  function catalogDisplayName(item) {
+    const displayName = String(item && item.displayName || '').trim();
+    if (displayName) return displayName;
+    const symbol = String(item && item.symbol || '').trim();
+    const name = String(item && item.name || 'Unnamed table').trim();
+    const easyName = catalogEasyName(item);
+    return '[' + symbol + '] ' + name + (easyName ? ' (' + easyName + ')' : '');
+  }
+
+  function enabledCatalogIds() {
+    const manifest = loadManifest();
+    if (!Array.isArray(manifest.enabledCatalogIds)) {
+      // Previous versions automatically cached every General table and an
+      // unrelated Personal table. Migrate that automatic set to the two
+      // requested defaults while leaving user-imported tables untouched.
+      manifest.enabledCatalogIds = DEFAULT_CATALOG_IDS.slice();
+      manifest.catalogSelectionVersion = 1;
+      manifest.tables = manifest.tables.filter(t => !t.catalogId || DEFAULT_CATALOG_IDS.includes(t.catalogId));
+      saveManifest();
+    }
+    return new Set(manifest.enabledCatalogIds.map(String));
+  }
+
+  async function fetchCatalogTable(item) {
+    const headerUrl = item.headerUrlLocal
+      ? new URL(item.headerUrlLocal, CATALOG_ROOT).href
+      : String(item.sourceHeaderUrl || '');
+    if (!headerUrl) throw new Error('Catalog entry has no header JSON URL');
+    let header;
+    try { header = JSON.parse((await storage().fetchText(headerUrl)).replace(/^\uFEFF/, '')); }
+    catch (e) { throw new Error('Could not load table header (' + headerUrl + '): ' + (e && e.message ? e.message : e)); }
+    if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('Table header is not an object');
+    const dataUrl = item.dataLocalUrl
+      ? new URL(item.dataLocalUrl, CATALOG_ROOT).href
+      : (item.sourceDataUrl || resolveUrl(headerUrl, String(header.data_url || header.dataUrl || header.data || 'data.json')));
+    let data;
+    try { data = JSON.parse((await storage().fetchText(dataUrl)).replace(/^\uFEFF/, '')); }
+    catch (e) { throw new Error('Could not load table data (' + dataUrl + '): ' + (e && e.message ? e.message : e)); }
+    const table = parseTableData(header, data, {
+      sourceUrl: item.sourceUrl || item.useUrl || headerUrl,
+      headerUrl,
+      dataUrl,
+      name: item.name,
+    });
+    if (table.name !== item.name || table.symbol !== String(item.symbol || '')) {
+      throw new Error('Catalog metadata identity mismatch for ' + item.id);
+    }
+    return table;
+  }
+
+  function annotateCatalogTable(table, item, index) {
+    table.id = item.id;
+    table.catalogId = item.id;
+    table.catalogClassification = item.classification || '';
+    table.catalogOrder = index;
+    table.catalogName = item.name;
+    table.catalogSymbol = item.symbol || '';
+    table.catalogEasyName = catalogEasyName(item);
+    table.catalogDisplayName = catalogDisplayName(item);
+    table.catalogSourceUrl = item.sourceUrl || '';
+    table.catalogHeaderUrl = item.sourceHeaderUrl || '';
+    table.catalogDataUrl = item.dataLocalUrl || item.sourceDataUrl || '';
+    table.mode = /(?:^|\b)DP(?:\b|$)/i.test(String(item.category || '')) ? 14 : 7;
+    return table;
+  }
+
+  async function ensureCatalogTables(onProgress, suppliedCatalog) {
     const manifest = loadManifest();
     const cached = new Map(manifest.tables.filter(t => t.catalogId).map(t => [t.catalogId, t]));
     let catalog;
-    try {
-      catalog = JSON.parse(await storage().fetchText(CATALOG_URL));
-    } catch (e) {
-      if (cached.size) return { tables: cached.size, failed: [], cached: true };
-      throw new Error('Could not load public difficulty table catalog: ' + (e && e.message ? e.message : e));
+    try { catalog = suppliedCatalog || await loadCatalog(); }
+    catch (e) {
+      if (cached.size && Array.isArray(manifest.enabledCatalogIds)) return { tables: cached.size, failed: [], cached: true };
+      throw e;
     }
-    if (!catalog || !Array.isArray(catalog.tables)) throw new Error('Public table catalog has an invalid format');
-    const entries = catalog.tables.filter(t => t && (t.classification === 'General' || t.id === 'table-53'));
-    const normal = entries.find(t => t.id === 'table-33');
-    const normal2 = entries.find(t => t.id === 'table-53');
-    if (!normal || normal.name !== '通常難易度表' || normal.symbol !== '☆' ||
-        !/\/normal1\/?$/.test(String(normal.sourceUrl || '')) ||
-        !normal2 || normal2.name !== 'カスタム通常難易度表' || normal2.symbol !== 'c☆' ||
-        !/custom_normal2\.html(?:\?|$)/.test(String(normal2.sourceUrl || ''))) {
-      throw new Error('Catalog Normal / Normal 2 identity check failed');
-    }
-    const ordered = [normal, normal2, ...entries.filter(t => t.id !== normal.id && t.id !== normal2.id)];
+    const allEntries = catalog.tables.filter(t => t && t.id && t.name && t.status !== 'removed');
+    const selectedIds = enabledCatalogIds();
+    const ordered = allEntries.map((item, index) => ({ item, index })).filter(({ item }) => selectedIds.has(String(item.id)));
     const failed = [];
-    let cursor = 0;
+    const selectedTables = [];
     let completed = 0;
-    async function worker() {
-      for (;;) {
-        const index = cursor++;
-        if (index >= ordered.length) return;
-        const item = ordered[index];
-        if (onProgress) onProgress({ done: completed, total: ordered.length, name: item.name, cached: cached.has(item.id) });
-        if (!cached.has(item.id)) {
-          try {
-            const url = new URL(item.useUrl, CATALOG_ROOT).href;
-            const table = await fetchTableByUrl(url);
-            table.id = item.id;
-            table.catalogId = item.id;
-            table.catalogClassification = item.classification;
-            table.catalogOrder = index;
-            table.catalogName = item.name;
-            table.catalogSymbol = item.symbol || '';
-            table.catalogSourceUrl = item.sourceUrl || '';
-            table.catalogHeaderUrl = item.sourceHeaderUrl || '';
-            table.catalogDataUrl = item.sourceDataUrl || '';
-            table.mode = /(?:^|\b)DP(?:\b|$)/i.test(String(item.category || '')) ? 14 : 7;
-            if (table.name !== item.name || table.symbol !== (item.symbol || '')) {
-              throw new Error('Catalog metadata identity mismatch for ' + item.id);
-            }
-            cached.set(item.id, table);
-          } catch (e) {
-            failed.push({ id: item.id, name: item.name, reason: e && e.message ? e.message : String(e) });
-          }
+    for (const { item, index } of ordered) {
+      if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), cached: cached.has(item.id) });
+      let table = cached.get(item.id);
+      if (!table || table.catalogDataUrl !== (item.dataLocalUrl || item.sourceDataUrl || '')) {
+        try { table = await fetchCatalogTable(item); }
+        catch (e) {
+          failed.push({ id: item.id, name: item.name, reason: e && e.message ? e.message : String(e) });
+          if (!table) { completed++; continue; }
         }
-        completed++;
-        if (onProgress) onProgress({ done: completed, total: ordered.length, name: item.name, failed: failed.length });
-        // Yield so metadata ingestion never monopolizes the game UI thread.
-        await new Promise(resolve => setTimeout(resolve, 0));
       }
+      if (table) selectedTables.push(annotateCatalogTable(table, item, index));
+      completed++;
+      if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), failed: failed.length });
+      await new Promise(resolve => setTimeout(resolve, 0));
     }
-    await Promise.all([worker(), worker()]);
-    const catalogIds = new Set(ordered.map(t => t.id));
     const otherTables = manifest.tables.filter(t => !t.catalogId);
-    manifest.tables = ordered.filter(t => cached.has(t.id)).map(t => cached.get(t.id)).concat(otherTables);
+    manifest.tables = selectedTables.concat(otherTables);
     manifest.catalogVersion = CATALOG_VERSION;
     saveManifest();
     await syncTableFolders(onProgress);
-    return { tables: cached.size, failed, cached: false, count: ordered.length, catalogIds: Array.from(catalogIds) };
+    return { tables: selectedTables.length, failed, cached: false, count: ordered.length, catalogIds: ordered.map(x => x.item.id) };
+  }
+
+  async function setCatalogTableEnabled(id, enabled, onProgress, suppliedCatalog) {
+    const manifest = loadManifest();
+    const ids = enabledCatalogIds();
+    if (enabled) ids.add(String(id)); else ids.delete(String(id));
+    manifest.enabledCatalogIds = Array.from(ids);
+    manifest.catalogSelectionVersion = 1;
+    saveManifest();
+    return ensureCatalogTables(onProgress, suppliedCatalog);
   }
 
   // -------------------------------------------------------------------
@@ -533,7 +686,7 @@
     return [
       '#COMMAND ' + cmd,
       '#MAXTRACKS 0',
-      '#CATEGORY ' + sanitizeLine(table.name, 80),
+      '#CATEGORY ' + sanitizeLine(tableDisplayName(table), 80),
       '#TITLE ' + sanitizeLine(title, 120),
       '#INFORMATION_A ' + sanitizeLine(sub, 120),
       '#INFORMATION_B ' + sanitizeLine((table.symbol ? table.symbol + ' ' : '') + 'OpenLR2 difficulty table', 120),
@@ -551,8 +704,7 @@
     // Remove our previous native table hierarchy, preserving user files in
     // TABLES that do not carry the OPENLR2_TABLE_ prefix.
     for (const f of storage().listDir(TABLES_DIR)) {
-      if (/\.lr2folder$/i.test(f)) storage().unlink(TABLES_DIR + '/' + f);
-      else if (f.startsWith('OPENLR2_TABLE_') && storage().removeRecursive) {
+      if (f.startsWith('OPENLR2_TABLE_') && storage().removeRecursive) {
         storage().removeRecursive(TABLES_DIR + '/' + f);
       }
     }
@@ -570,14 +722,14 @@
       const tableDir = TABLES_DIR + '/' + folderName;
       storage().mkdirp(tableDir);
       const folderInfo = [
-        '#TITLE ' + sanitizeLine(table.name, 120),
+        '#TITLE ' + sanitizeLine(tableDisplayName(table), 120),
         '#INFORMATION_A ' + sanitizeLine(table.symbol || '', 120),
         '#INFORMATION_B OpenLR2 difficulty table',
         '',
       ].join('\r\n');
       storage().writeFileAtomic(tableDir + '/folderinfo.txt', encodeCp932(folderInfo));
       let levelIdx = 0;
-      for (const lv of table.levels || []) {
+      for (const lv of orderedLevels(table)) {
         const hashes = new Set();
         for (const e of lv.entries || []) {
           const h = resolveHash(e);
@@ -587,17 +739,17 @@
             hashes.add(e.md5.toLowerCase());
             const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
             const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
-            const levelNumber = (levelText.match(/\d+/) || ['0'])[0];
+            const levelNumber = String(nativeNumericLevel(levelText));
             placeholders.push([
               e.md5.toLowerCase(), clean(e.title || table.name), clean(e.artist || ''),
-              clean(table.name + ' / ' + lv.name), levelNumber,
+              clean(tableDisplayName(table) + ' / ' + nativeLevelName(table, lv)), levelNumber,
               String(Number(table.mode) === 14 ? 14 : 7),
             ].join('\t'));
           }
         }
         if (hashes.size > 0) {
           const arr = Array.from(hashes);
-          const title = lv.name;
+          const title = nativeLevelName(table, lv);
           const localCount = Array.from(hashes).filter(h => charts.has(h)).length;
           const sub = lv.name + ' - ' + localCount + ' installed of ' + (lv.entries || []).length;
           const text = buildLr2FolderText(table, title, sub, arr);
@@ -720,6 +872,10 @@
     const m = loadManifest();
     const idx = m.tables.findIndex(t => t.id === id);
     if (idx < 0) return;
+    const table = m.tables[idx];
+    if (table.catalogId && Array.isArray(m.enabledCatalogIds)) {
+      m.enabledCatalogIds = m.enabledCatalogIds.filter(value => String(value) !== String(table.catalogId));
+    }
     m.tables.splice(idx, 1);
     saveManifest();
     await syncTableFolders();
@@ -768,7 +924,7 @@
   // UI
   // -------------------------------------------------------------------
   const ui = {
-    tab: 'installed',
+    tab: 'catalog',
     selectedId: null,
     status: '',
     busyText: '',
@@ -794,6 +950,7 @@
       return b;
     };
     tabs.appendChild(mkTab('installed', 'Installed tables'));
+    tabs.appendChild(mkTab('catalog', 'Choose tables'));
     tabs.appendChild(mkTab('add', 'Add table'));
     container.appendChild(tabs);
 
@@ -811,7 +968,99 @@
     }
 
     if (ui.tab === 'add') renderAddTab(container);
+    else if (ui.tab === 'catalog') renderCatalogTab(container);
     else renderInstalledTab(container);
+  }
+
+  function renderCatalogTab(container) {
+    const intro = document.createElement('p');
+    intro.textContent = 'Choose which public difficulty tables appear in the native song wheel. Only checked tables load their metadata. Your imported tables and local songs stay in your library when you uncheck a table.';
+    container.appendChild(intro);
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.id = 'table-catalog-search';
+    search.placeholder = 'Search table name, symbol, or classification';
+    search.setAttribute('aria-label', 'Search available difficulty tables');
+    container.appendChild(search);
+    const list = document.createElement('div');
+    list.id = 'table-catalog-list';
+    list.style.display = 'grid';
+    list.style.gap = '6px';
+    list.style.marginTop = '10px';
+    container.appendChild(list);
+    const status = document.createElement('div');
+    status.className = 'note';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.textContent = 'Loading table directory…';
+    container.appendChild(status);
+    let rows = [];
+    search.addEventListener('input', function () {
+      const q = search.value.trim().toLocaleLowerCase();
+      for (const row of rows) row.el.hidden = !!q && !row.search.includes(q);
+    });
+    loadCatalog().then(function (catalog) {
+      const enabled = enabledCatalogIds();
+      list.innerHTML = '';
+      rows = [];
+      for (const item of catalog.tables.filter(t => t && t.id && t.name)) {
+        const row = document.createElement('label');
+        row.className = 'table-catalog-item';
+        row.style.display = 'flex';
+        row.style.gap = '10px';
+        row.style.alignItems = 'flex-start';
+        row.style.padding = '8px';
+        row.style.border = '1px solid var(--border, #555)';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.dataset.catalogId = String(item.id);
+        check.checked = enabled.has(String(item.id));
+        check.disabled = item.status && item.status !== 'available';
+        const text = document.createElement('span');
+        text.style.flex = '1';
+        const title = document.createElement('strong');
+        title.textContent = catalogDisplayName(item);
+        text.appendChild(title);
+        const details = document.createElement('div');
+        details.className = 'note';
+        details.textContent = String(item.classification || 'Unclassified') + ' · ' +
+          String(item.category || 'Unknown mode') + ' · ' +
+          (item.status === 'available' ? 'Available' : (item.status || 'Status unknown'));
+        text.appendChild(details);
+        row.appendChild(check);
+        row.appendChild(text);
+        list.appendChild(row);
+        rows.push({ el: row, search: (catalogDisplayName(item) + ' ' + item.classification + ' ' + item.category + ' ' + item.id).toLocaleLowerCase() });
+        check.addEventListener('change', async function () {
+          if (T.busy) { check.checked = !check.checked; return; }
+          T.busy = true;
+          check.disabled = true;
+          status.textContent = check.checked ? 'Adding ' + catalogDisplayName(item) + '…' : 'Removing ' + catalogDisplayName(item) + '…';
+          try {
+            const result = await setCatalogTableEnabled(item.id, check.checked, function (p) {
+              status.textContent = p.total ? 'Loading selected metadata: ' + p.done + ' / ' + p.total : 'Updating native table folders…';
+            }, catalog);
+            status.textContent = result.failed.length
+              ? 'Selection saved. Some selected table metadata is unavailable: ' + result.failed.map(x => x.name).join(', ')
+              : 'Selection saved. Changes are ready for the next native song select (reload the game if it is already running).';
+            window.dispatchEvent(new CustomEvent('lr2-tables-changed'));
+          } catch (e) {
+            check.checked = !check.checked;
+            status.textContent = 'Could not update table selection: ' + (e && e.message ? e.message : String(e));
+            status.className = 'error';
+          } finally {
+            check.disabled = !!(item.status && item.status !== 'available');
+            T.busy = false;
+          }
+        });
+      }
+      status.className = 'note';
+      status.textContent = catalog.tables.length + ' public table entries. Unchecked tables do not download their header or chart metadata.';
+      search.dispatchEvent(new Event('input'));
+    }).catch(function (e) {
+      status.className = 'error';
+      status.textContent = 'Could not load public table directory: ' + (e && e.message ? e.message : String(e));
+    });
   }
 
   function renderAddTab(container) {
@@ -962,7 +1211,7 @@
       const item = document.createElement('div');
       item.className = 'item' + (ui.selectedId === t.id ? ' active' : '');
       const name = document.createElement('span');
-      name.textContent = t.name;
+      name.textContent = tableDisplayName(t);
       const cnt = document.createElement('span');
       cnt.textContent = (t.symbol ? '[' + t.symbol + '] ' : '') + (t.levels || []).reduce((a, l) => a + (l.entries || []).length, 0);
       item.appendChild(name);
@@ -1033,7 +1282,7 @@
     right.innerHTML = '';
     const stats = tableStats(table, charts, shaMap);
     const h = document.createElement('h3');
-    h.textContent = table.name + (table.symbol ? ' [' + table.symbol + ']' : '');
+    h.textContent = tableDisplayName(table);
     right.appendChild(h);
     const info = document.createElement('div');
     info.className = 'note';
@@ -1284,7 +1533,15 @@
     loadManifest,
     saveManifest,
     fetchTableByUrl,
+    loadCatalog,
     ensureCatalogTables,
+    setCatalogTableEnabled,
+    enabledCatalogIds: function () { return Array.from(enabledCatalogIds()); },
+    catalogDisplayName,
+    tableDisplayName,
+    orderedLevels,
+    nativeLevelName,
+    nativeNumericLevel,
     parseTableData,
     addOrUpdateTableFromUrl,
     importTableFromFiles,
