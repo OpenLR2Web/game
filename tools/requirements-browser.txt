@@ -1,0 +1,6 @@
+# Versions exercised by the v1.0.52 GitHub Actions browser runner.
+cmake==4.5.2
+ninja==1.13.2
+playwright==1.66.1
+Pillow==13.0.0
+numpy==2.5.5

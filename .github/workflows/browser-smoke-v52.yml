@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ffmpeg
-          python -m pip install cmake ninja playwright Pillow numpy
+          python -m pip install -r tools/requirements-browser.txt
           python -m playwright install --with-deps chromium
       - name: Run reproducible native browser pipeline
         run: tools/test_browser.sh "" "$RUNNER_TEMP/browser-smoke-results"

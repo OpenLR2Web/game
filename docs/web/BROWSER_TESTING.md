@@ -17,9 +17,10 @@ reloads without an Apply action.
 
 - Emscripten SDK **7.0.5** (`emcmake`, `emcc` on `PATH`, or an environment file
   at `/tmp/emsdk/emsdk_env.sh`)
-- CMake 3.29+, Ninja, Node.js 20+, and Python 3.11+
+- Node.js 20+ and Python 3.11+; Python test/build tools are pinned in
+  `tools/requirements-browser.txt`
 - Host `ffmpeg` executable for generated PCM regression fixtures
-- Python packages: `playwright`, `Pillow`, and `numpy`; a sandbox capable of
+- A sandbox capable of
   launching Chromium with WebGL2. The runner explicitly requests
   `chromium_sandbox=True`; it never adds `--no-sandbox`.
 - A locally generated synthetic LR2 fixture ZIP. Use self-authored geometry,
