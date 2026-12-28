@@ -291,6 +291,26 @@ def run(page, url, archive):
             }
           };
         }""")
+        # The app deliberately does not fetch/import table metadata on startup.
+        # Feed the generated metadata through its real local import path so
+        # syncTableFolders writes the native LR2 folders and placeholder TSV
+        # before the native database scan starts.
+        page.evaluate("""async ({md5}) => {
+          const header = new File([JSON.stringify({
+            name:'Browser Native Smoke', symbol:'☆', data_url:'data.json'
+          })], 'header.json', {type:'application/json'});
+          const data = new File([JSON.stringify([
+            {level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture'}
+          ])], 'data.json', {type:'application/json'});
+          const imported = await LR2Tables.importTableFromFiles([header, data]);
+          if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
+            throw Error('synthetic table metadata did not preserve selected MD5');
+          return {
+            tableId: imported.table.id,
+            levels: imported.table.levels.length,
+            placeholderFile: LR2Storage.exists('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv')
+          };
+        }""", {"md5": table_md5})
     result["stage"] = "launcher"
     page.goto(url)
     page.wait_for_selector("#boot-import")
