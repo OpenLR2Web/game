@@ -13,7 +13,7 @@ const ASSETS = [
   'js/app.js?v=0.9.0',
   'js/perf.js',
   'js/input.js',
-  'js/audio.js',
+  'js/audio.js?v=0.9.0',
   'js/movie.js?v=0.9.0',
   'js/legacy_mpeg_decoder.js?v=0.9.0',
   'js/legacy_mpeg_decoder.wasm?v=0.9.0',

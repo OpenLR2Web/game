@@ -188,6 +188,11 @@ def wait_for_native_select(page, logs, result, label):
 
 def run_native_table_play(page, logs, result, out, table_md5, correct_zip, mismatch_zip):
     result["stage"] = "native table placeholder Play"
+    result["fresh_preview_default"] = page.evaluate("""() => {
+      const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+      return LR2LauncherSettings.readValues(xml, '')['select.preview'];
+    }""")
+    require(result["fresh_preview_default"] == "0", "fresh browser profile did not default automatic previews to off")
     # Import the generated table only after the baseline BMS flow. This keeps
     # its native root wheel independent, then tests the feature on a fresh scan.
     table_root = page.evaluate("""async ({md5}) => {
@@ -217,17 +222,22 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     # Native table placeholders default to 7-key mode. Select that mode
     # explicitly so the native wheel's mode filter includes the synthetic row.
     page.locator('[data-setting="select.key"]').select_option("2")
+    # Exercise the native missing-file guard with previews enabled.
+    page.locator('[data-setting="select.preview"]').select_option("1")
     page.get_by_text("Save native settings", exact=True).click()
     page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
     page.get_by_text("Close", exact=True).click()
     result["table_test_jukebox_paths"] = page.evaluate("""() => {
       const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
-      return {paths: LR2LauncherSettings.readPaths(xml, false), keyFilter: LR2LauncherSettings.readValues(xml, '')['select.key']};
+      const values = LR2LauncherSettings.readValues(xml, '');
+      return {paths: LR2LauncherSettings.readPaths(xml, false), keyFilter: values['select.key'], preview: values['select.preview']};
     }""")
     require(result["table_test_jukebox_paths"]["paths"] == [table_root],
             "launcher did not persist only the isolated native table root")
     require(result["table_test_jukebox_paths"]["keyFilter"] == "2",
             "launcher did not persist the native 7-key table test mode")
+    require(result["table_test_jukebox_paths"]["preview"] == "1",
+            "launcher did not persist the explicit preview-on test preference")
     # Reset only these generated smoke charts and their generated song index,
     # so native startup cannot restore its previous BMS cursor ahead of the
     # table root. The imported archive later writes a fresh synthetic BMS.
@@ -274,11 +284,17 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     require(persisted_roots[:1] == [table_root], "native table root did not survive launcher reload")
     wait_for_native_select(page, logs, result, "table test")
+    table_preview_log_start = len(logs)
     rows = db(read(page, "LR2files/Database/song.db"))
     placeholder = rows.execute("select title,path,mode from song where lower(hash)=lower(?)", (table_md5,)).fetchone()
     result["table_placeholder_row"] = placeholder
     require(placeholder and placeholder[1].startswith("OPENLR2_TABLE_PENDING/"),
             "synthetic catalog did not create a native missing-chart placeholder")
+    page.wait_for_timeout(700)
+    preview_parse = f"ParseBmsFile({placeholder[1]})"
+    result["missing_placeholder_preview_parse"] = any(preview_parse in line for line in logs[table_preview_log_start:])
+    require(not result["missing_placeholder_preview_parse"],
+            "native song select tried to preview a missing table placeholder")
     result["table_folder_rows"] = rows.execute(
         "select title,path,type,parent,command from folder where path like ? order by path",
         (table_root + "%",),
