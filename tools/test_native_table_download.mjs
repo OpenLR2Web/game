@@ -137,8 +137,9 @@ function loadHarness(options = {}) {
   // The manager exposes a direct cancellation helper for the native scene.
   assert.equal(typeof h.api.cancelNativeChart, 'function');
   h.api.cancelNativeChart(MD5);
+  assert.equal(h.api.clearNativeChartStatus(MD5), true);
   await assert.rejects(pending);
-  assert.equal(h.api.nativeChartStatus(MD5), 'cancelled');
+  assert.equal(h.api.nativeChartStatus(MD5), 'idle');
   assert.equal(h.calls.download, 1);
   assert.equal(h.calls.import, 0);
   const retry = await h.api.startNativeChart(MD5);

@@ -29,7 +29,7 @@
   // The native song wheel calls this only after the player presses Play on a
   // table placeholder. Keep this path separate from the preview/hover flow and
   // serialize it so one selection can never start duplicate package downloads.
-  const nativePlay = { md5: '', state: 'idle', error: '', path: '', controller: null, promise: null };
+  const nativePlay = { md5: '', state: 'idle', error: '', path: '', controller: null, promise: null, clearOnSettled: false };
   let nativePlayPanel = null;
 
   function registerProvider(provider) {
@@ -135,6 +135,14 @@
       } finally {
         nativePlay.controller = null;
         nativePlay.promise = null;
+        if (nativePlay.clearOnSettled) {
+          nativePlay.clearOnSettled = false;
+          nativePlay.state = 'idle';
+          nativePlay.error = '';
+          nativePlay.path = '';
+          nativePlay.md5 = '';
+          renderNativePlay('', false);
+        }
       }
     })();
     return nativePlay.promise;
@@ -151,7 +159,14 @@
   }
 
   function clearNativeChartStatus(md5) {
-    if (String(md5 || '').toLowerCase() !== nativePlay.md5 || nativePlay.promise) return false;
+    if (String(md5 || '').toLowerCase() !== nativePlay.md5) return false;
+    // The native select loop may observe cancelled/failed just before this
+    // async operation reaches finally. Remember the clear so its settled
+    // status cannot remain stuck after native stops polling this MD5.
+    if (nativePlay.promise) {
+      nativePlay.clearOnSettled = true;
+      return true;
+    }
     nativePlay.state = 'idle';
     nativePlay.error = '';
     nativePlay.path = '';
