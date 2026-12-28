@@ -801,7 +801,7 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 	SetTransColor(0,0,0);
 	for (int i = 0; i < SLOTS; i++) {
 		if (gp->BMP_filename[i].length() > 0) {
-			if (IsWebMoviePath(gp->BMP_filename[i].data())) {
+			if (IsWebMoviePath(gp->BMP_filename[i].body)) {
 				SetTransColor(0, 255, 0);
 				gp->bgaHandle[i] = LoadGraph(gp->BMP_filename[i]);	// Note: When using SetUseASyncLoadFlag, LoadGraph returns the handle immediately. Further check is required
 				SetTransColor(0, 0, 0);

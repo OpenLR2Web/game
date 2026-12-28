@@ -13,7 +13,7 @@ test('native BGA file types share case-insensitive movie detection and previews 
   const bms = readFileSync(join(root, 'LR2/LR2_bmsload.cpp'), 'utf8');
   const skin = readFileSync(join(root, 'LR2/Scene07_Skinselect.cpp'), 'utf8');
   assert.match(dxlib, /if \(!IsWebMoviePath\(path\)\) return nullptr;/);
-  assert.match(bms, /if \(IsWebMoviePath\(gp->BMP_filename\[i\]\.data\(\)\)\)/);
+  assert.match(bms, /if \(IsWebMoviePath\(gp->BMP_filename\[i\]\.body\)\)/);
   assert.match(bms, /SetTransColor\(0, 255, 0\);[\s\S]{0,240}LoadGraph\(gp->BMP_filename\[i\]\)/);
 
   const drawPreview = skin.slice(skin.indexOf('// effective resolution of the previewed skin'), skin.indexOf('int MakeSkinPreview'));
