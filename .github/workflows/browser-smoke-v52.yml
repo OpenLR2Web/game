@@ -620,3 +620,182 @@ jobs:
             matrix/
             matrix-first-import/
           if-no-files-found: ignore
+
+  publish-preview-v57:
+    if: github.ref == 'refs/heads/source-v1.0.57-table-play' && contains(github.event.head_commit.message, '[publish-v57]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout expected Pages head
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 0
+
+      - name: Refuse an unexpected Pages head
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=7772edfda145947075368faa1e3a9ca5e1939f18
+          actual=$(git -C pages rev-parse HEAD)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Refusing deployment: gh-pages is $actual, expected $expected" >&2
+            exit 1
+          fi
+          test -d pages/preview-v1.0.51
+          test -d pages/preview-v1.0.52
+          test -d pages/preview-v1.0.53
+          test -d pages/preview-v1.0.54
+          test -d pages/preview-v1.0.55
+          test -d pages/preview-v1.0.56
+          test ! -e pages/preview-v1.0.57
+          test "$(python3 -c 'import json; print(json.load(open("pages/version.json"))["version"])')" = "1.0.41"
+
+      - name: Checkout exact tested v1.0.57 source
+        uses: actions/checkout@v4
+        with:
+          ref: 18fe052239de7e8f5296c106d580d9c2fef7e729
+          path: source
+          persist-credentials: false
+
+      - name: Verify successful native run identity and unchanged runtime source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit=18fe052239de7e8f5296c106d580d9c2fef7e729
+          current_commit='${{ github.sha }}'
+          run_id=52372007442
+          test "$(git -C source rev-parse HEAD)" = "$source_commit"
+          metadata=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+          test "$(jq -r .conclusion <<<"$metadata")" = success
+          test "$(jq -r .head_sha <<<"$metadata")" = "$source_commit"
+          git -C source fetch --no-tags origin "$current_commit"
+          git -C source diff --exit-code "$source_commit" "$current_commit" -- LR2 web
+          matrix_id=52373385828
+          gh run watch "$matrix_id" --repo "$GITHUB_REPOSITORY" --interval 10 --exit-status
+          matrix=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$matrix_id")
+          test "$(jq -r .conclusion <<<"$matrix")" = success
+          test "$(jq -r .head_sha <<<"$matrix")" = 7c873c0f90915a61eecaf28a881d1c8b146a01df
+          git -C source fetch --no-tags origin 7c873c0f90915a61eecaf28a881d1c8b146a01df
+          git -C source diff --exit-code 7c873c0f90915a61eecaf28a881d1c8b146a01df "$current_commit" -- LR2 web
+
+      - name: Download successful native build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v56-gingerrush
+          path: artifact
+          run-id: 52372007442
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assemble isolated runtime package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, shutil
+          for name in ("openlr2.js", "openlr2.wasm", "openlr2.data"):
+              found = list(Path("artifact").rglob(name))
+              if len(found) != 1:
+                  raise SystemExit(f"expected one CI artifact {name}, found {len(found)}")
+              shutil.copy2(found[0], Path("source/web/site") / name)
+              print(f"{name} sha256={hashlib.sha256(found[0].read_bytes()).hexdigest()}")
+          PY
+          python3 source/tools/prepare_preview_site.py source/web/site pages --version 1.0.57
+          python3 source/tools/test_preview_fixture.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          root = Path("pages/preview-v1.0.57")
+          assert json.loads((root / "version.json").read_text())["version"] == "1.0.57"
+          for file in ("vendor/ffmpeg-source.txt", "vendor/ffmpeg-relink.txt", "vendor/ffmpeg.LICENSE.txt"):
+              assert (root / file).is_file(), file
+          names = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
+          forbidden = [n for n in names if "BrowserFixture" in n or "synthetic-table" in n or n.endswith(".bms") or n.endswith(".zip")]
+          assert not forbidden, f"test assets in runtime package: {forbidden}"
+          print(f"preview-v1.0.57 package: {len(names)} public files; no synthetic charts or archives")
+          PY
+
+      - name: Stage and publish only v1.0.57 preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C pages add preview-v1.0.57
+          paths=$(git -C pages diff --cached --name-only)
+          if [[ -z "$paths" ]] || grep -Ev '^preview-v1\.0\.56/' <<<"$paths"; then
+            echo "Staged paths escaped preview-v1.0.57" >&2
+            exit 1
+          fi
+          git -C pages -c user.name='Doki' -c user.email='dokishep@gmail.com' commit -m 'Publish isolated OpenLR2 Web 1.0.57 preview'
+          test "$(git -C pages rev-parse HEAD^)" = "7772edfda145947075368faa1e3a9ca5e1939f18"
+          git -C pages push origin HEAD:gh-pages
+
+      - name: Verify live HTTPS version, hashes, and isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.request import urlopen
+          import hashlib, json, time
+          base = "https://dokishep.github.io/OpenLR2-Web/preview-v1.0.57/"
+          root = Path("pages/preview-v1.0.57")
+          expected = {n: hashlib.sha256((root / n).read_bytes()).hexdigest() for n in ("openlr2.js", "openlr2.wasm", "openlr2.data")}
+          last = None
+          for attempt in range(48):
+              try:
+                  q = f"?v57verify={attempt}"
+                  assert json.loads(urlopen(base + "version.json" + q, timeout=20).read())["version"] == "1.0.57"
+                  for name, digest in expected.items():
+                      actual = hashlib.sha256(urlopen(base + name + q, timeout=60).read()).hexdigest()
+                      assert actual == digest, (name, actual, digest)
+                  sw = urlopen(base + "sw.js" + q, timeout=20).read().decode()
+                  app = urlopen(base + "js/app.js" + q, timeout=20).read().decode()
+                  storage = urlopen(base + "js/storage.js" + q, timeout=20).read().decode()
+                  assert "openlr2-web-preview-v1.0.57-" in sw
+                  assert "navigator.serviceWorker.register('sw.js', { scope: './' })" in app
+                  assert "openlr2-web-fs-preview-v1.0.57" in storage
+                  assert "openlr2-web-preview-cors-proxy-template-v1:1.0.57" in storage
+                  for notice in ("vendor/ffmpeg-source.txt", "vendor/ffmpeg-relink.txt", "vendor/ffmpeg.LICENSE.txt"):
+                      assert urlopen(base + notice + q, timeout=20).status == 200
+                  print(json.dumps({"version": "1.0.57", "sha256": expected}, sort_keys=True))
+                  break
+              except Exception as exc:
+                  last = exc
+                  time.sleep(10)
+          else:
+              raise SystemExit(f"Live HTTPS verification failed after publish: {last}")
+          PY
+
+      - name: Verify live browser worker scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install 'playwright==1.66.1'
+          python3 -m playwright install --with-deps chromium
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          prefix = "https://dokishep.github.io/OpenLR2-Web/preview-v1.0.57/"
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              response = page.goto(prefix, wait_until="domcontentloaded", timeout=60000)
+              assert response and response.status == 200
+              page.wait_for_function("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)", timeout=120000)
+              scope = page.evaluate("navigator.serviceWorker.getRegistration().then(r => r.scope)")
+              assert scope == prefix, (scope, prefix)
+              print("verified live v1.0.57 service-worker scope:", scope)
+              browser.close()
+          PY
+
+      - name: Upload release package and verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-pages-preview-v57
+          path: pages/preview-v1.0.57/
