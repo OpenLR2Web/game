@@ -997,7 +997,13 @@
     let rows = [];
     search.addEventListener('input', function () {
       const q = search.value.trim().toLocaleLowerCase();
-      for (const row of rows) row.el.hidden = !!q && !row.search.includes(q);
+      for (const row of rows) {
+        const hidden = !!q && !row.search.includes(q);
+        // Catalog rows use an inline flex layout; set display explicitly as
+        // well as the semantic hidden flag so the filter always takes effect.
+        row.el.hidden = hidden;
+        row.el.style.display = hidden ? 'none' : 'flex';
+      }
     });
     loadCatalog().then(function (catalog) {
       const enabled = enabledCatalogIds();
