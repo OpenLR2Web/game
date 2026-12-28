@@ -1286,8 +1286,9 @@ def run(page, url, archive):
             bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
             sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]
-            base_pixel = bga_shot.getpixel((int(335 * sx), int(135 * sy)))
-            overlay_pixel = bga_shot.getpixel((int(440 * sx), int(240 * sy)))
+            skin_scale_x, skin_scale_y = canvas_size["w"] / 640, canvas_size["h"] / 480
+            base_pixel = bga_shot.getpixel((int(335 * skin_scale_x * sx), int(135 * skin_scale_y * sy)))
+            overlay_pixel = bga_shot.getpixel((int(440 * skin_scale_x * sx), int(240 * skin_scale_y * sy)))
             result["bga_visual_pixels"] = {"base": base_pixel, "overlay": overlay_pixel}
             require(base_pixel[2] > base_pixel[0] * 2,
                     f"native BGA base was hidden or misordered: {base_pixel}")
@@ -1299,7 +1300,7 @@ def run(page, url, archive):
             # takes over the same screen region.
             page.wait_for_timeout(2000)
             poor_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
-            poor_pixel = poor_shot.getpixel((int(335 * sx), int(135 * sy)))
+            poor_pixel = poor_shot.getpixel((int(335 * skin_scale_x * sx), int(135 * skin_scale_y * sy)))
             result["bga_poor_pixel"] = poor_pixel
             require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
                     f"native poor BGA did not replace the base after a miss: {poor_pixel}")
@@ -1416,7 +1417,10 @@ def run(page, url, archive):
         preview_canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
         preview_sx = soundset_preview_before.width / preview_canvas_size["w"]
         preview_sy = soundset_preview_before.height / preview_canvas_size["h"]
-        preview_before_pixel = soundset_preview_before.getpixel((int(400 * preview_sx), int(140 * preview_sy)))
+        preview_skin_scale_x = preview_canvas_size["w"] / 640
+        preview_skin_scale_y = preview_canvas_size["h"] / 480
+        preview_before_pixel = soundset_preview_before.getpixel((
+            int(400 * preview_skin_scale_x * preview_sx), int(140 * preview_skin_scale_y * preview_sy)))
         click_logical(500, 160)  # next synthetic soundset with a distinct thumbnail
         page.wait_for_timeout(450)
         soundset_after_preview = config_value("soundset")
@@ -1426,7 +1430,8 @@ def run(page, url, archive):
         soundset_preview_after = Image.open(
             io.BytesIO(page.locator("#canvas").screenshot())
         ).convert("RGB")
-        preview_after_pixel = soundset_preview_after.getpixel((int(400 * preview_sx), int(140 * preview_sy)))
+        preview_after_pixel = soundset_preview_after.getpixel((
+            int(400 * preview_skin_scale_x * preview_sx), int(140 * preview_skin_scale_y * preview_sy)))
         result["soundset_thumbnail_pixels"] = {"before": preview_before_pixel, "after": preview_after_pixel}
         require(sum(abs(a - b) for a, b in zip(preview_before_pixel, preview_after_pixel)) > 180,
                 "two native Soundset thumbnails did not produce distinct preview pixels")
