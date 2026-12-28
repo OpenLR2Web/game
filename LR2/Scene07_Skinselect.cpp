@@ -280,6 +280,10 @@ int ProcI_SkinSelect(game *g) {
 		g->skstruct.GrHandle[GRHTYPE_PREVIEW_106] = MakeScreen(tx, ty);
 		SetDrawScreen(g->skstruct.GrHandle[GRHTYPE_PREVIEW_106]);
 	}
+	// Transparent skin layers must composite over a known frame. MakeScreen
+	// creates an uninitialized texture in the browser renderer, and the default
+	// backbuffer retains the last preview when the skin uses native resolution.
+	ClsDrawScreen();
 
 	for (int i = 0; i < g->skstruct2.drBuf.count; i++) {
 		LRDraw(&g->skstruct2.drBuf, &g->txtStruct, &g->sSelect, &g->skstruct2, i, 0, 0);
@@ -309,6 +313,9 @@ int ProcI_SkinSelect(game *g) {
 int MakeSkinPreview(game* g, skstruct* sk, SkinManage* sm) {
 	//disable
 	if (g->config.system.disableskinpreview == 1 || sm->Data[sm->previewID].type == SKINTYPE_SOUNDSET) {
+		// Thumbnail images can have alpha. Clear first so transparent pixels do
+		// not reveal the previous skin's captured preview.
+		ClsDrawScreen();
 		int grh = LoadGraph(sm->Data[sm->previewID].thumbnail, 0);
 		if (grh != -1) {
 			DrawExtendGraph(0, 0, skinSizeX, skinSizeY, grh, 0);
