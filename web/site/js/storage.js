@@ -1421,9 +1421,12 @@
   }
 
   async function restoreUserData(arrayBuffer) {
-    const res = await extractZip(arrayBuffer, {});
+    // A backup from another origin is an explicit migration. Restore only
+    // paths that are absent here so existing scores, keys, and settings stay
+    // intact when both profiles contain the same file.
+    const res = await extractZip(arrayBuffer, { skip: clean => exists(clean) });
     await persist();
-    return res;
+    return { ...res, restored: Math.max(0, res.files - res.skipped) };
   }
 
   // ---------------------------------------------------------------------

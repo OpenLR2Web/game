@@ -445,6 +445,17 @@ function syntheticStoredZip() {
   return new Uint8Array(Buffer.concat([...locals, ...centrals, end]));
 }
 
+test('explicit profile restore imports missing paths and preserves existing settings or scores', async () => {
+  const storage = await loadStorage();
+  storage.writeFile('LR2files/Config/keyconfig_def.xml', new Uint8Array([9, 8, 7]));
+  const result = await storage.restoreUserData(syntheticStoredZip().buffer);
+  assert.equal(result.restored, 2);
+  assert.equal(result.skipped, 1);
+  assert.deepEqual(Array.from(storage.readFile('LR2files/Config/keyconfig_def.xml')), [9, 8, 7]);
+  assert.equal(new TextDecoder().decode(storage.readFile('LR2files/Theme/LR2/Select/select.csv')), 'synthetic skin sentinel');
+  assert.equal(new TextDecoder().decode(storage.readFile('LR2files/Sound/lr2/decide.wav')), 'synthetic silent sound sentinel');
+});
+
 function streamResponse(bytes, options = {}) {
   let offset = 0;
   let cancelled = false;

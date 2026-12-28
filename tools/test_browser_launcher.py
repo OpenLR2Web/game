@@ -28,6 +28,13 @@ class StaticHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
 
+def open_advanced_settings(page):
+    advanced = page.locator("#advanced-actions")
+    if not advanced.evaluate("element => element.open"):
+        advanced.locator("summary").click()
+    page.locator("#btn-settings").click()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("browser-launcher-results"))
@@ -64,7 +71,7 @@ def main():
                     raise RuntimeError("Chromium canvas has no WebGL2 context")
                 report["preview_preference_round_trip"] = []
                 for value in ("0", "1", "0"):
-                    page.click("#btn-settings")
+                    open_advanced_settings(page)
                     field = page.locator("[data-setting='select.preview']")
                     field.select_option(value)
                     page.wait_for_function(
@@ -76,7 +83,7 @@ def main():
                     page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for()
                     page.reload()
                     page.wait_for_selector("#boot-import", state="visible", timeout=30000)
-                    page.click("#btn-settings")
+                    open_advanced_settings(page)
                     actual = page.locator("[data-setting='select.preview']").input_value()
                     if actual != value:
                         raise RuntimeError(f"preview setting did not persist across immediate reload: {value} -> {actual}")

@@ -725,10 +725,11 @@
           setStatus('Restoring ' + file.name + '...');
           const buf = await file.arrayBuffer();
           const res = await globalThis.LR2Storage.restoreUserData(buf);
-          setStatus('Restored ' + res.files + ' files. Reload the page to apply.');
+          const restored = Number.isFinite(res.restored) ? res.restored : res.files;
+          setStatus('Imported ' + restored + ' files; kept ' + res.skipped + ' existing files. Reload to apply.');
           openModal('Restore complete', function (el) {
-            el.innerHTML = '<p>Restored ' + res.files + ' files from ' + escapeHtml(file.name) +
-              '.</p><p>Reload the page to load the restored configuration and scores.</p>';
+            el.innerHTML = '<p>Imported ' + restored + ' files from ' + escapeHtml(file.name) +
+              ' and kept ' + res.skipped + ' files already in this profile.</p><p>Reload the page to load imported configuration and scores.</p>';
             const row = document.createElement('div');
             row.className = 'row';
             const b = document.createElement('button');
