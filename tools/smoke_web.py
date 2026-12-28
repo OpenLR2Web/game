@@ -213,8 +213,10 @@ def run_native_table_play(page, logs, result, out, table_md5):
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
 
-    # The startup Up in wait_for_native_select reaches the native root and
-    # wraps to TABLES; open its table → level and press Play on the placeholder.
+    # The startup Up in wait_for_native_select reaches the native root. Its
+    # initial cursor is BMS, so move once to TABLES before opening table/level.
+    page.keyboard.press("ArrowDown", delay=180)
+    page.wait_for_timeout(350)
     navigation = []
     for attempt in range(6):
         page.keyboard.press("Enter", delay=150)
