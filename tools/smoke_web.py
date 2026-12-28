@@ -1,6 +1,6 @@
 """Private loopback regression. Python >=3.11, playwright, sandboxed Chromium."""
 
-import argparse, base64, functools, hashlib, io, json, os, shutil, sqlite3, tempfile, threading, time, zipfile
+import argparse, base64, functools, hashlib, io, json, os, re, shutil, sqlite3, tempfile, threading, time, zipfile
 from urllib.parse import parse_qs, urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
