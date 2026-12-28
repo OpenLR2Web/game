@@ -502,7 +502,8 @@ def run(page, url, archive):
         page.wait_for_selector("#table-catalog-list input[data-catalog-id='bms-7']", timeout=20000)
         page.locator("#table-catalog-search").fill("Insane 1")
         require(checkbox("bms-7").is_checked(), "reloaded checkbox does not reflect the saved selection")
-        require(page.locator("#table-catalog-list label", has=checkbox("bms-7")).inner_text().find("発狂BMS難易度表 改訂") >= 0,
+        renamed_label = checkbox("bms-7").evaluate("el=>el.parentElement.innerText")
+        require("発狂BMS難易度表 改訂" in renamed_label,
                 "catalog rename did not follow the stable table ID")
         checkbox("bms-7").uncheck()
         page.wait_for_function("!LR2Tables.enabledCatalogIds().includes('bms-7')")
