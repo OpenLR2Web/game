@@ -180,7 +180,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     result["stage"] = "native table placeholder Play"
     # Import the generated table only after the baseline BMS flow. This keeps
     # its native root wheel independent, then tests the feature on a fresh scan.
-    page.evaluate("""async ({md5}) => {
+    table_root = page.evaluate("""async ({md5}) => {
       const header = new File([JSON.stringify({
         name:'Browser Native Smoke', symbol:'☆', data_url:'data.json'
       })], 'header.json', {type:'application/json'});
@@ -195,14 +195,13 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const tableDir = LR2Storage.listDir('LR2files/CustomFolder/TABLES')
         .find(name => name.endsWith('_' + nativeTableId));
       if (!tableDir) throw Error('synthetic imported native table folder missing');
-      const configPath = 'LR2files/Config/config.xml';
-      const configXml = new TextDecoder('shift_jis').decode(LR2Storage.readFile(configPath));
-      const isolatedXml = LR2LauncherSettings.writePaths(configXml,
-        ['LR2files/CustomFolder/TABLES/' + tableDir + '/', 'LR2files/BMS/']);
-      if (!LR2App.module.ccall('web_write_config_utf8','number',['string','string'],[configPath,isolatedXml]))
-        throw Error('could not isolate native table wheel for the synthetic Play test');
-      await LR2Storage.persist();
+      return 'LR2files/CustomFolder/TABLES/' + tableDir + '/';
     }""", {"md5": table_md5})
+    page.click("#btn-settings")
+    page.locator('[data-setting="jukeboxPaths"]').fill(table_root + "\nLR2files/BMS/")
+    page.get_by_text("Save native settings", exact=True).click()
+    page.get_by_text("Launcher settings saved to native config.", exact=True).wait_for(timeout=10000)
+    page.get_by_text("Close", exact=True).click()
     # nowstate.json is native telemetry persisted with the synthetic profile.
     # Remove the prior run's result/select state so the launcher helper can
     # distinguish the new native session from stale state after reload.
