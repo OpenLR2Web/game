@@ -197,11 +197,10 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       if (!tableDir) throw Error('synthetic imported native table folder missing');
       return 'LR2files/CustomFolder/TABLES/' + tableDir + '/';
     }""", {"md5": table_md5})
-    table_level = table_root + "LEVEL_000.lr2folder"
     page.click("#btn-settings")
-    # Open the generated level directly so the smoke is about native Play and
-    # the handoff state, not timing-dependent folder-wheel traversal.
-    page.locator('[data-setting="jukeboxPaths"]').fill(table_level)
+    # Keep only the synthetic table root in the native jukebox. The physical
+    # BMS directory remains available for the baseline flow and later imports.
+    page.locator('[data-setting="jukeboxPaths"]').fill(table_root)
     # Native table placeholders default to 7-key mode. Select that mode
     # explicitly so the native wheel's mode filter includes the synthetic row.
     page.locator('[data-setting="select.key"]').select_option("2")
@@ -212,8 +211,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
       return {paths: LR2LauncherSettings.readPaths(xml, false), keyFilter: LR2LauncherSettings.readValues(xml, '')['select.key']};
     }""")
-    require(result["table_test_jukebox_paths"]["paths"][:1] == [table_level],
-            "launcher did not persist the isolated native table level")
+    require(result["table_test_jukebox_paths"]["paths"] == [table_root],
+            "launcher did not persist only the isolated native table root")
     require(result["table_test_jukebox_paths"]["keyFilter"] == "2",
             "launcher did not persist the native 7-key table test mode")
     # Reset only these generated smoke charts and their generated song index,
@@ -274,24 +273,10 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         return status;
       };
     }""")
-    # This synthetic profile opens the imported level directly, so the actual
-    # canvas Play flow does not depend on BMS-folder sorting.
-    # The native canvas is not a focusable DOM control, so focus() does not
-    # always deliver keyboard input after the launcher reload. Click the
-    # first native wheel row directly, then use the real keyboard transitions.
+    # This synthetic profile points the native jukebox only at the imported
+    # table root. Traverse its table → level → placeholder with native keys.
     navigation = []
-    wheel_point = page.evaluate("""() => {
-      const c=document.querySelector('#canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
-      return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,
-              y:r.top +(v.y+45*v.h/480)*r.height/c.height};
-    }""")
-    wheel_point["y"] = page.evaluate("""() => {
-      const c=document.querySelector('#canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
-      return r.top+(v.y+240*v.h/480)*r.height/c.height;
-    }""")
-    page.mouse.click(wheel_point["x"], wheel_point["y"], delay=100)
-    page.wait_for_timeout(500)
-    navigation_keys = ["Enter"]
+    navigation_keys = ["Enter", "Enter", "Enter"]
     for attempt, key in enumerate(navigation_keys):
         before = json.loads(read(page, "nowstate.json"))
         page.keyboard.press(key, delay=150)
@@ -314,6 +299,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         raise RuntimeError("native TABLES wheel did not reach the missing chart Play action")
     result["table_navigation_states"] = navigation
     result["table_navigation_events"] = test_state()["events"]
+    page.wait_for_function("window.__nativeTableTest.events.some(e=>e.type==='resolver-pending'&&e.variant==='cancel')", timeout=10000)
     page.screenshot(path=out / "table-wheel-before-play.png")
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-cancel:not([hidden])", timeout=10000)
     page.screenshot(path=out / "table-download-cancel-pending.png")
@@ -513,27 +499,30 @@ def run(page, url, archive):
     page.wait_for_selector("#boot-start", timeout=60000)
     install_table_provider()
     if args.table_play:
-        def synthetic_resolver(route):
-            state = page.evaluate("globalThis.__nativeTableTest")
-            variant = state["variant"]
-            if variant == "cancel":
-                # Let native Play show its cancel control before aborting the
-                # synthetic request. This endpoint is a stub; no Worker call.
-                page.wait_for_timeout(8000)
-                try:
-                    route.fulfill(status=403, headers={"Access-Control-Allow-Origin": "*"}, body='{"error":"cancelled synthetic request"}')
-                except Exception:
-                    pass
-                return
-            if variant == "forbidden":
-                route.fulfill(status=403, headers={"Access-Control-Allow-Origin": "*"}, body='{"error":"embed_not_allowed"}')
-                return
-            route.fulfill(status=200, content_type="application/json",
-                          headers={"Access-Control-Allow-Origin": "*"},
-                          body=json.dumps({"fileName":"synthetic-table.zip",
-                                           "downloadURL":"https://pixeldrain.net/u/AbCd1234",
-                                           "songs":[{"md5":table_md5}]}))
-        page.route("https://gingerrush2pixeldrain-api.dokishep.workers.dev/download/package/**", synthetic_resolver)
+        page.evaluate("""() => {
+          const originalFetch=window.fetch.bind(window);
+          const test=globalThis.__nativeTableTest;
+          window.fetch=async (input, init={}) => {
+            const url=typeof input==='string'?input:input?.url||'';
+            if(!url.startsWith('https://gingerrush2pixeldrain-api.dokishep.workers.dev/download/package/'))
+              return originalFetch(input,init);
+            const variant=test.variant, md5=url.slice(url.lastIndexOf('/')+1);
+            test.events.push({type:'resolver',md5,variant});
+            if(variant==='cancel') {
+              test.events.push({type:'resolver-pending',variant});
+              const signal=init.signal||input?.signal;
+              return await new Promise((resolve,reject)=>{
+                const abort=()=>{test.events.push({type:'abort',variant});reject(new DOMException('Aborted','AbortError'));};
+                if(signal?.aborted) abort(); else signal?.addEventListener('abort',abort,{once:true});
+              });
+            }
+            if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
+              {status:403,headers:{'Content-Type':'application/json'}});
+            return new Response(JSON.stringify({fileName:'synthetic-table.zip',
+              downloadURL:'https://pixeldrain.net/u/AbCd1234',songs:[{md5}]}),
+              {status:200,headers:{'Content-Type':'application/json'}});
+          };
+        }""")
         result["blocked_pixeldrain_requests"] = []
         def block_pixeldrain(route):
             result["blocked_pixeldrain_requests"].append(route.request.url)
