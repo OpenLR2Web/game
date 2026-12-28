@@ -80,18 +80,32 @@
   }
 
   function safePixeldrainDownload(value) {
-    try {
-      const url = new URL(String(value || ''));
-      if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search || url.port) return '';
-      if (url.hostname !== 'pixeldrain.com' && url.hostname !== 'pixeldrain.net') return '';
-      const parts = url.pathname.split('/').filter(Boolean);
-      if (parts.some(function (p) { const decoded = decodeURIComponent(p); return decoded === '.' || decoded === '..' || /[\\/\0]/.test(decoded); })) return '';
-      if (parts.length === 2 && parts[0] === 'u' && /^[A-Za-z0-9_-]{8,64}$/.test(parts[1])) return url.href;
-      if (parts.length === 3 && parts[0] === 'api' && parts[1] === 'file' && /^[A-Za-z0-9_-]{8,64}$/.test(parts[2])) return url.href;
-      if (parts.length === 4 && parts[0] === 'api' && parts[1] === 'filesystem' && /^[A-Za-z0-9_-]{8}$/.test(parts[2]) && parts[3]) return url.href;
-      if (parts.length === 2 && (parts[0] === 'filesystem' || parts[0] === 'file') && /^[A-Za-z0-9_-]{8,64}$/.test(parts[1])) return url.href;
-    } catch (_) {}
-    return '';
+    if (typeof value !== 'string' || value.length > 4096 || /[\s\\\x00-\x1f\x7f]/u.test(value)) return '';
+    // Validate the raw path so URL normalization cannot hide traversal.
+    const link = /^(https:\/\/(?:www\.)?pixeldrain\.(?:com|net))(\/[^?#]*)(?![\s\S])/i.exec(value);
+    if (!link) return '';
+    const [, origin, path] = link;
+    const file = /^\/(?:u|api\/file)\/([A-Za-z0-9_-]{1,64})$/.exec(path);
+    if (file) return origin + '/u/' + file[1];
+
+    const isApi = path.startsWith('/api/filesystem/');
+    const isViewer = path.startsWith('/d/');
+    if (!isApi && !isViewer) return '';
+    const [id, ...segments] = path.slice(isApi ? '/api/filesystem/'.length : '/d/'.length).split('/');
+    if (!/^[A-Za-z0-9]{8}$/.test(id) || segments.length > 64 || (isApi && !segments.length)) return '';
+    const safe = segments.every(function (segment) {
+      if (!/^(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[\da-f]{2})+$/i.test(segment)) return false;
+      try {
+        const decoded = decodeURIComponent(segment);
+        return decoded !== '.' && decoded !== '..' &&
+          !/[\/\\\x00-\x1f\x7f]|%[\da-f]{2}/i.test(decoded) &&
+          new TextEncoder().encode(decoded).length <= 255;
+      } catch (_) { return false; }
+    });
+    if (!safe) return '';
+    // The documented share viewer is the share root. The provider controls
+    // navigation and download permission for files within the share.
+    return isApi ? origin + '/d/' + id : value;
   }
 
   async function resolveNativePackage(md5, signal) {
@@ -102,7 +116,7 @@
     let json;
     try { json = JSON.parse(text); } catch (_) { throw new Error('Resolver returned invalid JSON'); }
     if (!json || typeof json !== 'object') throw new Error('Resolver returned an unexpected response');
-    if (json.banned) {
+    if (json.banned || json.denied || json.error || json.success === false) {
       const error = new Error(json.bannedReason ? String(json.bannedReason) : 'Provider denied this package');
       error.status = Number(json.status || 403);
       error.url = GINGER_BASE;
@@ -115,7 +129,7 @@
       throw error;
     }
     const songs = Array.isArray(json.songs) ? json.songs : [];
-    if (songs.length && !songs.some(function (song) { return String(song.md5 || '').toLowerCase() === id; })) {
+    if (!songs.some(function (song) { return String(song?.md5 || '').toLowerCase() === id; })) {
       throw new Error('Resolver package metadata does not contain the selected chart MD5');
     }
     return { url, downloadURL: link, fileName: String(json.fileName || ('chart-' + id + '.zip')) };
@@ -343,12 +357,12 @@
           return { md5: id, path: nativePlay.path, ready: true, local: true };
         }
         renderNativePlay('Checking authorized GingerRush package metadata…', true);
-        const pkg = await resolveNativePackage(id, signal);
+        pkg = await resolveNativePackage(id, signal);
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         nativePlay.sourceUrl = pkg.downloadURL;
         nativePlay.manualFallbackOpen = true;
         nativePlay.state = 'manual';
-        nativePlay.error = 'The permitted Pixeldrain link is open in a new tab. Choose the downloaded ZIP/7z archive here to verify it and resume this chart.';
+        nativePlay.error = 'Download from the official Pixeldrain page, then choose the saved ZIP/7z archive here to verify it and resume this chart.';
         if (nativePlay.downloadWindow) {
           try { nativePlay.downloadWindow.location.replace(pkg.downloadURL); }
           catch (_) { try { nativePlay.downloadWindow.location.href = pkg.downloadURL; } catch (_) {} }

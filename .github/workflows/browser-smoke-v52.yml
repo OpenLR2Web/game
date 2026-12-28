@@ -2,7 +2,7 @@ name: Browser build v1.0.56 GingerRush local handoff
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play]
   workflow_dispatch:
 
 permissions:

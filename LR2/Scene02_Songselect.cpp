@@ -2183,11 +2183,20 @@ bool ResumeTablePlaceholderPlay(game* g) {
 		if (selected.hash.isSame(pendingTablePlayMd5.c_str())) {
 			char path[2048]{};
 			if (web_table_native_path(pendingTablePlayMd5.c_str(), path, sizeof(path))) {
-				selected.filepath.assign(path);
-				selected.folderType = 0;
-				g->gameplay.replay.status = pendingTableReplayStatus;
-				g->gameplay.isAutoplay = pendingTableAutoPlay;
-				g->procSelecter = SCENE_DECIDE;
+				BMSMETA imported;
+				if (ParseBMSMETA(&imported, CSTR(path), 0) && imported.hash.isSame(pendingTablePlayMd5.c_str())) {
+					selected.filepath = imported.filepath;
+					selected.folderType = 0;
+					selected.keymode = imported.keymode;
+					// Play reads metaSelected, which still describes the placeholder
+					// until the selection is refreshed or the game is restarted.
+					g->sSelect.metaSelected = imported;
+					g->gameplay.replay.status = pendingTableReplayStatus;
+					g->gameplay.isAutoplay = pendingTableAutoPlay;
+					g->procSelecter = SCENE_DECIDE;
+				} else {
+					ErrorLogFmtAdd("Imported chart changed or could not be read: %s\n", path);
+				}
 			}
 		}
 	}
@@ -2776,7 +2785,8 @@ void SubProcI_Select(game *g, sqlite3 *sql) {
 					g->sSelect.filterDifficulty = g->config.select.difficulty;
 					if (g->sSelect.bmsList[g->sSelect.cur_song].tag.length() > 2 && g->sSelect.bmsList[g->sSelect.cur_song].tag.isDiff("(null)")) {
 						g->sSelect.queryCount = 3;
-						g->sSelect.curQuery[0] = sqlite3_snprintf(1024, buf, "SELECT * FROM song LEFT JOIN score ON song.hash = score.hash WHERE %s", g->sSelect.bmsList[g->sSelect.cur_song].tag.body);
+						g->sSelect.curQuery[0] = "SELECT * FROM song LEFT JOIN score ON song.hash = score.hash WHERE ";
+						g->sSelect.curQuery[0].add(g->sSelect.bmsList[g->sSelect.cur_song].tag.body);
 						g->sSelect.curQuery[2] = sqlite3_snprintf(1024, buf, "SELECT * FROM folder WHERE parent = \'%s\'", AssignCRC32(g->sSelect.bmsList[g->sSelect.cur_song].filepath.body).body);
 						g->sSelect.curQuery[1] = sqlite3_snprintf(1024, buf, "SELECT * FROM song LEFT JOIN score ON song.hash = score.hash WHERE parent = \'%s\'", AssignCRC32(g->sSelect.bmsList[g->sSelect.cur_song].filepath).body);
 						(g->sSelect).unk4fb8[0] = 0;

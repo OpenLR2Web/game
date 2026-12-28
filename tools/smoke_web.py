@@ -184,9 +184,12 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const header = new File([JSON.stringify({
         name:'Browser Native Smoke', symbol:'☆', data_url:'data.json'
       })], 'header.json', {type:'application/json'});
-      const data = new File([JSON.stringify([
-        {level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture'}
-      ])], 'data.json', {type:'application/json'});
+      const entries = [{level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture'}];
+      // Exercise the wheel's query execution with a predicate above 1024 bytes.
+      for (let i = 0; i < 36; ++i) {
+        entries.push({level:'1', md5:'f' + i.toString(16).padStart(31,'0'), title:'ZZ fixture ' + i});
+      }
+      const data = new File([JSON.stringify(entries)], 'data.json', {type:'application/json'});
       const imported = await LR2Tables.importTableFromFiles([header, data]);
       if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
         throw Error('synthetic table metadata did not preserve selected MD5');
@@ -251,7 +254,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
           {status:403,headers:{'Content-Type':'application/json'}});
         return new Response(JSON.stringify({fileName:'synthetic-table.zip',
-          downloadURL:'https://pixeldrain.net/u/AbCd1234',songs:[{md5}]}),
+          downloadURL:'https://pixeldrain.net/api/file/AbCd1234',songs:[{md5}]}),
           {status:200,headers:{'Content-Type':'application/json'}});
       };
     }""")
@@ -270,6 +273,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         "select title,path,type,parent,command from folder where path like ? order by path",
         (table_root + "%",),
     ).fetchall()
+
+    require(any(len(row[4] or '') > 1024 for row in result["table_folder_rows"]),
+            "native wheel fixture did not register a long predicate")
 
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
@@ -374,12 +380,15 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     result["table_success_before_import_events"] = test_state()["events"]
     # The retry is an explicit provider attempt only. A correct local file is
     # then selected through Chromium's real file input; no ZIP is fetched.
+    play_log_start = len(logs)
     page.locator("#lr2-native-table-download .lr2-native-table-file").set_input_files({
         "name": "synthetic-correct.zip", "mimeType": "application/zip", "buffer": correct_zip,
     })
     for _ in range(240):
         state = json.loads(read(page, "nowstate.json"))
-        if state["state"] in ("decide", "play"):
+        if (state["state"] in ("play", "result") and any(
+                "ParseBmsFile(" in line and "/table-chart.bms)" in line
+                for line in logs[play_log_start:])):
             break
         page.wait_for_timeout(250)
     result["table_resume_state"] = state
@@ -395,7 +404,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
           new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml')),false)};
     }""", table_md5)
     result["table_success_events"] = test_state()["events"]
-    require(state["state"] in ("decide", "play"), "verified local chart did not automatically resume native Play")
+    require(state["state"] in ("play", "result"), "verified local chart did not enter gameplay on first import")
+    require(any("ParseBmsFile(" in line and "/table-chart.bms)" in line for line in logs[play_log_start:]),
+            "first resumed gameplay did not parse the imported chart")
     resolvers = [e["md5"] for e in result["table_success_events"] if e["type"] == "resolver"]
     variants = [e["variant"] for e in result["table_success_events"] if e["type"] == "resolver"]
     require(resolvers == [table_md5] * 4, "native Play did not resolve the exact selected MD5 on each explicit retry")
@@ -558,7 +569,7 @@ def run(page, url, archive):
             if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
               {status:403,headers:{'Content-Type':'application/json'}});
             return new Response(JSON.stringify({fileName:'synthetic-table.zip',
-              downloadURL:'https://pixeldrain.net/u/AbCd1234',songs:[{md5}]}),
+              downloadURL:'https://pixeldrain.net/api/file/AbCd1234',songs:[{md5}]}),
               {status:200,headers:{'Content-Type':'application/json'}});
           };
         }""")

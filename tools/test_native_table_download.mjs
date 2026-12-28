@@ -87,7 +87,7 @@ function loadHarness(options = {}) {
     DOMException,
     CustomEvent: class CustomEvent {},
     performance,
-    URL,
+    URL, TextEncoder,
     setTimeout,
     clearTimeout,
     globalThis: null,
@@ -173,11 +173,12 @@ function loadHarness(options = {}) {
 // URL validator accepts only ordinary public Pixeldrain viewer/API paths.
 {
   const h = loadHarness();
-  for (const url of [
-    'https://pixeldrain.com/u/AbCd1234',
-    'https://pixeldrain.net/api/file/AbCd1234',
-    'https://pixeldrain.net/api/filesystem/AbCd1234/chart.zip',
-  ]) assert.equal(h.api.safePixeldrainDownload(url), url);
+  for (const [url, viewer] of [
+    ['https://pixeldrain.com/u/AbCd1234', 'https://pixeldrain.com/u/AbCd1234'],
+    ['https://pixeldrain.net/api/file/AbCd1234', 'https://pixeldrain.net/u/AbCd1234'],
+    ['https://pixeldrain.net/api/filesystem/AbCd1234/dir/chart%20name.zip', 'https://pixeldrain.net/d/AbCd1234'],
+    ['https://www.pixeldrain.com/d/AbCd1234', 'https://www.pixeldrain.com/d/AbCd1234'],
+  ]) assert.equal(h.api.safePixeldrainDownload(url), viewer);
   for (const url of [
     'https://pixeldrain.com/me',
     'https://pixeldrain.com/api/file/AbCd1234?token=bad',
@@ -185,6 +186,9 @@ function loadHarness(options = {}) {
     'https://user@pixeldrain.com/u/AbCd1234',
     'https://pixeldrain.com/api/filesystem/AbCd1234/%2e%2e%2fadmin',
     'https://evil.example/u/AbCd1234',
+    'https://pixeldrain.net/api/filesystem/AbCd1234/%2e%2e/chart.zip',
+    'https://pixeldrain.net/api/filesystem/AbCd1234/%252e%252e/chart.zip',
+    'https://pixeldrain.net/api/filesystem/me/chart.zip',
   ]) assert.equal(h.api.safePixeldrainDownload(url), '');
   assert.equal(h.api.defaultResolverBase, 'https://gingerrush2pixeldrain-api.dokishep.workers.dev');
   assert.equal(h.api.setResolverBase('https://resolver.example/base'), 'https://resolver.example/base');

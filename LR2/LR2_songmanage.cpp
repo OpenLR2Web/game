@@ -2521,7 +2521,10 @@ int LoadFilteredBmsListFromDB(CSTR query, sqlite3 *sql, SONGSELECT *ss, int *dif
 	}
 
 	GetTimeWrap();
-	SQL_prepare(query, sql, &pStmt);
+	if (SQL_prepare(query, sql, &pStmt) != SQLITE_OK) {
+		ErrorLogFmtAdd("Could not open song folder: %s\n", sqlite3_errmsg(sql));
+		return -1;
+	}
 	int count = 0;
 	openlr2::SongHashDeduper seenSongHashes;
 	SONGDATA song;
