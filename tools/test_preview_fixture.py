@@ -52,7 +52,8 @@ class PreviewFixtureTests(unittest.TestCase):
             index = (target / "index.html").read_text()
             self.assertEqual(index.count(f"?v={VERSION}-preview"), 5)
             sw = (target / "sw.js").read_text()
-            self.assertIn(f"openlr2-web-preview-{VERSION}", sw)
+            self.assertIn(f"openlr2-web-preview-v{VERSION}-", sw)
+            self.assertIn(f"const CACHE_NAME = CACHE_PREFIX + '{VERSION}-preview'", sw)
             self.assertIn(f"legacy_mpeg_decoder.wasm?v={VERSION}-preview", sw)
             self.assertIn(f"legacy_mpeg_worker.js?v={VERSION}-preview", sw)
             self.assertIn(f"legacy_av_decoder.wasm?v={VERSION}-preview", sw)
@@ -60,9 +61,35 @@ class PreviewFixtureTests(unittest.TestCase):
             self.assertIn(f"legacy_audio_worker.js?v={VERSION}-preview", sw)
             self.assertTrue((target / "vendor/ffmpeg.LICENSE.txt").is_file())
             self.assertIn("k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME", sw)
+            self.assertIn("navigator.serviceWorker.register('sw.js', { scope: './' })", (target / "js/app.js").read_text())
             storage = (target / "js/storage.js").read_text()
             self.assertIn(f"openlr2-web-fs-preview-v{VERSION}", storage)
-            self.assertIn("openlr2-web-preview-cors-proxy-template-v1", storage)
+            self.assertIn(f"openlr2-web-preview-cors-proxy-template-v1:{VERSION}", storage)
+            app = (target / "js/app.js").read_text()
+            self.assertIn(f"openlr2.wasm?v={VERSION}-preview", app)
+            self.assertIn(f"openlr2.data?v={VERSION}-preview", app)
+
+    def test_v53_is_namespaced_and_versioned_from_the_v52_source(self):
+        source = Path(__file__).resolve().parents[1] / "web/site"
+        with tempfile.TemporaryDirectory() as temp:
+            target = prepare(source, temp, "1.0.53")
+            self.assertEqual(target.name, "preview-v1.0.53")
+            version = (target / "version.json").read_text()
+            self.assertIn('"version": "1.0.53"', version)
+            self.assertNotIn('"version": "1.0.52"', version)
+            index = (target / "index.html").read_text()
+            self.assertIn("openlr2.js?v=1.0.53-preview", index)
+            sw = (target / "sw.js").read_text()
+            self.assertIn("openlr2-web-preview-v1.0.53-", sw)
+            self.assertNotIn("openlr2-web-preview-v1.0.52-", sw)
+            self.assertIn("openlr2.wasm?v=1.0.53-preview", sw)
+            app = (target / "js/app.js").read_text()
+            self.assertIn("openlr2.wasm?v=1.0.53-preview", app)
+            self.assertIn("scope: './'", app)
+            storage = (target / "js/storage.js").read_text()
+            self.assertIn("openlr2-web-fs-preview-v1.0.53", storage)
+            self.assertIn("openlr2-web-preview-cors-proxy-template-v1:1.0.53", storage)
+            self.assertNotIn("openlr2-web-fs-preview-v1.0.52", storage)
 
 
 if __name__ == "__main__":

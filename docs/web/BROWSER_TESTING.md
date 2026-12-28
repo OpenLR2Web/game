@@ -56,9 +56,11 @@ python3 tools/test_preview_fixture.py
 ```
 
 `tools/test_preview_fixture.py` runs in the same one-command pipeline and checks
-the isolated Pages fixture using the v1.0.52 source version. The fixture ZIP
-test checks deterministic bytes and confirms the archive's removable wrapper
-keeps the required `LR2files/` paths after import.
+the isolated Pages packaging for both v1.0.52 and v1.0.53 from the v1.0.52
+source tree. Versioned loader/WASM/data URLs, explicit worker scope, separate
+IndexedDB and proxy keys, and preview-only service-worker cache prefixes are
+checked. The fixture ZIP test checks deterministic bytes and confirms the
+archive's removable wrapper keeps the required `LR2files/` paths after import.
 
 ## CI scope
 
@@ -72,7 +74,15 @@ It uploads build, browser, logs, and screenshots on every run.
 On the feature branch the one-command runner detects
 `tools/test_native_table_download.mjs` and adds `--table-play`. The browser
 smoke intercepts the table catalog with two synthetic metadata records and
-serves generated ZIPs from loopback. It drives the native TABLES wheel through
-Cancel, a wrong-chart MD5 rejection, a matching silent BMS import, automatic
-native resume, and a browser reload that verifies the imported file and MD5.
-No chart package is requested from a public host.
+serves generated responses from loopback. It drives the native TABLES wheel
+through an aborted download, a synthetic HTTP 403, Escape cancellation of the
+manual fallback, local wrong-chart MD5 rejection, explicit provider retry,
+local matching silent BMS import, automatic native resume, and a browser reload
+that verifies the imported file and MD5. The local ZIP files are generated in
+memory; no chart package is requested from a public host.
+
+To assemble an isolated subpath from source runtime files, use
+`python3 tools/prepare_preview_site.py web/site <output> --version 1.0.52` or
+`--version 1.0.53`. The packaging tests verify each preview has separate browser
+storage and service-worker namespaces. Only the public runtime file allowlist
+is copied; native test fixtures and generated synthetic ZIPs are excluded.

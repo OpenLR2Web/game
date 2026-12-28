@@ -1,6 +1,7 @@
 """Prepare an isolated, opt-in static Pages subpath for preview testing."""
 
 import argparse
+import json
 import shutil
 from pathlib import Path
 
@@ -62,9 +63,10 @@ def replace_all(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
-def prepare(source, destination):
+def prepare(source, destination, version=VERSION):
     source = Path(source)
-    target = Path(destination) / SUBPATH
+    source_version = json.loads((source / "version.json").read_text(encoding="utf-8"))["version"]
+    target = Path(destination) / f"preview-v{version}"
     target.mkdir(parents=True, exist_ok=True)
     for relative in PUBLIC_FILES:
         origin = source / relative
@@ -74,21 +76,17 @@ def prepare(source, destination):
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(origin, output)
 
-    replace_all(target / "index.html", f"?v={VERSION}", f"?v={VERSION}-preview")
-    replace_all(target / "js/movie.js", f"?v={VERSION}", f"?v={VERSION}-preview")
-    replace_all(target / "js/audio.js", f"?v={VERSION}", f"?v={VERSION}-preview")
-    replace_once(target / "version.json", f'"version": "{VERSION}"', f'"version": "{VERSION}-preview"')
-    replace_once(target / "manifest.webmanifest", '"name": "OpenLR2"', f'"name": "OpenLR2 Preview {VERSION}"')
+    for relative in ("index.html", "js/app.js", "js/movie.js", "js/audio.js"):
+        replace_all(target / relative, f"?v={source_version}", f"?v={version}-preview")
+    replace_once(target / "version.json", f'"version": "{source_version}"', f'"version": "{version}"')
+    replace_once(target / "manifest.webmanifest", '"name": "OpenLR2"', f'"name": "OpenLR2 Preview {version}"')
     replace_once(target / "manifest.webmanifest", '"short_name": "OpenLR2"', '"short_name": "LR2 Preview"')
 
     sw = target / "sw.js"
-    replace_all(sw, f"?v={VERSION}", f"?v={VERSION}-preview")
-    replace_once(sw, f"openlr2-web-{VERSION}", f"openlr2-web-preview-{VERSION}")
-    replace_once(
-        sw,
-        f"const CACHE_NAME = 'openlr2-web-preview-{VERSION}';",
-        f"const CACHE_NAME = 'openlr2-web-preview-{VERSION}';\nconst CACHE_PREFIX = 'openlr2-web-preview-';",
-    )
+    replace_all(sw, f"?v={source_version}", f"?v={version}-preview")
+    replace_once(sw, f"const CACHE_NAME = 'openlr2-web-{source_version}';",
+                 f"const CACHE_PREFIX = 'openlr2-web-preview-v{version}-';\n"
+                 f"const CACHE_NAME = CACHE_PREFIX + '{version}-preview';")
     replace_once(
         sw,
         "keys.filter(function (k) { return k.startsWith(ROOT_CACHE_PREFIX) && !k.startsWith(PREVIEW_CACHE_PREFIX) && k !== CACHE_NAME; })",
@@ -96,16 +94,21 @@ def prepare(source, destination):
     )
 
     storage = target / "js/storage.js"
-    replace_once(storage, "const DB_NAME = 'openlr2-web-fs';", f"const DB_NAME = 'openlr2-web-fs-preview-v{VERSION}';")
+    replace_once(storage, "const DB_NAME = 'openlr2-web-fs';", f"const DB_NAME = 'openlr2-web-fs-preview-v{version}';")
     replace_once(
         storage,
         "const CORS_PROXY_KEY = 'openlr2-web-cors-proxy-template-v1';",
-        "const CORS_PROXY_KEY = 'openlr2-web-preview-cors-proxy-template-v1';",
+        f"const CORS_PROXY_KEY = 'openlr2-web-preview-cors-proxy-template-v1:{version}';",
+    )
+    replace_once(
+        target / "js/app.js",
+        "navigator.serviceWorker.register('sw.js').catch(function () {});",
+        "navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});",
     )
 
     (target / "README-preview.txt").write_text(
-        f"OpenLR2 Web {VERSION} isolated preview\n\n"
-        f"When approved, publish this directory at /OpenLR2-Web/{SUBPATH}/. Its worker registers from this subpath, uses a separate cache prefix, and only cleans caches with that prefix. The app uses a separate IndexedDB name and localStorage proxy key, so it does not write the root app's file database or proxy preference.\n\n"
+        f"OpenLR2 Web {version} isolated preview\n\n"
+        f"Publish this directory at /OpenLR2-Web/preview-v{version}/. Its worker has an explicit subpath scope, uses a version-specific cache prefix, and only cleans caches with that prefix. The app uses separate IndexedDB and localStorage proxy namespaces for v{version}, so it does not share the root app or other preview state.\n\n"
         "Use a fresh browser profile for the optional preview and synthetic-chart smoke test. Do not import an existing user database or private resources into this build. This directory contains only public app runtime files, the bundled upstream MPLUS font data, and its vendor license notices.\n",
         encoding="utf-8",
     )
@@ -116,5 +119,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--version", default=VERSION, help="published preview version")
     args = parser.parse_args()
-    print(prepare(args.source, args.destination))
+    print(prepare(args.source, args.destination, args.version))
