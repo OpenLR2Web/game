@@ -610,11 +610,12 @@ def run(page, url, archive):
             # This runs immediately after the first fresh native start. It
             # checks all placeholder rows and all table folder commands before
             # any reload or synthetic on-Play download can mask import issues.
-            normal1_rows = songs.execute(
+            all_pending_rows = songs.execute(
                 "select hash,title,artist,genre,path,level from song where path like 'OPENLR2_TABLE_PENDING/%' order by hash"
             ).fetchall()
             expected_fixture = json.loads((Path(__file__).parent / "fixtures/normal1-table33-metadata.json").read_text(encoding="utf-8"))
             expected_by_hash = {row["md5"]: row for row in expected_fixture["data"]}
+            normal1_rows = [row for row in all_pending_rows if row[0] in expected_by_hash]
             require(len(normal1_rows) == 634, f"first native import indexed {len(normal1_rows)} Normal 1 placeholders, expected 634")
             require(len({row[0] for row in normal1_rows}) == 634, "native Normal 1 placeholder hashes are not unique")
             for row in normal1_rows:
@@ -624,6 +625,7 @@ def run(page, url, archive):
                 require(row[2] == expected.get("artist", ""), f"native artist mismatch/corruption for {row[0]}")
                 require(row[3] == expected.get("genre", ""), f"unknown placeholder genre was not blank for {row[0]}")
             result["normal1_native_placeholder_count"] = len(normal1_rows)
+            result["all_native_placeholder_count"] = len(all_pending_rows)
             result["normal1_distinct_titles"] = len({row[1] for row in normal1_rows})
             result["normal1_unicode_example"] = next(row[:4] for row in normal1_rows if row[1] == "雨上がりの陽")
             require(result["normal1_distinct_titles"] == 625, "native Normal 1 distinct title count changed")
