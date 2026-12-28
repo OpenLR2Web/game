@@ -178,15 +178,6 @@ def wait_for_native_select(page, logs, result, label):
 
 def run_native_table_play(page, logs, result, out, table_md5, correct_zip, mismatch_zip):
     result["stage"] = "native table placeholder Play"
-    # The native table-folder ordering test has already verified both defaults
-    # in song.db. For the isolated manual-placeholder Play route, disable only
-    # their generated table folders so the synthetic standalone table is the
-    # only table target and the native navigation remains deterministic.
-    page.evaluate("""async () => {
-      await LR2Tables.setCatalogTableEnabled('table-33', false);
-      await LR2Tables.setCatalogTableEnabled('new-generation', false);
-    }""")
-    result["default_tables_disabled_for_placeholder_play"] = page.evaluate("Array.from(LR2Tables.enabledCatalogIds())")
     # Import the generated table only after the baseline BMS flow. This keeps
     # its native root wheel independent, then tests the feature on a fresh scan.
     page.evaluate("""async ({md5}) => {
@@ -243,14 +234,14 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       };
     }""")
     # The native wheel reopens inside the last BMS folder after reload. Left
-    # closes Smoke and then BMS to return to the root before targeting TABLES.
+    # closes Smoke and then BMS; the root cursor is on BMS, so Up wraps to the
+    # sibling CustomFolder path that contains TABLES.
     for _ in range(2):
         page.keyboard.press("ArrowLeft", delay=180)
         page.wait_for_timeout(500)
     require(json.loads(read(page, "nowstate.json"))["state"] == "select",
             "could not return native wheel to root song select")
-    # Root cursor begins at BMS; move one row to TABLES.
-    page.keyboard.press("ArrowDown", delay=180)
+    page.keyboard.press("ArrowUp", delay=180)
     page.wait_for_timeout(700)
     navigation = []
     for attempt in range(6):
