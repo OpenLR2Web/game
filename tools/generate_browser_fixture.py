@@ -56,28 +56,28 @@ def make_fixture(destination):
         # Map the generated P1 note lanes to physical scan code 0x2c (KeyZ).
         # OpenLR2 prefers its own file when present, so provide both configs.
         "LR2files/Config/keyconfig.xml": (
-            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            b"<?xml version=\"1.0\"?><keyconfig>"
             + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
                        for lane in range(1, 8))
-            + b"</keyconfig></config>\n"
+            + b"</keyconfig>\n"
         ),
         "LR2files/Config/openlr2-keyconfig.xml": (
-            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            b"<?xml version=\"1.0\"?><keyconfig>"
             + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
                        for lane in range(1, 8))
-            + b"</keyconfig></config>\n"
+            + b"</keyconfig>\n"
         ),
         "LR2files/Config/keyconfig_5.xml": (
-            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            b"<?xml version=\"1.0\"?><keyconfig>"
             + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
                        for lane in range(1, 8))
-            + b"</keyconfig></config>\n"
+            + b"</keyconfig>\n"
         ),
         "LR2files/Config/openlr2-keyconfig_5.xml": (
-            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            b"<?xml version=\"1.0\"?><keyconfig>"
             + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
                        for lane in range(1, 8))
-            + b"</keyconfig></config>\n"
+            + b"</keyconfig>\n"
         ),
         "LR2files/Sound/lr2/decide.wav": blank,
         "LR2files/Bgm/LR2 ver sta/select.wav": blank,

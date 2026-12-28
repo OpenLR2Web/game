@@ -42,6 +42,7 @@ class BrowserFixtureTests(unittest.TestCase):
             keyconfig = archive.read(
                 "BrowserFixtureAssets/LR2files/Config/keyconfig.xml"
             ).decode("ascii")
+            self.assertIn("?><keyconfig>", keyconfig)
             self.assertIn("<key01><id>44</id></key01>", keyconfig)
             self.assertIn("<key07><id>44</id></key07>", keyconfig)
 
