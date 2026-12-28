@@ -146,6 +146,10 @@ def wait_for_native_select(page, logs, result, label):
 
 def run_native_table_play(page, logs, result, out, table_md5):
     result["stage"] = "native table placeholder Play"
+    # nowstate.json is native telemetry persisted with the synthetic profile.
+    # Remove the prior run's result/select state so the launcher helper can
+    # distinguish the new native session from stale state after reload.
+    page.evaluate("async () => { LR2Storage.unlink('nowstate.json'); await LR2Storage.persist(); }")
     page.reload()
     page.wait_for_selector("#boot-start", timeout=30000)
     # The app has installed files already; replace only the test provider with
