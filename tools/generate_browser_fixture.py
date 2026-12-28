@@ -19,12 +19,15 @@ def wav_silence(seconds=0.2, rate=22050):
 
 def skin(kind, title):
     # Native parser's #INFORMATION fields: type,title,maker,thumbnail,flags,w,h.
+    # Leave the gameplay BGA viewport clear so the native BGA base/layer/poor
+    # pixel regression is visible without an opaque test backdrop covering it.
+    background_width, background_height = (320, 120) if kind == 0 else (640, 480)
     lines = [
         f"#INFORMATION,{kind},{title},OpenLR2 test fixture,,0,640,480",
         "#RESOLUTION,640,480",
         "#IMAGE,LR2files/Theme/BrowserFixture/geometry.bmp",
         "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0",
-        "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0,0,0,0,0,0,0",
+        f"#DST_IMAGE,0,0,0,0,{background_width},{background_height},0,255,255,255,255,0,0,0,0,0,0,0,0,0,0",
     ]
     if kind == 5:
         # Give the real song-select scene visible native bar hit targets and
