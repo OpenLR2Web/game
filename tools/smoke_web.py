@@ -510,9 +510,9 @@ def run(page, url, archive):
         checkbox("new-generation-2").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('new-generation-2')")
         # Let the selected synthetic metadata create its native folder set.
-        page.wait_for_function("LR2Tables.getTables().some(t=>t.catalogId==='new-generation-2' && (t.levels||[]).length===4)")
+        page.wait_for_function("LR2Tables.manifest.tables.some(t=>t.catalogId==='new-generation-2' && (t.levels||[]).length===4)")
         special = page.evaluate("""() => {
-          const t=LR2Tables.getTables().find(x=>x.catalogId==='new-generation-2');
+          const t=LR2Tables.manifest.tables.find(x=>x.catalogId==='new-generation-2');
           return LR2Tables.orderedLevels(t).map(x=>x.name);
         }""")
         result["native_special_table_level_order"] = special
