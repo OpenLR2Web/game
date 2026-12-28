@@ -344,7 +344,7 @@ def run(page, url, archive):
     # the two smoke charts; its numeric title also sorts first in title order.
     for mode in [5, 7]:
         chart_lines = [
-            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", "#BPM 120",
+            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", "#BPM 60",
             "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
         ]
         # Dense, silent lane-one notes keep the native chart playable long
