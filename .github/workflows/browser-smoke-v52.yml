@@ -57,7 +57,6 @@ jobs:
             web/site/openlr2.data
 
   publish-preview-v54:
-    needs: build-and-regressions
     if: github.ref == 'refs/heads/source-v1.0.54-tables' && contains(github.event.head_commit.message, '[publish-v54]')
     runs-on: ubuntu-22.04
     timeout-minutes: 40
@@ -87,16 +86,34 @@ jobs:
       - name: Checkout exact tested v1.0.54 source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: 52d7d091fba97f5760dd695fa2bd00e22ad88e18
           path: source
           persist-credentials: false
-          fetch-depth: 1
+
+      - name: Verify successful native run identity and unchanged runtime source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit=52d7d091fba97f5760dd695fa2bd00e22ad88e18
+          current_commit='${{ github.sha }}'
+          run_id=52309837277
+          test "$(git -C source rev-parse HEAD)" = "$source_commit"
+          metadata=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+          test "$(jq -r .conclusion <<<"$metadata")" = success
+          test "$(jq -r .head_sha <<<"$metadata")" = "$source_commit"
+          git -C source fetch --no-tags origin "$current_commit"
+          git -C source diff --exit-code "$source_commit" "$current_commit" -- web
 
       - name: Download successful native build artifact
         uses: actions/download-artifact@v4
         with:
           name: browser-build-v54-tables
           path: artifact
+          run-id: 52309837277
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Assemble isolated runtime package
         shell: bash
