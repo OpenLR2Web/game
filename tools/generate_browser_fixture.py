@@ -53,11 +53,19 @@ def make_fixture(destination):
         "LR2files/Theme/BrowserFixture/play_5.lr2skin": skin(0, "Geometry 5 Key"),
         "LR2files/Theme/BrowserFixture/play_7.lr2skin": skin(0, "Geometry 7 Key"),
         "LR2files/Config/keyconfig_def.xml": b"<?xml version=\"1.0\"?><KEYCONFIG/>\n",
-        # LR2's P1 lane 1 uses physical scan code 0x2c (KeyZ).
+        # Map the generated P1 note lanes to physical scan code 0x2c (KeyZ).
+        # OpenLR2 prefers its own file when present, so provide both configs.
         "LR2files/Config/keyconfig.xml": (
             b"<?xml version=\"1.0\"?><config><keyconfig>"
-            b"<key01><id>44</id></key01>"
-            b"</keyconfig></config>\n"
+            + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
+                       for lane in range(1, 8))
+            + b"</keyconfig></config>\n"
+        ),
+        "LR2files/Config/openlr2-keyconfig.xml": (
+            b"<?xml version=\"1.0\"?><config><keyconfig>"
+            + b"".join(f"<key{lane:02d}><id>44</id></key{lane:02d}>".encode("ascii")
+                       for lane in range(1, 8))
+            + b"</keyconfig></config>\n"
         ),
         "LR2files/Sound/lr2/decide.wav": blank,
         "LR2files/Bgm/LR2 ver sta/select.wav": blank,
