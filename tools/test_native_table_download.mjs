@@ -176,7 +176,11 @@ function loadHarness(options = {}) {
   for (const [url, viewer] of [
     ['https://pixeldrain.com/u/AbCd1234', 'https://pixeldrain.com/u/AbCd1234'],
     ['https://pixeldrain.net/api/file/AbCd1234', 'https://pixeldrain.net/u/AbCd1234'],
-    ['https://pixeldrain.net/api/filesystem/AbCd1234/dir/chart%20name.zip', 'https://pixeldrain.net/d/AbCd1234'],
+    ['https://pixeldrain.net/api/filesystem/AbCd1234/dir/chart%20name.zip', 'https://pixeldrain.net/d/AbCd1234/dir/chart%20name.zip'],
+    ['https://pixeldrain.net/api/filesystem/AbCd1234/%e6%97%a5/sub/Example%20Track.7z',
+      'https://pixeldrain.net/d/AbCd1234/%e6%97%a5/sub/Example%20Track.7z'],
+    ['https://pixeldrain.net/d/AbCd1234/sub/Example%20Track.7z',
+      'https://pixeldrain.net/d/AbCd1234/sub/Example%20Track.7z'],
     ['https://www.pixeldrain.com/d/AbCd1234', 'https://www.pixeldrain.com/d/AbCd1234'],
   ]) assert.equal(h.api.safePixeldrainDownload(url), viewer);
   for (const url of [
@@ -188,6 +192,9 @@ function loadHarness(options = {}) {
     'https://evil.example/u/AbCd1234',
     'https://pixeldrain.net/api/filesystem/AbCd1234/%2e%2e/chart.zip',
     'https://pixeldrain.net/api/filesystem/AbCd1234/%252e%252e/chart.zip',
+    'https://pixeldrain.net/api/filesystem/AbCd1234/sub/chart.7z?attach',
+    'https://user@pixeldrain.net/api/filesystem/AbCd1234/sub/chart.7z',
+    'https://pixeldrain.net/api/filesystem/AbCd1234/sub/%252fchart.7z',
     'https://pixeldrain.net/api/filesystem/me/chart.zip',
   ]) assert.equal(h.api.safePixeldrainDownload(url), '');
   assert.equal(h.api.defaultResolverBase, 'https://gingerrush2pixeldrain-api.dokishep.workers.dev');

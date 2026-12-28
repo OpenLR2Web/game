@@ -1,0 +1,123 @@
+name: Verify and publish isolated v1.0.58 preview
+
+on:
+  push:
+    branches: [source-v1.0.58-pixeldrain-viewer]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      VERIFIED_V57_SOURCE: 8c4eee11e0e6c06800c7a8a1fd487f69b256603f
+      VERIFIED_V57_RELEASE: "52375505257"
+      EXPECTED_PAGES_HEAD: 9bce625eec6e32f203443397e91b23ec5b4b2a01
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify the v1.0.57 release and runtime source boundary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view "$VERIFIED_V57_RELEASE" --json headSha,conclusion             --jq '[.headSha,.conclusion] | @tsv' > verified-release
+          test "$(cat verified-release)" = "$(printf '%s\tsuccess' "$VERIFIED_V57_SOURCE")"
+          test "$(git diff --name-only "$VERIFIED_V57_SOURCE" HEAD -- LR2 web dep CMakeLists.txt CMakePresets.json tools/build_web.sh)" = web/site/js/gingerrush.js
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-pages-preview-v57
+          path: v57-runtime
+          run-id: 52375505257
+          github-token: ${{ github.token }}
+      - name: Test verified native runtime with synthetic resolver and archive
+        run: |
+          set -euo pipefail
+          (cd v57-runtime && sha256sum --check <<'HASHES'
+          01ba202239ce72692b5c8df4dbca442a76e7c85ab9299354ed8b5efe660efc4c  openlr2.js
+          96e345bfbea3556f18c257d390a219674db1ef06d02af2242163888801658511  openlr2.wasm
+          2f294ad496432b1608f070d310e3aa2adcf1de4af429f4901df97ec4bd361ed1  openlr2.data
+          HASHES
+          )
+          cp v57-runtime/openlr2.{js,wasm,data} web/site/
+          node --test tools/test_native_table_download.mjs tools/test_table_catalog_order.mjs tools/test_table_placeholder_sync.mjs tools/test_web_storage.mjs
+          python -m pip install -r tools/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+          python tools/generate_browser_fixture.py fixture.zip
+          python tools/smoke_web.py fixture.zip --profile fresh --table-play --table-first-import --out smoke
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 0
+      - name: Assemble and publish the isolated preview
+        run: |
+          set -euo pipefail
+          test "$(git -C pages rev-parse HEAD)" = "$EXPECTED_PAGES_HEAD"
+          test -d pages/preview-v1.0.57
+          test ! -e pages/preview-v1.0.58
+          python tools/prepare_preview_site.py web/site pages --version 1.0.58
+          for file in openlr2.js openlr2.wasm openlr2.data; do
+            cmp "v57-runtime/$file" "pages/preview-v1.0.58/$file"
+          done
+          git -C pages add -- preview-v1.0.58
+          paths=$(git -C pages diff --cached --name-only)
+          if [[ -z "$paths" ]] || grep -Ev '^preview-v1[.]0[.]58/' <<<"$paths"; then
+            echo 'Preview commit contains unexpected paths' >&2
+            exit 1
+          fi
+          git -C pages -c user.name=Doki -c user.email=dokishep@gmail.com commit -m 'Publish isolated OpenLR2 Web 1.0.58 preview'
+          git -C pages push origin HEAD:gh-pages
+      - name: Verify live preview files and Chromium worker scope
+        run: |
+          python - <<'PY'
+          import hashlib, json, time
+          from pathlib import Path
+          from urllib.request import urlopen
+          from playwright.sync_api import sync_playwright
+
+          base = 'https://dokishep.github.io/OpenLR2-Web/preview-v1.0.58/'
+          root = Path('pages/preview-v1.0.58')
+          files = ('openlr2.js', 'openlr2.wasm', 'openlr2.data', 'js/gingerrush.js', 'js/storage.js', 'sw.js')
+          expected = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files}
+
+          def get(path, retry):
+              with urlopen(base + path + f'?verify-v58={retry}', timeout=15) as response:
+                  return response.read()
+
+          for attempt in range(36):
+              try:
+                  assert json.loads(get('version.json', attempt))['version'] == '1.0.58'
+                  assert {name: hashlib.sha256(get(name, attempt)).hexdigest() for name in files} == expected
+                  break
+              except Exception:
+                  if attempt == 35:
+                      raise
+                  time.sleep(10)
+          print(json.dumps(expected, sort_keys=True))
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              context = browser.new_context()
+              context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
+              page = context.new_page()
+              assert page.goto(base, wait_until='domcontentloaded').status == 200
+              page.wait_for_function('navigator.serviceWorker.getRegistration().then(r => !!r?.active)', timeout=60000)
+              assert page.evaluate('navigator.serviceWorker.getRegistration().then(r => r.scope)') == base
+              print('Verified live Chromium service worker scope', base)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-v58-verification
+          path: smoke/
+          if-no-files-found: ignore

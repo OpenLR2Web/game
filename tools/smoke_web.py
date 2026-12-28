@@ -256,7 +256,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
           {status:403,headers:{'Content-Type':'application/json'}});
         return new Response(JSON.stringify({fileName:'synthetic-table.zip',
-          downloadURL:'https://pixeldrain.net/api/file/AbCd1234',songs:[{md5}]}),
+          downloadURL:'https://pixeldrain.net/api/filesystem/AbCd1234/%E6%97%A5/sub/Example%20Track.7z',songs:[{md5}]}),
           {status:200,headers:{'Content-Type':'application/json'}});
       };
     }""")
@@ -322,7 +322,17 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     result["table_navigation_states"] = navigation
     result["table_navigation_events"] = test_state()["events"]
     if args.table_first_import:
-        page.wait_for_function("document.querySelector('.lr2-native-table-source')?.href==='https://pixeldrain.net/u/AbCd1234'")
+        page.wait_for_function("document.querySelector('.lr2-native-table-source')?.href==='https://pixeldrain.net/d/AbCd1234/%E6%97%A5/sub/Example%20Track.7z'")
+        viewer = page.locator(".lr2-native-table-source")
+        with page.expect_popup() as popup:
+            viewer.click()
+        viewer_page = popup.value
+        viewer_page.wait_for_url("https://pixeldrain.net/d/AbCd1234/%E6%97%A5/sub/Example%20Track.7z")
+        viewer_page.get_by_text("Synthetic Pixeldrain viewer", exact=True).wait_for()
+        result["table_viewer_url"] = viewer_page.url
+        viewer_page.close()
+        page.bring_to_front()
+        require(not result["blocked_pixeldrain_requests"], "archive or unexpected provider route requested")
         start = len(logs)
         page.locator("#lr2-native-table-download .lr2-native-table-file").set_input_files({
             "name": "synthetic-first.zip", "mimeType": "application/zip", "buffer": correct_zip,
@@ -417,7 +427,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     page.evaluate("__nativeTableTest.variant='success'")
     page.locator("#lr2-native-table-download .lr2-native-table-retry").click()
     page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
-    page.wait_for_function("document.querySelector('.lr2-native-table-source')?.href==='https://pixeldrain.net/u/AbCd1234'", timeout=10000)
+    page.wait_for_function("document.querySelector('.lr2-native-table-source')?.href==='https://pixeldrain.net/d/AbCd1234/%E6%97%A5/sub/Example%20Track.7z'", timeout=10000)
     result["table_success_link"] = page.locator(".lr2-native-table-source").get_attribute("href")
     result["table_success_before_import_events"] = test_state()["events"]
     # The retry is an explicit provider attempt only. A correct local file is
@@ -455,7 +465,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     require(variants == ["cancel", "forbidden", "forbidden", "success"],
             "native Play did not exercise cancellation, HTTP 403, and a permitted metadata retry in order")
     link = page.locator("#lr2-native-table-download .lr2-native-table-source").get_attribute("href")
-    require(link == "https://pixeldrain.net/u/AbCd1234",
+    require(link == "https://pixeldrain.net/d/AbCd1234/%E6%97%A5/sub/Example%20Track.7z",
             "resolver success did not expose the permitted Pixeldrain link in the handoff")
     require(not any("/api/file/" in url or ".zip" in url.lower() or ".7z" in url.lower()
                     for url in result["blocked_pixeldrain_requests"]),
@@ -633,7 +643,7 @@ def run(page, url, archive):
             }
           };
         }""")
-    if args.native_table_matrix:
+    if args.native_table_matrix or args.table_first_import:
         page.context.route("**/*", lambda route: route.continue_()
                            if urlsplit(route.request.url).hostname == "127.0.0.1"
                            else route.abort())
@@ -698,14 +708,17 @@ def run(page, url, archive):
             if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
               {status:403,headers:{'Content-Type':'application/json'}});
             return new Response(JSON.stringify({fileName:'synthetic-table.zip',
-              downloadURL:'https://pixeldrain.net/api/file/AbCd1234',songs:[{md5}]}),
+              downloadURL:'https://pixeldrain.net/api/filesystem/AbCd1234/%E6%97%A5/sub/Example%20Track.7z',songs:[{md5}]}),
               {status:200,headers:{'Content-Type':'application/json'}});
           };
         }""")
         result["blocked_pixeldrain_requests"] = []
         def block_pixeldrain(route):
-            result["blocked_pixeldrain_requests"].append(route.request.url)
-            route.abort()
+            if route.request.url == "https://pixeldrain.net/d/AbCd1234/%E6%97%A5/sub/Example%20Track.7z":
+                route.fulfill(status=200, content_type="text/html", body="<title>Fixture</title><p>Synthetic Pixeldrain viewer</p>")
+            else:
+                result["blocked_pixeldrain_requests"].append(route.request.url)
+                route.abort()
         page.context.route("https://pixeldrain.net/**", block_pixeldrain)
     result["missing"] = page.evaluate("LR2Storage.missingAssetFiles()")
     result["theme_audio_files"] = page.evaluate("""() => [

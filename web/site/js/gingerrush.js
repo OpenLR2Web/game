@@ -103,9 +103,9 @@
       } catch (_) { return false; }
     });
     if (!safe) return '';
-    // The documented share viewer is the share root. The provider controls
-    // navigation and download permission for files within the share.
-    return isApi ? origin + '/d/' + id : value;
+    // Pixeldrain's /d/ viewer accepts the full shared filesystem path.
+    // Keep the encoded filename and directories exactly as returned.
+    return isApi ? origin + '/d/' + path.slice('/api/filesystem/'.length) : value;
   }
 
   async function resolveNativePackage(md5, signal) {
