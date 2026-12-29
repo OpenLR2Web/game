@@ -809,7 +809,6 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 			else {
 				gp->bgaHandle[i] = LoadGraph(gp->BMP_filename[i]);	// Note: When using SetUseASyncLoadFlag, LoadGraph returns the handle immediately. Further check is required
 			}
-			ErrorLogFmtAdd("[bga-fixture] loaded slot=%d path=%s handle=%d\n", i, gp->BMP_filename[i].c_str(), gp->bgaHandle[i]);
 
 			// Count only after load finish. Only add if using synchronous load here
 			if (isMainThread) {

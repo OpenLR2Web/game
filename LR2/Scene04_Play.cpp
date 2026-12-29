@@ -1397,7 +1397,6 @@ int ProcGame(game *g) {
 				}
 				break;
 			case 4:
-			ErrorLogFmtAdd("[bga-fixture] layer1 event slot=%d handle=%d\n", val, (0 <= val && val < SLOTS) ? g->gameplay.bgaHandle[val] : -1);
 				SetPlaySpeedRateMovieToGraph(g->gameplay.bgaHandle[val], g->gameplay.freqSpeedMultiplier);
 				if (g->gameplay.courseType == 1) {
 					g->gameplay.courseBgaLayer1[stage] = val;
@@ -1444,7 +1443,6 @@ int ProcGame(game *g) {
 				}
 				break;
 			case 7:
-			ErrorLogFmtAdd("[bga-fixture] layer2 event slot=%d handle=%d\n", val, (0 <= val && val < SLOTS) ? g->gameplay.bgaHandle[val] : -1);
 				SetPlaySpeedRateMovieToGraph(g->gameplay.bgaHandle[val], g->gameplay.freqSpeedMultiplier);
 				if (g->gameplay.courseType == 1) {
 					g->gameplay.courseBgaLayer2[stage] = val;

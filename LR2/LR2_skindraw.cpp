@@ -432,8 +432,6 @@ int AddDrawingBuffer_Gauge(DrawingBuf *drb, SRCstruct *src, DSTstruct *dst, Time
 }
 
 int AddDrawingBuffer_BGA(DrawingBuf *drb, SRCstruct */*src*/, DSTstruct *dst, Timer *T, int grHandle, char flag) {
-	static bool fixtureBaseLogged = false;
-	static bool fixtureOverlayLogged = false;
 	DSTdraw tDstd;
 	int x, y;
 
@@ -453,17 +451,7 @@ int AddDrawingBuffer_BGA(DrawingBuf *drb, SRCstruct */*src*/, DSTstruct *dst, Ti
 	
 	tDstd.isDrawBackbox = flag;
 
-	int added = 0;
-	if (tDstd.time != -1 && grHandle != -1) added = AddDrawingBuffer(drb, grHandle, &tDstd);
-	if (dst->draw->x == 320.0f && dst->draw->y == 120.0f && dst->draw->w == 240.0f && dst->draw->h == 240.0f) {
-		bool& logged = flag ? fixtureBaseLogged : fixtureOverlayLogged;
-		if (!logged) {
-			ErrorLogFmtAdd("[bga-fixture] queued handle=%d flag=%d added=%d drawxywh=%g,%g,%g,%g sort=%d time=%d backbox=%d transkey=%d\n",
-				grHandle, int(flag), added, tDstd.x, tDstd.y, tDstd.w, tDstd.h, tDstd.sortID, tDstd.time, int(tDstd.isDrawBackbox),
-				GetTransColor(nullptr, nullptr, nullptr));
-			logged = true;
-		}
-	}
+	if (tDstd.time != -1 && grHandle != -1) AddDrawingBuffer(drb, grHandle, &tDstd);
 
 	return 1;
 }
@@ -1005,16 +993,6 @@ int LRDraw(DrawingBuf *drBuf, TextStruct *txt, SONGSELECT *sSel, skstruct *sks, 
 	draw.y += sks->adjust.shift_y + y;
 	if (draw.fontHandle == -1) {
 		if (draw.grHandle != -1) {
-			static bool fixtureBaseRendered = false;
-			static bool fixtureOverlayRendered = false;
-			if (draw.x == 320.0f && draw.y == 120.0f && draw.w == 240.0f && draw.h == 240.0f && (draw.grHandle == 36 || draw.grHandle == 37)) {
-				bool& rendered = draw.grHandle == 36 ? fixtureBaseRendered : fixtureOverlayRendered;
-				if (!rendered) {
-					ErrorLogFmtAdd("[bga-fixture] render handle=%d sort=%d backbox=%d xywh=%g,%g,%g,%g\n",
-						draw.grHandle, draw.sortID, int(draw.isDrawBackbox), draw.x, draw.y, draw.w, draw.h);
-					rendered = true;
-				}
-			}
 			if (0 <= draw.subHandle && draw.subHandle < 20 && drBuf->isHidSud[draw.subHandle] > 0) {
 				SetDrawArea(0, drBuf->top[draw.subHandle], skinSizeX, drBuf->bottom[draw.subHandle]);
 			}
