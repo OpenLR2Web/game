@@ -27,6 +27,10 @@ parser.add_argument(
     "--play", choices=["5", "7"], help="also drive stock selection with Enter"
 )
 parser.add_argument(
+    "--skip-bga-visual", action="store_true",
+    help="continue gameplay and later skin-select checks without the BGA pixel assertion",
+)
+parser.add_argument(
     "--chromium", type=Path,
     default=Path(os.environ["PLAYWRIGHT_CHROMIUM"]) if os.environ.get("PLAYWRIGHT_CHROMIUM") else None,
     help="sandboxed Chromium executable (defaults to system chromium)",
@@ -1175,7 +1179,7 @@ def run(page, url, archive):
         result["stage"] = "keyboard play"
         play_offset = len(logs)
         audio_buffers_before_play = page.evaluate("__lr2Audio.inspectState().buffers.length")
-        if args.play == "5":
+        if args.play == "5" and not args.skip_bga_visual:
             # Fresh profile may start on TABLES; select visible BMS then descend.
             point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
               return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")

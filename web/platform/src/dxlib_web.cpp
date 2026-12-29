@@ -252,6 +252,7 @@ int g_transR = 0, g_transG = 0, g_transB = 0;
 int g_areaX1 = 0, g_areaY1 = 0, g_areaX2 = 0, g_areaY2 = 0;
 bool g_areaSet = false;
 bool g_ctxReady = false;
+bool g_bgaProbeArmed = false;
 EMSCRIPTEN_WEBGL_CONTEXT_HANDLE g_ctx = 0;
 
 GLuint g_whiteTex = 0;
@@ -789,8 +790,37 @@ void DrawGraphRect(Graph& g, float x1, float y1, float x2, float y2, int transFl
     int effectiveBlend = blendMode;
     if (effectiveBlend == DX_BLENDMODE_NOBLEND && (g.hasAlpha || transFlag)) effectiveBlend = DX_BLENDMODE_ALPHA;
     const WebImageTransKey key = g.transKey.enabled ? g.transKey : CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
+    const bool isFixtureOverlay = g.tex == 62 && x1 == 320.0f && y1 == 120.0f && x2 == 560.0f && y2 == 360.0f;
+    auto logFixturePixels = [&](const char* stage) {
+        if (!isFixtureOverlay) return;
+        GLint framebuffer = 0, viewport[4] = {0, 0, 0, 0};
+        GLint scissorBox[4] = {0, 0, 0, 0};
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_SCISSOR_BOX, scissorBox);
+        const GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+        unsigned char base[4] = {0, 0, 0, 0}, center[4] = {0, 0, 0, 0};
+        // Backbuffer is 640x480. glReadPixels uses bottom-left origin, so map
+        // the fixture's top-left skin coordinates (335,135) and (440,240).
+        if (g_targetW >= 560 && g_targetH >= 360) {
+            glReadPixels(335, g_targetH - 1 - 135, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, base);
+            glReadPixels(440, g_targetH - 1 - 240, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, center);
+        }
+        float uTop = 0, uBottom = 0, uLeft = 0, uRight = 0;
+        GraphUVCorners(g, uLeft, uRight, uTop, uBottom);
+        fprintf(stderr, "[bga-probe] %s fbo=%d target=%d size=%dx%d viewport=%d,%d,%d,%d scissor=%d,%d,%d,%d enabled=%d uv=%g,%g,%g,%g trans=%d key=%d,%d,%d blend=%d alpha=%d base=%u,%u,%u,%u center=%u,%u,%u,%u\n",
+                stage, framebuffer, g_targetHandle, g_targetW, g_targetH, viewport[0], viewport[1], viewport[2], viewport[3],
+                scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3], int(scissorEnabled), uLeft, uRight, uTop, uBottom,
+                int(useTrans && key.enabled), key.red, key.green, key.blue, effectiveBlend, blendParam,
+                base[0], base[1], base[2], base[3], center[0], center[1], center[2], center[3]);
+    };
+    if (isFixtureOverlay) logFixturePixels("before-overlay");
     DrawVerts(g.tex, verts, 0, brightR, brightG, brightB, alpha, useTrans && key.enabled, g.hasAlpha, effectiveBlend, blendParam, false,
               drawMode, key.red, key.green, key.blue);
+    if (isFixtureOverlay) {
+        logFixturePixels("after-overlay");
+        g_bgaProbeArmed = true;
+    }
 }
 
 void DrawGraphModi(Graph& g, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4,
@@ -1398,6 +1428,18 @@ static void PresentTextureToDefault(GLuint texture, int texW, int texH)
 extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
 {
     if (!g_ctxReady || !g_back.tex || g_back.texW <= 0 || g_back.texH <= 0) return;
+    if (g_bgaProbeArmed) {
+        GLint previousFramebuffer = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, g_back.fbo);
+        unsigned char base[4] = {0, 0, 0, 0}, center[4] = {0, 0, 0, 0};
+        glReadPixels(335, g_back.texH - 1 - 135, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, base);
+        glReadPixels(440, g_back.texH - 1 - 240, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, center);
+        glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+        fprintf(stderr, "[bga-probe] before-present fbo=%u target=-1 size=%dx%d base=%u,%u,%u,%u center=%u,%u,%u,%u\n",
+                g_back.fbo, g_back.texW, g_back.texH, base[0], base[1], base[2], base[3], center[0], center[1], center[2], center[3]);
+        g_bgaProbeArmed = false;
+    }
     // The normal frame path should not perform a texture copy plus GL error
     // query every refresh. Capture only when a cooperative preview starts.
     PresentTextureToDefault(g_back.tex, g_back.texW, g_back.texH);
