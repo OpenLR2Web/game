@@ -64,6 +64,21 @@
       longTasksTotal: longTaskTotal, longTasksRecent: recentLongTasks(lastT2)
     };
   }
+  function reset() {
+    count = 0;
+    cursor = 0;
+    lastT2 = 0;
+    maxFrame = 0;
+    maxWork = 0;
+    maxWorkAt = 0;
+    longTaskTotal = 0;
+    longTasks.length = 0;
+    previewYields = 0;
+    rafCount = 0;
+    rafCursor = 0;
+    lastRaf = 0;
+    lastOverlay = 0;
+  }
   function render(now) {
     if (now - lastOverlay < 500) return;
     lastOverlay = now;
@@ -101,5 +116,5 @@
     if (totalMs > maxFrame) maxFrame = totalMs;
     if (workMs > maxWork) { maxWork = workMs; maxWorkAt = t2; }
   }
-  window.__lr2Perf = { record, enabled: true, getStats: stats };
+  window.__lr2Perf = { record, enabled: true, getStats: stats, reset };
 })();

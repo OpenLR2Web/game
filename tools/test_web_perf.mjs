@@ -56,3 +56,33 @@ test('preview yields do not count as engine frames and lifetime spikes are disti
   assert.equal(stats.maxWorkLifetime, 1084);
   assert.equal(stats.documentHidden, false);
 });
+
+test('frame timing reset separates selected-preview work from startup', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const source = readFileSync(join(root, 'web/site/js/perf.js'), 'utf8');
+  const box = { style: {}, textContent: '' };
+  const window = {};
+  const context = {
+    window, document: { body: { appendChild() {} }, createElement: () => box, visibilityState: 'visible' },
+    URLSearchParams, location: { search: '?debugperf=1' }, requestAnimationFrame() {},
+    PerformanceObserver: class { observe() {} }, Float32Array, Array, Math,
+  };
+  vm.runInNewContext(source, context);
+  window.__lr2Perf.record(100, 5, 10, true);
+  window.__lr2Perf.record(120, 5, 10, true);
+  assert.equal(window.__lr2Perf.getStats().frames, 2);
+  assert.equal(window.__lr2Perf.getStats().maxWorkLifetime, 5);
+
+  assert.equal(typeof window.__lr2Perf.reset, 'function');
+  window.__lr2Perf.reset();
+  const reset = window.__lr2Perf.getStats();
+  assert.equal(reset.frames, 0);
+  assert.equal(reset.maxFrame, 0);
+  assert.equal(reset.maxWorkLifetime, 0);
+  assert.equal(reset.rafCallbacks, 0);
+  assert.equal(reset.longTasksTotal, 0);
+
+  window.__lr2Perf.record(500, 2, 8, true);
+  assert.equal(window.__lr2Perf.getStats().frames, 1);
+  assert.equal(window.__lr2Perf.getStats().maxFrame, 10);
+});

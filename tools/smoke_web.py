@@ -1078,7 +1078,7 @@ def run(page, url, archive):
         # Keep the ordinary song-select sample separate from the synthetic
         # heavy-preview run below. This makes platform profiling useful even
         # when the optional stress chart is omitted from a focused browser run.
-        result["song_select_frame_pacing"] = page.evaluate("__lr2Perf.getStats()")
+        result["native_startup_frame_pacing"] = page.evaluate("__lr2Perf.getStats()")
         require(max(frame_samples) < 0.98, "native select canvas rendered a near-black frame during preview/rapid-scroll work")
         if attempt:
             require(data == seed, "existing database changed")
@@ -1161,18 +1161,23 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=150)
         page.wait_for_timeout(1600)
         route.append(state_now())
-        # The generated native select skin gives the first bar a real hit
-        # target at logical y=25. Click it after folder entry so the engine's
-        # native cursor is definitely on PreviewStress before waiting for the
-        # automatic preview timer.
-        point = page.evaluate("""() => {
-          const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
-          return {x:r.left+(v.x+300*v.w/640)*r.width/c.width,
-            y:r.top+(v.y+25*v.h/480)*r.height/c.height};
+        # Measure only the settled song-select interaction and preview. The
+        # one-time engine/DB startup is measured separately above; it must not
+        # contaminate preview frame or long-task timings.
+        page.evaluate("""() => {
+          if (window.__lr2Perf && window.__lr2Perf.reset) window.__lr2Perf.reset();
+          window.__previewLongTasks=[];
+          window.__previewObserverReady=false;
+          if('PerformanceObserver' in window) {
+            const observer=new PerformanceObserver(list=>window.__previewLongTasks.push(
+              ...list.getEntries().map(entry=>({startTime:entry.startTime,duration:entry.duration}))));
+            try {
+              observer.observe({type:'longtask',buffered:false});
+              window.__previewObserver=observer;
+              window.__previewObserverReady=true;
+            } catch (_) {}
+          }
         }""")
-        page.mouse.click(point["x"], point["y"], delay=80)
-        page.wait_for_timeout(600)
-        route.append(state_now())
         cdp = page.context.new_cdp_session(page)
         screencast_frames = []
         def capture_native_frame(event):
@@ -1186,45 +1191,33 @@ def run(page, url, archive):
         cdp.send("Page.startScreencast", {
             "format": "png", "maxWidth": 320, "maxHeight": 240, "everyNthFrame": 1,
         })
-        page.evaluate("""() => {
-          window.__previewLongTasks=[];
-          window.__previewObserverReady=false;
-          if('PerformanceObserver' in window) {
-            const observer=new PerformanceObserver(list=>window.__previewLongTasks.push(
-              ...list.getEntries().map(entry=>({
-                startTime:entry.startTime,
-                duration:entry.duration,
-                attribution:(entry.attribution||[]).map(a=>({
-                  name:a.name,containerType:a.containerType,
-                  containerName:a.containerName,containerId:a.containerId
-                }))
-              }))));
-            try {
-              observer.observe({type:'longtask',buffered:true});
-              window.__previewObserver=observer;
-              window.__previewObserverReady=true;
-            } catch (_) {}
-          }
-        }""")
-        # Native preview starts from the selected row in select scene. Do not
-        # press Enter here: that would start gameplay and measure chart load.
-        parse_finished = False
-        for _ in range(1200):
-            page.wait_for_timeout(50)
+        # The sorted fixture has exactly two rows: 000 PreviewStress and
+        # 999 PreviewCancel. Move down and back up using actual native controls
+        # so the engine refreshes the selected row and starts its 500 ms
+        # preview debounce. A screen-coordinate click on a non-centre bar
+        # changes the wheel viewport on some skins without selecting the row.
+        page.keyboard.press("ArrowDown", delay=120)
+        page.wait_for_timeout(400)
+        page.keyboard.press("ArrowUp", delay=120)
+        page.wait_for_timeout(650)
+        route.append(state_now())
+        preview_start_deadline = time.monotonic() + 5.0
+        while time.monotonic() < preview_start_deadline:
             fresh_preview_logs = logs[preview_log_start:]
-            stress_index = next((i for i, line in enumerate(fresh_preview_logs)
-                                 if f"ParseBmsFile({PREVIEW_STRESS_PATH})" in line), -1)
-            if (stress_index >= 0 and
-                    any("BMSを読み込みました。" in line for line in fresh_preview_logs[stress_index + 1:])):
-                parse_finished = True
+            if any(f"ParseBmsFile({PREVIEW_STRESS_PATH})" in line for line in fresh_preview_logs):
                 break
+            page.wait_for_timeout(25)
+        fresh_preview_logs = logs[preview_log_start:]
+        parse_started = any(f"ParseBmsFile({PREVIEW_STRESS_PATH})" in line for line in fresh_preview_logs)
+        require(parse_started, "native select never started preview for the explicitly reselected stress row")
+        # Cancel promptly while parsing is active. The large synthetic chart
+        # has no media and exercises the cooperative preview parser only.
         cancel_serial_before = page.evaluate("__lr2Host.previewCancelSerial")
         cancel_log_start = len(logs)
         page.keyboard.press("ArrowDown", delay=50)
-        page.wait_for_timeout(100)
-        page.keyboard.press("ArrowDown", delay=50)
         page.wait_for_timeout(500)
         cancel_serial_after = page.evaluate("__lr2Host.previewCancelSerial")
+        parse_finished = any("BMSを読み込みました。" in line for line in logs[preview_log_start:])
         cdp.send("Page.stopScreencast")
         result["preview_route"] = route
         result["preview_selected_state"] = state_now()
@@ -1247,9 +1240,10 @@ def run(page, url, archive):
         result["preview_stress_samples"] = frame_samples
         result["preview_stress_black_max_fraction"] = max(x["near_black_fraction"] for x in frame_samples)
         result["preview_stress_parse_finished"] = parse_finished
+        result["preview_stress_parse_started"] = parse_started
         result["preview_stress_parse_outcome"] = (
-            "completed before scroll" if parse_finished
-            else "still active at the end of the preview wait window; rapid native scroll cancellation was issued"
+            "completed before cancellation" if parse_finished
+            else "native scroll cancellation was issued while the stress parse was active"
         )
         result["preview_cancel_serial"] = {
             "before": cancel_serial_before, "after": cancel_serial_after,
@@ -1278,8 +1272,10 @@ def run(page, url, archive):
         ]
         page.screenshot(path=args.out / "preview-stress-after.png")
         require(result["preview_stress_parse_lines"], "native preview did not parse the stress chart")
-        require(result["preview_cancel_serial"]["delta"] >= 2,
+        require(result["preview_cancel_serial"]["delta"] >= 1,
                 "native rapid scroll did not issue preview cancellation inputs")
+        require(not parse_finished,
+                "stress preview completed before the native cancellation check could interrupt it")
         require(len(frame_samples) >= 10, "native compositor screencast did not capture preview frames")
         require(state_now()["state"] == "select", "preview stress left the native select scene")
         require(result["preview_longtask_observer_ready"], "browser long-task observer is unavailable")
