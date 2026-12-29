@@ -7,9 +7,14 @@ import zipfile
 from pathlib import Path
 
 from generate_browser_fixture import make_fixture
+from preview_fixture import presented_pixel
 
 
 class BrowserFixtureTests(unittest.TestCase):
+    def test_bga_screenshot_points_follow_centered_uniform_fit(self):
+        self.assertEqual(presented_pixel(335, 135, 1280, 690), (661, 194))
+        self.assertEqual(presented_pixel(440, 240, 1280, 690), (812, 345))
+
     def test_zip_is_deterministic_and_preserves_lr2_root_after_import_strip(self):
         with tempfile.TemporaryDirectory() as tmp:
             first = make_fixture(Path(tmp) / "one.zip").read_bytes()

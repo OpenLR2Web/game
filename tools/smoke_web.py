@@ -11,6 +11,7 @@ from preview_fixture import (
     PREVIEW_STRESS_PATH,
     build_preview_stress_chart,
     find_indexed_preview_chart,
+    presented_pixel,
 )
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -1240,21 +1241,30 @@ def run(page, url, archive):
             page.wait_for_timeout(8000)
             bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
-            # Fixture skin coordinates are 640x480. Canvas intrinsic size is
-            # DPR-scaled and follows the stage's aspect ratio, so mapping only
-            # screenshot pixels to canvas pixels samples the wrong location.
-            sx, sy = bga_shot.width / 640.0, bga_shot.height / 480.0
-            base_pixel = bga_shot.getpixel((int(335 * sx), int(135 * sy)))
-            overlay_pixel = bga_shot.getpixel((int(440 * sx), int(240 * sy)))
+            # PresentTextureToDefault fits the 640x480 backbuffer uniformly
+            # inside the canvas and centers the unused dimension. Apply that
+            # same letterbox transform to screenshot coordinates.
+            present_scale = min(bga_shot.width / 640.0, bga_shot.height / 480.0)
+            present_x = (bga_shot.width - 640.0 * present_scale) / 2.0
+            present_y = (bga_shot.height - 480.0 * present_scale) / 2.0
+            def sample_bga(logical_x, logical_y):
+                return bga_shot.getpixel(presented_pixel(
+                    logical_x, logical_y, bga_shot.width, bga_shot.height
+                ))
+            base_pixel = sample_bga(335, 135)
+            overlay_pixel = sample_bga(440, 240)
             result["bga_visual_pixels"] = {
                 "base": base_pixel,
                 "overlay": overlay_pixel,
                 "canvas_intrinsic": canvas_size,
                 "screenshot_pixels": {"width": bga_shot.width, "height": bga_shot.height},
                 "logical_points": {"base": [335, 135], "overlay": [440, 240]},
-                "raster_scale": {"x": sx, "y": sy},
+                "present_transform": {
+                    "scale": present_scale,
+                    "offset": [present_x, present_y],
+                },
                 "sample_grid": {
-                    f"{x},{y}": bga_shot.getpixel((int(x * sx), int(y * sy)))
+                    f"{x},{y}": sample_bga(x, y)
                     for x, y in ((335, 135), (440, 240), (330, 125), (555, 355))
                 },
             }
@@ -1268,7 +1278,9 @@ def run(page, url, archive):
             # takes over the same screen region.
             page.wait_for_timeout(16000)
             poor_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
-            poor_pixel = poor_shot.getpixel((int(335 * sx), int(135 * sy)))
+            poor_pixel = poor_shot.getpixel(presented_pixel(
+                335, 135, poor_shot.width, poor_shot.height
+            ))
             result["bga_poor_pixel"] = poor_pixel
             require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
                     f"native poor BGA did not replace the base after a miss: {poor_pixel}")

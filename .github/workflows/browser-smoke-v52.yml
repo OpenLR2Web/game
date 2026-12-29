@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       focused_bga:
-        description: Reuse the native runtime from run 52411452198 for BGA visuals
+        description: Reuse a completed native runtime for focused BGA and thumbnail checks
         required: false
         type: boolean
         default: false
@@ -14,7 +14,7 @@ on:
         description: Completed run containing browser-build-v0.9.0-native-smoke runtime artifacts
         required: false
         type: string
-        default: '52411452198'
+        default: '52425292821'
 
 permissions:
   actions: read
@@ -83,7 +83,7 @@ jobs:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ inputs.runtime_run_id || '52411452198' }}
+          run-id: ${{ inputs.runtime_run_id || '52425292821' }}
       - name: Assemble reused runtime
         shell: bash
         run: |
@@ -130,7 +130,7 @@ jobs:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ inputs.runtime_run_id || '52411452198' }}
+          run-id: ${{ inputs.runtime_run_id || '52425292821' }}
       - name: Assemble reused runtime
         shell: bash
         run: |
