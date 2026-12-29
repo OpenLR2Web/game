@@ -807,6 +807,9 @@ def run(page, url, archive):
             {"id":"new-generation","name":"NEW GENERATION 通常難易度表","symbol":"▽","easyName":"Normal 2","classification":"General","status":"available","category":"SP","sourceUrl":"https://rattoto10.jounin.jp/table.html","headerUrlLocal":"/tables/new-generation/header.json","dataLocalUrl":"/tables/new-generation/data.json"},
             {"id":"new-generation-2","name":"NEW GENERATION 発狂難易度表","symbol":"▼","easyName":"Insane 2","classification":"General","status":"available","category":"SP","sourceUrl":"https://rattoto10.jounin.jp/table_insane.html","headerUrlLocal":"/tables/new-generation-2/header.json","dataLocalUrl":"/tables/new-generation-2/data.json"},
             {"id":"table-53","name":"カスタム通常難易度表","symbol":"c☆","classification":"Personal","status":"available","category":"SP","sourceUrl":"https://dl.dropboxusercontent.com/s/zer8j7lhl6acbdr/custom_normal2.html","headerUrlLocal":"/tables/table-53/header.json","dataLocalUrl":"/tables/table-53/data.json"},
+            {"id":"aery","name":"Aery","symbol":"⑤","classification":"Other","status":"link-only","supersededBy":"5keys-aery","category":"SP","sourceUrl":"https://hibyethere.github.io/table/","headerUrlLocal":"/tables/aery/header.json","dataLocalUrl":"/tables/aery/data.json"},
+            {"id":"5keys-aery","name":"5KEYS AERY","symbol":"⑤","classification":"Primary GingerRush table","status":"available","category":"Others","sourceUrl":"https://asumatoki.kr/table/aery/","headerUrlLocal":"/tables/5keys-aery/header.json","dataLocalUrl":"/tables/5keys-aery/data.json"},
+            {"id":"stella-uploader-full","name":"Stella Uploader (Full)","symbol":"sU","classification":"Primary GingerRush table","status":"available","category":"Others","sourceUrl":"https://stellabms.xyz/upload_full.html","headerUrlLocal":"/tables/stella-uploader-full/header.json","dataLocalUrl":"/tables/stella-uploader-full/data.json"},
         ]
         normal1_fixture = json.loads((Path(__file__).parent / "fixtures/normal1-table33-metadata.json").read_text(encoding="utf-8"))
         catalog = {"schemaVersion":1,"tables":catalog_rows}
@@ -1027,6 +1030,15 @@ def run(page, url, archive):
         require(not checkbox("bms-7").is_checked(), "Insane 1 should be opt-in by default")
         require(not checkbox("new-generation-2").is_checked(), "NEW GENERATION Insane 2 should be opt-in by default")
         require(not checkbox("table-53").is_checked(), "the c☆ Personal table must not be the Normal 2 default")
+        require(checkbox("5keys-aery").count() == 1, "canonical 5KEYS AERY entry is missing from the table menu")
+        require(checkbox("stella-uploader-full").count() == 1, "canonical Stella Uploader (Full) entry is missing from the table menu")
+        require(checkbox("aery").count() == 0, "legacy Aery alias appeared as a duplicate selectable table")
+        primary_ids = page.evaluate("LR2Tables.primaryCatalogGroups().flatMap(group=>group.ids)")
+        require(len(primary_ids) == 28 and len(set(primary_ids)) == 28,
+                "native table menu does not expose the exact 28 primary stable IDs")
+        require("5keys-aery" in primary_ids and "stella-uploader-full" in primary_ids and "aery" not in primary_ids,
+                "native table menu canonical AERY aliases are incorrect")
+        result["primary_table_ids"] = primary_ids
         page.fill("#table-catalog-search", "Insane 1")
         require(checkbox("bms-7").is_visible(), "catalog search hid the Insane 1 result")
         require(not checkbox("new-generation").is_visible(), "catalog search did not filter unrelated results")
@@ -1149,8 +1161,31 @@ def run(page, url, archive):
             require(result["normal1_distinct_titles"] == 625, "native Normal 1 distinct title count changed")
             require(result["normal1_unicode_example"][1:4] == ["雨上がりの陽", "Yu-dachi (BGI:佐藤 塩)", ""],
                     "native Japanese title, artist, or blank genre was corrupted")
+            primary_root = "LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY"
+            additional_root = "LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL"
+            expected_groups = [
+                (primary_root + f"/OPENLR2_TABLE_{index:03d}_{name}", name)
+                for index, name in enumerate(["Starter", "Insane", "Overjoy", "DP", "Gimmick", "Others", "PMS"])
+            ]
+            group_folders = songs.execute(
+                "select path,title from folder where path in (" + ",".join("?" for _ in expected_groups) + ") order by path",
+                tuple(path for path, _ in expected_groups),
+            ).fetchall()
+            require(group_folders == sorted(expected_groups),
+                    "native table category folders do not match the primary hierarchy")
+            require(songs.execute("select count(*) from folder where path = ?", (primary_root,)).fetchone()[0] == 1,
+                    "native supported-table root is missing")
+            require(songs.execute("select count(*) from folder where path = ?", (additional_root,)).fetchone()[0] == 1,
+                    "native Additional tables root is missing")
+            result["native_table_hierarchy"] = {
+                "primary": primary_root,
+                "groups": group_folders,
+                "additional": additional_root,
+            }
+            normal1_table_root = primary_root + "/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_000_table-33"
             normal1_levels = songs.execute(
-                "select title,path,command from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_table-33/LEVEL_%' order by path"
+                "select title,path,command from folder where path like ? order by path",
+                (normal1_table_root + "/LEVEL_%",),
             ).fetchall()
             require([row[0] for row in normal1_levels] == [f"☆{i}" for i in range(1,14)] + ["☆X"],
                     "native Normal 1 level labels are not ☆1 through ☆13 then ☆X")
@@ -1173,8 +1208,10 @@ def run(page, url, archive):
                     raise RuntimeError(f"native level folder {title} could not be opened: {exc}") from exc
                 require({row[0] for row in opened} == expected_hashes,
                         f"opening native level folder {title} did not return its exact charts")
+            normal2_table_root = primary_root + "/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_002_new-generation"
             table_levels = songs.execute(
-                "select title,path from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/LEVEL_%' order by path"
+                "select title,path from folder where path like ? order by path",
+                (normal2_table_root + "/LEVEL_%",),
             ).fetchall()
             result["native_table_level_order"] = table_levels
             require([row[0] for row in table_levels] == ["▽1", "▽2", "▽7", "▽10"],
@@ -1182,8 +1219,10 @@ def run(page, url, archive):
             require([row[1].rsplit('/', 1)[-1] for row in table_levels] ==
                     [f"LEVEL_{i:03d}.lr2folder" for i in range(4)],
                     "native table folder filenames lost the deterministic level order")
+            special_table_root = primary_root + "/OPENLR2_TABLE_001_Insane/OPENLR2_TABLE_003_new-generation-2"
             special_levels = songs.execute(
-                "select title,path from folder where path like 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_003_new-generation-2/LEVEL_%' order by path"
+                "select title,path from folder where path like ? order by path",
+                (special_table_root + "/LEVEL_%",),
             ).fetchall()
             result["native_special_table_folder_order"] = special_levels
             require([row[0] for row in special_levels] == ["▼11", "▼11+", "▼12", "▼12+"],
