@@ -26,7 +26,10 @@ jobs:
           test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
           git -C source merge-base --is-ancestor 3d8b72d3649a16f9bbf5b060b0c8318ab6298750 HEAD
           git -C source merge-base --is-ancestor 5c65da0d040d6428e947ba02b2818a6fa43f50ba HEAD
+          runtime_source=005999656cb042c01403282f491767b1cc4ce098
+          git -C source merge-base --is-ancestor "$runtime_source" HEAD
           test "$(git -C source show HEAD:web/site/version.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" = 0.9.5
+          git -C source diff --quiet "$runtime_source" HEAD -- LR2 web/platform web/site
           git -C source diff --quiet e7342472f75a4a9d87173e3c4683f07b3b8fd259 HEAD -- LR2
           changed_platform=$(git -C source diff --name-only e7342472f75a4a9d87173e3c4683f07b3b8fd259 HEAD -- web/platform)
           expected_platform=$'web/platform/src/dxlib_web.cpp\nweb/platform/src/legacy_mpeg_decoder.c'
@@ -59,15 +62,17 @@ jobs:
         run: |
           set -euo pipefail
           api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions"
+          runtime_source=005999656cb042c01403282f491767b1cc4ce098
           runs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
-            "$api/workflows/browser-smoke-v52.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&per_page=100")
-          run_id=$(jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")]
+            "$api/workflows/browser-smoke-v52.yml/runs?head_sha=$runtime_source&event=push&per_page=100")
+          run_id=$(jq -r --arg sha "$runtime_source" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")]
             | sort_by(.run_number) | last | .id // empty' <<<"$runs")
           test -n "$run_id"
           jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/$run_id/jobs")
           jq -e '.jobs[] | select(.name == "build-and-regressions" and .conclusion == "success")' <<<"$jobs" >/dev/null
+          jq -e '.jobs[] | select(.name == "native-movie-orientation" and .conclusion == "success")' <<<"$jobs" >/dev/null
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "Using passing native run $run_id for $GITHUB_SHA"
+          echo "Using passing native run $run_id for tested runtime source $runtime_source"
 
       - uses: actions/download-artifact@v4
         with:
