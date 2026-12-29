@@ -214,6 +214,8 @@ jobs:
           PY
       - name: Install browser test tools
         run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
           python -m pip install -r tools/requirements-browser.txt
           python -m playwright install --with-deps chromium
       - name: Test decoder and native WMV2/WMV3 BGA paths
