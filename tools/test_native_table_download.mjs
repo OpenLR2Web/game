@@ -121,7 +121,7 @@ function loadHarness(options = {}) {
   assert.equal(h.calls.download, 0);
 }
 
-// Only the Worker's caught metadata transport failure gets one bounded retry.
+// The Worker's caught metadata transport failure gets one bounded retry.
 {
   let attempts = 0;
   const h = loadHarness({ resolve: async () => {
@@ -133,6 +133,21 @@ function loadHarness(options = {}) {
   assert.equal(result.pendingLocalImport, true);
   assert.equal(attempts, 2);
   assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+  assert.equal(h.calls.download, 0);
+}
+
+// A generic upstream gateway failure also gets at most one same-endpoint
+// retry; the game never follows another route or requests archive bytes.
+{
+  let attempts = 0;
+  const h = loadHarness({ resolve: async () => {
+    attempts++;
+    if (attempts === 1) return { status: 502, body: JSON.stringify({ error: 'upstream_unavailable', upstreamStatus: 502 }) };
+    return JSON.stringify({ fileName: 'synthetic.zip', downloadURL: 'https://pixeldrain.net/u/AbCd1234', songs: [{ md5: MD5 }] });
+  } });
+  const result = await h.api.startNativeChart(MD5);
+  assert.equal(result.pendingLocalImport, true);
+  assert.equal(attempts, 2);
   assert.equal(h.calls.download, 0);
 }
 

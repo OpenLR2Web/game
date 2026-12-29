@@ -89,9 +89,10 @@
     error.upstreamStatus = upstreamStatus || null;
     error.resolverCode = code;
     error.url = GINGER_BASE;
-    // Only this Worker error represents a caught fetch/JSON transport failure.
-    // Schema errors and upstream refusals are surfaced for manual recovery.
-    error.retryable = response.status === 502 && code === 'metadata_lookup_failed';
+    // A single same-endpoint retry can help transient gateway failures. Known
+    // schema, lookup, and denial codes stay manual and are never retried.
+    const permanentCodes = new Set(['invalid_metadata', 'invalid_download_url', 'invalid_song_list', 'requested_chart_not_listed', 'package_denied']);
+    error.retryable = response.status === 502 && !permanentCodes.has(code);
     return error;
   }
 
