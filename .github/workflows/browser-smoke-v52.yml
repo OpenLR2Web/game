@@ -260,6 +260,12 @@ jobs:
           PY
       - name: Install Linux Firefox smoke tools
         run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=lr2-smoke sink_properties=device.description=LR2Smoke
+          pactl set-default-sink lr2-smoke
+          pactl info
           python -m pip install -r tools/requirements-browser.txt
           python -m playwright install --with-deps firefox
           command -v xvfb-run
