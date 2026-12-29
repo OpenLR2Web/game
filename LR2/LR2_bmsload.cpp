@@ -757,7 +757,7 @@ int LoadBmsResource(gameplay *gp, CSTR /*BMSfilepath*/, AUDIO *aud, ConfigStruct
 
 	gp->flag_0note = 1;
 #ifdef __EMSCRIPTEN__
-	openlr2_web::PreviewWorkBudget previewScanBudget(32, 32 * sizeof(NoteStruct), 4.0);
+	openlr2_web::PreviewWorkBudget previewScanBudget(256, 256 * sizeof(NoteStruct), 4.0);
 	previewScanBudget.begin(emscripten_get_now());
 #endif
 	for (int i = 0; i < gp->bmsobj.count; i++) {
@@ -2150,7 +2150,7 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 	const unsigned int previewInputSerial = gp->isPreviewLoad ? web_preview_input_serial() : 0;
 	const openlr2_web::PreviewRequestToken previewToken(previewInputSerial);
 	bool previewCancelled = false;
-	openlr2_web::PreviewWorkBudget previewLineBudget(4, 256 * 1024, 4.0);
+	openlr2_web::PreviewWorkBudget previewLineBudget(128, 256 * 1024, 4.0);
 	previewLineBudget.begin(emscripten_get_now());
 #endif
 
@@ -2772,7 +2772,7 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 
 		/* start of setting notes on time*/
 #ifdef __EMSCRIPTEN__
-		openlr2_web::PreviewWorkBudget previewNoteBudget(32, 32 * sizeof(NoteStruct), 4.0);
+		openlr2_web::PreviewWorkBudget previewNoteBudget(256, 256 * sizeof(NoteStruct), 4.0);
 		previewNoteBudget.begin(emscripten_get_now());
 #endif
 		for (int i = bmsobj_stageFirst; i < gp->bmsobj.count; i++) {

@@ -99,6 +99,9 @@ test('preview parse and decode paths use native time, byte and item budgets', ()
   assert.match(source, /previewLineBudget\.afterItem\(previewLineBytes, emscripten_get_now\(\)\)/);
   assert.match(source, /previewNoteBudget\.afterItem\(sizeof\(NoteStruct\), emscripten_get_now\(\)\)/);
   assert.match(source, /previewScanBudget\.afterItem\(sizeof\(NoteStruct\), emscripten_get_now\(\)\)/);
+  assert.match(source, /previewScanBudget\(256, 256 \* sizeof\(NoteStruct\), 4\.0\)/);
+  assert.match(source, /previewLineBudget\(128, 256 \* 1024, 4\.0\)/);
+  assert.match(source, /previewNoteBudget\(256, 256 \* sizeof\(NoteStruct\), 4\.0\)/);
   assert.match(source, /web_await_next_frame\(0\)[\s\S]*?previewToken\.isCurrent/);
   assert.match(source, /LoadSound\(aud, &gp->keysound\[i\], gp->keysound_filename\[i\], false\)/);
   assert.match(budget, /class PreviewRequestToken/);
