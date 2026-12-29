@@ -10,9 +10,14 @@ try:
     from generate_browser_fixture import make_fixture
 except ModuleNotFoundError:
     from tools.generate_browser_fixture import make_fixture
+from preview_fixture import presented_pixel
 
 
 class BrowserFixtureTests(unittest.TestCase):
+    def test_bga_screenshot_points_follow_centered_uniform_fit(self):
+        self.assertEqual(presented_pixel(335, 135, 1280, 690), (661, 194))
+        self.assertEqual(presented_pixel(440, 240, 1280, 690), (812, 345))
+
     def test_zip_is_deterministic_and_preserves_lr2_root_after_import_strip(self):
         with tempfile.TemporaryDirectory() as tmp:
             first = make_fixture(Path(tmp) / "one.zip").read_bytes()
@@ -48,6 +53,21 @@ class BrowserFixtureTests(unittest.TestCase):
             self.assertIn("?><keyconfig>", keyconfig)
             self.assertIn("<key01><id>44</id></key01>", keyconfig)
             self.assertIn("<key07><id>44</id></key07>", keyconfig)
+
+    def test_gameplay_skin_isolated_for_native_bga_pixel_assertions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = make_fixture(Path(tmp) / "fixture.zip")
+            with zipfile.ZipFile(path) as archive:
+                play = archive.read(
+                    "BrowserFixtureAssets/LR2files/Theme/BrowserFixture/play_5.lr2skin"
+                ).decode("ascii")
+                select = archive.read(
+                    "BrowserFixtureAssets/LR2files/Theme/BrowserFixture/select.lr2skin"
+                ).decode("ascii")
+        self.assertIn("#SRC_BGA,", play)
+        self.assertIn("#DST_BGA,0,0,320,120,240,240,", play)
+        self.assertNotIn("#DST_IMAGE,", play)
+        self.assertIn("#DST_IMAGE,0,0,0,0,640,480,", select)
 
 
 if __name__ == "__main__":

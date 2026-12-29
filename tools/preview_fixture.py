@@ -5,6 +5,14 @@ PREVIEW_STRESS_TITLE = "000 PreviewStress"
 PREVIEW_MALFORMED_PATH = "LR2files/BMS/Smoke/001-PreviewMalformed.bms"
 
 
+def presented_pixel(logical_x, logical_y, image_width, image_height, backbuffer_width=640, backbuffer_height=480):
+    """Map backbuffer coordinates through the renderer's centered uniform fit."""
+    scale = min(image_width / backbuffer_width, image_height / backbuffer_height)
+    offset_x = (image_width - backbuffer_width * scale) / 2
+    offset_y = (image_height - backbuffer_height * scale) / 2
+    return int(offset_x + logical_x * scale), int(offset_y + logical_y * scale)
+
+
 def build_preview_stress_chart(measures=120, objects_per_measure=64):
     note_data = "01" * objects_per_measure
     lines = [

@@ -25,10 +25,17 @@ def skin(kind, title):
     lines = [
         f"#INFORMATION,{kind},{title},OpenLR2 test fixture,,0,640,480",
         "#RESOLUTION,640,480",
-        "#IMAGE,LR2files/Theme/BrowserFixture/geometry.bmp",
-        "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0",
-        f"#DST_IMAGE,0,0,0,0,{background_width},{background_height},0,255,255,255,255,0,0,0,0,0,0,0,0,0,0",
     ]
+    # Keep the gameplay skin free of fixture geometry. The earlier full-screen
+    # sprite made native BGA pixel samples ambiguous, even after its nominal
+    # destination width was narrowed. Select still uses geometry to expose
+    # native wheel hit targets and preview changes.
+    if kind != 0:
+        lines.extend([
+            "#IMAGE,LR2files/Theme/BrowserFixture/geometry.bmp",
+            "#SRC_IMAGE,0,0,0,0,2,2,1,1,0,0",
+            "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0,0,0,0,0,0,0",
+        ])
     if kind == 5:
         # Give the real song-select scene visible native bar hit targets and
         # titles. The previous flat background alone hid the wheel and made

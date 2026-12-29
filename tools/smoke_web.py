@@ -11,6 +11,7 @@ from preview_fixture import (
     PREVIEW_STRESS_PATH,
     build_preview_stress_chart,
     find_indexed_preview_chart,
+    presented_pixel,
 )
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -25,6 +26,10 @@ parser.add_argument(
 )
 parser.add_argument(
     "--play", choices=["5", "7"], help="also drive stock selection with Enter"
+)
+parser.add_argument(
+    "--skip-bga-visual", action="store_true",
+    help="continue gameplay and later skin-select checks without the BGA pixel assertion",
 )
 parser.add_argument(
     "--chromium", type=Path,
@@ -786,12 +791,11 @@ def run(page, url, archive):
         if mode == 5:
             chart_lines.extend([
                 "#BMP01 bga-base.bmp", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
-                "#00004:01", "#00007:02", "#01006:03",
+                "#00004:01", "#00107:02", "#01006:03",
             ])
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
-        final_note_measure = 33 if mode == 5 else 17
-        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, final_note_measure))
+        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 33))
         # The native mode classifier reads these full BMS channel numbers:
         # channel 15 is 5-key and channel 19 is 7-key.
         chart_lines.append(f"#002{15 if mode == 5 else 19}:0001")
@@ -1303,36 +1307,60 @@ def run(page, url, archive):
             "before": audio_buffers_before_play,
             "during_play": audio_buffers_during_play,
         }
-        if args.play == "5" and not args.skip_bga_check:
+        if args.play == "5" and not (args.skip_bga_check or args.skip_bga_visual):
             # Sample the real native Scene04/Main BGA draw path. The base is
             # blue and the black-keyed overlay has a centered red square.
             # Pixels outside the patch must stay blue; pixels in it must be red.
-            # The native count-in precedes measure zero. Wait through it so
-            # the base and layer have reached the actual gameplay compositor.
+            # Native play has an intro/count-in before measure zero; allow it
+            # to reach the BGA track before inspecting the compositor pixels.
             page.wait_for_timeout(8000)
             bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
-            sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]
-            skin_scale_x, skin_scale_y = canvas_size["w"] / 640, canvas_size["h"] / 480
-            base_pixel = bga_shot.getpixel((int(335 * skin_scale_x * sx), int(135 * skin_scale_y * sy)))
-            overlay_pixel = bga_shot.getpixel((int(440 * skin_scale_x * sx), int(240 * skin_scale_y * sy)))
-            result["bga_visual_pixels"] = {"base": base_pixel, "overlay": overlay_pixel}
+            # PresentTextureToDefault fits the 640x480 backbuffer uniformly
+            # inside the canvas and centers the unused dimension. Apply that
+            # same letterbox transform to screenshot coordinates.
+            present_scale = min(bga_shot.width / 640.0, bga_shot.height / 480.0)
+            present_x = (bga_shot.width - 640.0 * present_scale) / 2.0
+            present_y = (bga_shot.height - 480.0 * present_scale) / 2.0
+            def sample_bga(logical_x, logical_y):
+                return bga_shot.getpixel(presented_pixel(
+                    logical_x, logical_y, bga_shot.width, bga_shot.height
+                ))
+            base_pixel = sample_bga(335, 135)
+            overlay_pixel = sample_bga(440, 240)
+            result["bga_visual_pixels"] = {
+                "base": base_pixel,
+                "overlay": overlay_pixel,
+                "canvas_intrinsic": canvas_size,
+                "screenshot_pixels": {"width": bga_shot.width, "height": bga_shot.height},
+                "logical_points": {"base": [335, 135], "overlay": [440, 240]},
+                "present_transform": {
+                    "scale": present_scale,
+                    "offset": [present_x, present_y],
+                },
+                "sample_grid": {
+                    f"{x},{y}": sample_bga(x, y)
+                    for x, y in ((335, 135), (440, 240), (330, 125), (555, 355))
+                },
+            }
+            page.screenshot(path=args.out / "bga-composite.png")
             require(base_pixel[2] > base_pixel[0] * 2,
                     f"native BGA base was hidden or misordered: {base_pixel}")
             require(overlay_pixel[0] > overlay_pixel[2] * 2,
                     f"native transparent BGA overlay did not composite: {overlay_pixel}")
-            page.screenshot(path=args.out / "bga-composite.png")
             # The synthetic unplayed lane notes start in measure 1. Let them
             # miss after the poor-slot event, then verify the native poor BGA
             # takes over the same screen region.
             page.wait_for_timeout(16000)
             poor_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
-            poor_pixel = poor_shot.getpixel((int(335 * skin_scale_x * sx), int(135 * skin_scale_y * sy)))
+            poor_pixel = poor_shot.getpixel(presented_pixel(
+                335, 135, poor_shot.width, poor_shot.height
+            ))
             result["bga_poor_pixel"] = poor_pixel
             require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
                     f"native poor BGA did not replace the base after a miss: {poor_pixel}")
             page.screenshot(path=args.out / "bga-poor.png")
-        elif args.play == "5":
+        elif args.play == "5" and (args.skip_bga_check or args.skip_bga_visual):
             result["bga_visual_check"] = "skipped by focused non-BGA diagnostic"
         # Tap the generated P1 lane-1 key while the dense, silent chart runs.
         # This traverses Playwright, input.js, and the native judgement path.
