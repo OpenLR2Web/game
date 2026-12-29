@@ -762,7 +762,7 @@ def run(page, url, archive):
         if mode == 5:
             chart_lines.extend([
                 "#BMP01 bga-base.bmp", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
-                "#00004:01", "#00007:02", "#01006:03",
+                "#00004:01", "#00107:02", "#01006:03",
             ])
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
