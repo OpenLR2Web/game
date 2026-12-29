@@ -1130,10 +1130,32 @@ def run(page, url, archive):
                 break
         else:
             raise RuntimeError("native start for preview stress timed out")
+        stress_songs = db(read(page, "LR2files/Database/song.db"))
+        stress_rows = stress_songs.execute(
+            "select title,path from song where path in (?,?) order by title",
+            (PREVIEW_STRESS_PATH, "LR2files/BMS/Smoke/999-PreviewCancel.bms"),
+        ).fetchall()
+        result["preview_rescan_rows"] = stress_rows
+        require(len(stress_rows) == 2, "isolated preview rescan did not index both generated rows")
+        stress_config = page.evaluate("""() => {
+          const decoder = new TextDecoder('shift_jis');
+          const config = decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          const openlr2 = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
+          const values = LR2LauncherSettings.readValues(config, openlr2);
+          return {paths: LR2LauncherSettings.readPaths(config, false), preview: values['select.preview']};
+        }""")
+        result["preview_stress_config"] = stress_config
+        require(stress_config["paths"] == ["LR2files/BMS/Smoke/"] and stress_config["preview"] == "1",
+                "isolated preview root or explicit preview-on setting was not persisted")
         page.wait_for_timeout(700)
         page.keyboard.press("Enter", delay=450)
         page.wait_for_timeout(800)
         require(state_now()["state"] == "select", "preview stress native select did not open")
+        # The first Enter opens the native Smoke folder. The selected stress
+        # row then starts preview parsing while the scene remains in select.
+        page.keyboard.press("Enter", delay=150)
+        page.wait_for_timeout(300)
+        route.append(state_now())
         page.keyboard.press("Home", delay=100)
         page.wait_for_timeout(300)
         route = [state_now()]
