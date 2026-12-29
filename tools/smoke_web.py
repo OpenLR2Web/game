@@ -1171,17 +1171,24 @@ def run(page, url, archive):
                 "select path,title from folder where path in (" + ",".join("?" for _ in expected_groups) + ") order by path",
                 tuple(path for path, _ in expected_groups),
             ).fetchall()
+            result["native_table_hierarchy"] = {
+                "expected_groups": expected_groups,
+                "indexed_groups": group_folders,
+                "indexed_custom_table_paths": songs.execute(
+                    "select path,title from folder where path like ? order by path",
+                    (primary_root + "/%",),
+                ).fetchall(),
+            }
             require(group_folders == sorted(expected_groups),
                     "native table category folders do not match the primary hierarchy")
             require(songs.execute("select count(*) from folder where path = ?", (primary_root,)).fetchone()[0] == 1,
                     "native supported-table root is missing")
             require(songs.execute("select count(*) from folder where path = ?", (additional_root,)).fetchone()[0] == 1,
                     "native Additional tables root is missing")
-            result["native_table_hierarchy"] = {
+            result["native_table_hierarchy"].update({
                 "primary": primary_root,
-                "groups": group_folders,
                 "additional": additional_root,
-            }
+            })
             normal1_table_root = primary_root + "/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_000_table-33"
             normal1_levels = songs.execute(
                 "select title,path,command from folder where path like ? order by path",
