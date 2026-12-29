@@ -56,7 +56,7 @@ jobs:
       - name: Assemble the verified runtime
         run: |
           set -euo pipefail
-          for file in openlr2.js openlr2.wasm openlr2.data; do
+          for file in openlr2.js openlr2.wasm openlr2.data legacy_mpeg_decoder.js legacy_mpeg_decoder.wasm; do
             matches=$(find artifact -name "$file" -type f)
             test "$(wc -l <<<"$matches")" -eq 1
             cp "$matches" "web/site/$file"
@@ -128,6 +128,8 @@ jobs:
             web/site/openlr2.js
             web/site/openlr2.wasm
             web/site/openlr2.data
+            web/site/js/legacy_mpeg_decoder.js
+            web/site/js/legacy_mpeg_decoder.wasm
 
   native-bga-visual-reuse:
     if: ((github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' || github.ref == 'refs/heads/fix/rc-0.9.3-bga-extend-regression') && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
