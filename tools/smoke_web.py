@@ -1151,6 +1151,7 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=450)
         page.wait_for_timeout(800)
         require(state_now()["state"] == "select", "preview stress native select did not open")
+        route = [state_now()]
         # The first Enter opens the native Smoke folder. The selected stress
         # row then starts preview parsing while the scene remains in select.
         page.keyboard.press("Enter", delay=150)
@@ -1158,7 +1159,6 @@ def run(page, url, archive):
         route.append(state_now())
         page.keyboard.press("Home", delay=100)
         page.wait_for_timeout(300)
-        route = [state_now()]
         cdp = page.context.new_cdp_session(page)
         screencast_frames = []
         def capture_native_frame(event):
