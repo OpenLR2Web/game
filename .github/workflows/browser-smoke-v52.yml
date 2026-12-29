@@ -61,7 +61,7 @@ jobs:
   macos-firefox-smoke:
     needs: build-and-regressions
     if: needs.build-and-regressions.result == 'success' && (github.ref == 'refs/heads/source-v0.9.0-preview' || github.ref == 'refs/heads/source-v0.9.0-audio-fx')
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -106,7 +106,7 @@ jobs:
 
   macos-firefox-diagnostic:
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[firefox-diagnostic]')
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
