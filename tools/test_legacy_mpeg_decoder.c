@@ -48,6 +48,7 @@ int main(int argc, char **argv)
         assert(time + 0.0001 >= previous);
         previous = time;
         const unsigned char *pixels = legacy_mpeg_frame_ptr();
+        for (int alpha = 3; alpha < 160 * 120 * 4; alpha += 4) assert(pixels[alpha] == 255);
         for (int i = 0; i < 160 * 120 * 4; i += 97) checksum += pixels[i];
         frames++;
         if (frames >= 100) break;

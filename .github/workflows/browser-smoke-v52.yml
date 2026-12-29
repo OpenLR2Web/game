@@ -24,7 +24,7 @@ on:
         description: Completed run containing browser-build-v0.9.0-native-smoke runtime artifacts
         required: false
         type: string
-        default: '52425292821'
+        default: '52569755530'
 
 permissions:
   actions: read
@@ -40,6 +40,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 7.0.5
       - name: Install FFmpeg and Chromium test tools
         run: |
           sudo apt-get update
@@ -51,7 +54,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: ${{ inputs.runtime_run_id || '52539094700' }}
+          run-id: ${{ inputs.runtime_run_id || '52569755530' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble the verified runtime
         run: |
@@ -61,6 +64,11 @@ jobs:
             test "$(wc -l <<<"$matches")" -eq 1
             cp "$matches" "web/site/$file"
           done
+      - name: Rebuild and unit-test MPEG decoder from current source
+        run: |
+          set -euo pipefail
+          node --test tools/test_legacy_mpeg_decoder.mjs
+          tools/build_web_legacy_mpeg.sh
       - name: Run native asymmetric orientation comparisons
         run: |
           set -euo pipefail

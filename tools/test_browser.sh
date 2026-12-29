@@ -45,6 +45,7 @@ echo "[2/4] Node regression suite"
 mapfile -t tests < <(find tools -maxdepth 1 -type f \
   \( -name 'test_web_*.mjs' -o -name 'test_*table*.mjs' \) -print | sort)
 node --test "${tests[@]}" 2>&1 | tee "$OUT/node-tests.log"
+node --test tools/test_legacy_mpeg_decoder.mjs 2>&1 | tee "$OUT/legacy-mpeg-decoder-tests.log"
 node --test tools/test_legacy_av_decoder.mjs 2>&1 | tee "$OUT/legacy-av-decoder-tests.log"
 python3 tools/test_preview_fixture.py 2>&1 | tee "$OUT/preview-fixture-tests.log"
 python3 tools/test_browser_fixture.py 2>&1 | tee "$OUT/browser-fixture-tests.log"
