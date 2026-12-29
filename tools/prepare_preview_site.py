@@ -6,7 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 SUBPATH = f"preview-v{VERSION}"
 PUBLIC_FILES = (
     "OFL.txt",

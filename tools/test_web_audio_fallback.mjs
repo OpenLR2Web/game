@@ -91,7 +91,7 @@ try {
   assert.ok(Math.abs(buffers[0].planes[1][1] + 0.4) < 1e-6);
   const fallbackId = await bridge.decode(new ArrayBuffer(16));
   assert.ok(fallbackId > 0, 'browser decode rejection should invoke FFmpeg worker and feed PCM to Web Audio');
-  assert.equal(workerUrls[0], 'https://local.test/preview-v1.0.50/js/legacy_audio_worker.js?v=0.9.2');
+  assert.equal(workerUrls[0], 'https://local.test/preview-v1.0.50/js/legacy_audio_worker.js?v=0.9.3');
   assert.ok(Math.abs(buffers[1].planes[0][1] - 0.5) < 1e-6);
   assert.equal(await bridge.decodePcm(new Float32Array(2), 1, 3, 48000), -1);
   assert.equal(await bridge.decodePcm(new Float32Array(2), 8 * 1024 * 1024 + 1, 1, 48000), -1);

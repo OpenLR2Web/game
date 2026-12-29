@@ -1,6 +1,6 @@
 # OpenLR2 Web
 
-OpenLR2 Web runs the OpenLR2 rhythm game engine in a browser through WebAssembly. The engine is based on [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), a rewrite of Lunatic Rave 2 Beta 3. The browser release is 0.9.2.
+OpenLR2 Web runs the OpenLR2 rhythm game engine in a browser through WebAssembly. The engine is based on [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), a rewrite of Lunatic Rave 2 Beta 3. The browser release is 0.9.3.
 
 ## Play
 
