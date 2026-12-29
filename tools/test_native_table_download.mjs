@@ -66,8 +66,17 @@ function loadHarness(options = {}) {
     calls.resolver++;
     assert.match(url, new RegExp('/download/package/' + MD5 + '$'));
     if (options.resolve) {
-      const text = await options.resolve(url, requestOptions);
-      return { ok: true, async text() { return text; } };
+      const result = await options.resolve(url, requestOptions);
+      if (result && typeof result === 'object' && Number.isInteger(result.status)) {
+        const text = result.body || '';
+        return {
+          ok: result.status >= 200 && result.status < 300,
+          status: result.status,
+          headers: { get(name) { return name.toLowerCase() === 'content-length' ? String(new TextEncoder().encode(text).length) : null; } },
+          async text() { return text; },
+        };
+      }
+      return { ok: true, status: 200, async text() { return result; } };
     }
     return { ok: true, async text() { return JSON.stringify({ fileName: 'synthetic.zip', downloadURL: 'https://pixeldrain.net/u/AbCd1234', songs: [{ md5: MD5 }] }); } };
   };
@@ -88,6 +97,7 @@ function loadHarness(options = {}) {
     CustomEvent: class CustomEvent {},
     performance,
     URL, TextEncoder,
+    TextDecoder,
     setTimeout,
     clearTimeout,
     globalThis: null,
@@ -98,6 +108,47 @@ function loadHarness(options = {}) {
   vm.runInContext(source, context, { filename: 'gingerrush.js' });
   context.LR2GingerRush.provider = provider;
   return { api: context.LR2GingerRush, calls, charts };
+}
+
+// Resolver JSON error codes survive the HTTP layer and permanent metadata
+// failures do not trigger automatic retries.
+{
+  const h = loadHarness({ resolve: async () => ({ status: 502, body: JSON.stringify({ error: 'invalid_song_list' }) }) });
+  await assert.rejects(h.api.startNativeChart(MD5), /Resolver HTTP 502 \(invalid_song_list\)/);
+  assert.equal(h.calls.resolver, 1);
+  assert.match(h.api.nativeChartError(MD5), /HTTP 502 \(invalid_song_list\)/);
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+  assert.equal(h.calls.download, 0);
+}
+
+// Only the Worker's caught metadata transport failure gets one bounded retry.
+{
+  let attempts = 0;
+  const h = loadHarness({ resolve: async () => {
+    attempts++;
+    if (attempts === 1) return { status: 502, body: JSON.stringify({ error: 'metadata_lookup_failed' }) };
+    return JSON.stringify({ fileName: 'synthetic.zip', downloadURL: 'https://pixeldrain.net/u/AbCd1234', songs: [{ md5: MD5 }] });
+  } });
+  const result = await h.api.startNativeChart(MD5);
+  assert.equal(result.pendingLocalImport, true);
+  assert.equal(attempts, 2);
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+  assert.equal(h.calls.download, 0);
+}
+
+// A repeated transport failure stops after one retry and leaves local import
+// available. Rate limits and provider/schema errors are never retried.
+{
+  const h = loadHarness({ resolve: async () => ({ status: 502, body: JSON.stringify({ error: 'metadata_lookup_failed', upstreamStatus: 502 }) }) });
+  await assert.rejects(h.api.startNativeChart(MD5), /Resolver HTTP 502; upstream HTTP 502 \(metadata_lookup_failed\)/);
+  assert.equal(h.calls.resolver, 2);
+  assert.match(h.api.nativeChartError(MD5), /upstream HTTP 502/);
+  assert.equal(h.api.nativeChartStatus(MD5), 'manual');
+}
+{
+  const h = loadHarness({ resolve: async () => ({ status: 429, body: JSON.stringify({ error: 'rate_limited' }) }) });
+  await assert.rejects(h.api.startNativeChart(MD5), /Resolver HTTP 429 \(rate_limited\)/);
+  assert.equal(h.calls.resolver, 1);
 }
 
 // Native Play resolves metadata only and opens an ordinary download link. It

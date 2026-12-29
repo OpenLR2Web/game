@@ -2,7 +2,7 @@ name: Browser build 0.9.0 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, fix/resolver-errors-v09]
   workflow_dispatch:
     inputs:
       focused_bga:

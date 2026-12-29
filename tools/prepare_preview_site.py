@@ -2,10 +2,11 @@
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 SUBPATH = f"preview-v{VERSION}"
 PUBLIC_FILES = (
     "OFL.txt",
@@ -100,9 +101,13 @@ def prepare(source, destination, version=VERSION):
         "const CORS_PROXY_KEY = 'openlr2-web-cors-proxy-template-v1';",
         f"const CORS_PROXY_KEY = 'openlr2-web-preview-cors-proxy-template-v1:{version}';",
     )
+    ginger = target / "js/gingerrush.js"
+    setting_match = re.search(r"const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:([^']+)';", ginger.read_text(encoding="utf-8"))
+    if not setting_match:
+        raise ValueError("expected GingerRush resolver setting key missing")
     replace_once(
-        target / "js/gingerrush.js",
-        f"const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:{source_version}';",
+        ginger,
+        f"const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:{setting_match.group(1)}';",
         f"const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:{version}';",
     )
     replace_once(

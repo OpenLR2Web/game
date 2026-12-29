@@ -16,6 +16,8 @@
   const DEFAULT_RESOLVER_BASE = 'https://gingerrush2pixeldrain-api.dokishep.workers.dev';
   const RESOLVER_SETTING_KEY = 'openlr2-web-gingerrush-resolver-v1:0.9.0';
   const REQUEST_SPACING_MS = 250;
+  const RESOLVER_BODY_LIMIT = 128 * 1024;
+  const RESOLVER_RETRY_DELAY_MS = 500;
 
   function storage() { return globalThis.LR2Storage; }
   function app() { return globalThis.LR2App; }
@@ -42,18 +44,87 @@
     providers.set(provider.id, provider);
   }
 
-  async function fetchGingerText(url, options) {
-    const response = await fetch(url, {
-      credentials: 'omit', mode: 'cors', redirect: 'error', referrerPolicy: 'no-referrer',
-      signal: options && options.signal,
-    });
-    if (!response.ok) {
-      const error = new Error('HTTP ' + response.status + ' from the configured metadata resolver');
-      error.status = response.status;
-      error.url = GINGER_BASE;
-      throw error;
+  async function readBoundedText(response, maxBytes) {
+    const declared = Number(response.headers && response.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > maxBytes) throw new Error('Resolver response exceeded the metadata size limit');
+    if (!response.body || typeof response.body.getReader !== 'function') {
+      const text = await response.text();
+      if (new TextEncoder().encode(text).length > maxBytes) throw new Error('Resolver response exceeded the metadata size limit');
+      return text;
     }
-    return await response.text();
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const item = await reader.read();
+        if (item.done) break;
+        total += item.value.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch (_) {}
+          throw new Error('Resolver response exceeded the metadata size limit');
+        }
+        chunks.push(item.value);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+
+  function resolverFailure(response, text) {
+    let body = null;
+    try { body = JSON.parse(text); } catch (_) {}
+    const rawCode = body && typeof body === 'object' && (body.error || body.code);
+    const code = typeof rawCode === 'string' && /^[a-z0-9_-]{1,64}$/i.test(rawCode) ? rawCode : '';
+    const upstreamStatus = body && Number.isInteger(body.upstreamStatus) && body.upstreamStatus >= 100 && body.upstreamStatus <= 599
+      ? body.upstreamStatus : 0;
+    const detail = code ? ' (' + code + ')' : '';
+    const upstream = upstreamStatus ? '; upstream HTTP ' + upstreamStatus : '';
+    const error = new Error('Resolver HTTP ' + response.status + upstream + detail);
+    error.status = response.status;
+    error.upstreamStatus = upstreamStatus || null;
+    error.resolverCode = code;
+    error.url = GINGER_BASE;
+    // Only this Worker error represents a caught fetch/JSON transport failure.
+    // Schema errors and upstream refusals are surfaced for manual recovery.
+    error.retryable = response.status === 502 && code === 'metadata_lookup_failed';
+    return error;
+  }
+
+  function waitForResolverRetry(signal) {
+    return new Promise(function (resolve, reject) {
+      if (signal && signal.aborted) { reject(new DOMException('Cancelled', 'AbortError')); return; }
+      const timer = setTimeout(done, RESOLVER_RETRY_DELAY_MS);
+      function done() {
+        if (signal) signal.removeEventListener('abort', aborted);
+        resolve();
+      }
+      function aborted() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', aborted);
+        reject(new DOMException('Cancelled', 'AbortError'));
+      }
+      if (signal) signal.addEventListener('abort', aborted, { once: true });
+    });
+  }
+
+  async function fetchGingerText(url, options) {
+    const signal = options && options.signal;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(url, {
+        credentials: 'omit', mode: 'cors', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+      });
+      const text = await readBoundedText(response, RESOLVER_BODY_LIMIT);
+      if (response.ok) return text;
+      const error = resolverFailure(response, text);
+      if (!error.retryable || attempt !== 0 || (signal && signal.aborted)) throw error;
+      await waitForResolverRetry(signal);
+    }
+    throw new Error('Resolver request did not complete');
   }
 
   function resolverBase() {
@@ -117,8 +188,10 @@
     try { json = JSON.parse(text); } catch (_) { throw new Error('Resolver returned invalid JSON'); }
     if (!json || typeof json !== 'object') throw new Error('Resolver returned an unexpected response');
     if (json.banned || json.denied || json.error || json.success === false) {
-      const error = new Error(json.bannedReason ? String(json.bannedReason) : 'Provider denied this package');
+      const reason = json.bannedReason || (typeof json.error === 'string' ? json.error : '') || 'package_denied';
+      const error = new Error('Resolver HTTP ' + Number(json.status || 403) + ' (' + String(reason).slice(0, 120) + ')');
       error.status = Number(json.status || 403);
+      error.resolverCode = typeof json.error === 'string' ? json.error : 'package_denied';
       error.url = GINGER_BASE;
       throw error;
     }
@@ -413,6 +486,10 @@
   function nativeChartPath(md5) {
     return String(md5 || '').toLowerCase() === nativePlay.md5 && nativePlay.state === 'ready'
       ? nativePlay.path : '';
+  }
+
+  function nativeChartError(md5) {
+    return String(md5 || '').toLowerCase() === nativePlay.md5 ? nativePlay.error : '';
   }
 
   function clearNativeChartStatus(md5) {
@@ -1179,6 +1256,7 @@
     startNativeChart,
     nativeChartStatus,
     nativeChartPath,
+    nativeChartError,
     clearNativeChartStatus,
     cancelNativeChart,
     importNativeChartFile,
