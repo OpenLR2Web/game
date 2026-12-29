@@ -776,7 +776,6 @@ void DrawGraphRect(Graph& g, float x1, float y1, float x2, float y2, int transFl
     int effectiveBlend = blendMode;
     if (effectiveBlend == DX_BLENDMODE_NOBLEND && (g.hasAlpha || transFlag)) effectiveBlend = DX_BLENDMODE_ALPHA;
     const WebImageTransKey key = g.transKey.enabled ? g.transKey : CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
-    const WebImageTransKey key = g.transKey.enabled ? g.transKey : CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
     DrawVerts(g.tex, verts, 0, brightR, brightG, brightB, alpha, useTrans && key.enabled, g.hasAlpha, effectiveBlend, blendParam, false,
               drawMode, key.red, key.green, key.blue);
 }
