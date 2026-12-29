@@ -130,7 +130,7 @@ def asymmetric_video(codec, container):
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-fflags", "+bitexact",
             # MPEG-1 video does not support 12 fps; 25 fps is a valid MPEG
             # frame rate. The WMV2 encoder accepts the source rate as-is.
-            "-f", "lavfi", "-i", f"color=c=red:s=640x480:r={frame_rate}:d=2",
+            "-f", "lavfi", "-i", f"color=c=red:s=640x480:r={frame_rate}:d=4",
             "-vf", filters, "-an", "-c:v", codec, "-g", "1", "-threads", "1",
             "-pix_fmt", "yuv420p", "-flags:v", "+bitexact", "-f", container, str(path),
         ]
