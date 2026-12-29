@@ -138,6 +138,121 @@ def open_settings(page):
     page.locator("#btn-settings").click()
 
 
+def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defaults):
+    defaults = page.evaluate("""() => {
+      const decode = path => new TextDecoder('shift_jis').decode(LR2Storage.readFile(path));
+      return {
+        sort: LR2LauncherSettings.readTag(decode('LR2files/Config/config.xml'), 'select', 'sort', ''),
+        bga: LR2LauncherSettings.readTag(decode('LR2files/Config/config.xml'), 'play', 'bga', ''),
+        bgaSize: LR2LauncherSettings.readTag(decode('LR2files/Config/config.xml'), 'play', 'bgasize', ''),
+        stockSkin: LR2Storage.exists('LR2files/Theme/LR2/Select/select.csv'),
+        stockSound: LR2Storage.exists('LR2files/Sound/lr2/decide.wav'),
+      };
+    }""")
+    if expect_fresh_defaults:
+        result["fresh_native_defaults"] = defaults
+        require(defaults["sort"] == "1", "fresh profile did not persist native title sort")
+        require(defaults["bga"] == "3", "fresh profile did not persist native BGA Extend")
+        require(defaults["bgaSize"] == "1", "fresh profile did not persist native BGA size Extend")
+    require(defaults["stockSkin"] and defaults["stockSound"], "synthetic default LR2 assets are missing")
+
+    page.evaluate("""async () => {
+      const files = [
+        ['LR2files/BMS/Cleanup Song/main.bms', '#TITLE Synthetic cleanup\\n'],
+        ['LR2files/BMS/Cleanup Song/Nested/child.bme', '#TITLE Synthetic nested cleanup\\n'],
+        ['LR2files/BMS/root-chart.bms', '#TITLE Direct root chart\\n'],
+        ['LR2files/Theme/User Skin/skin.lr2skin', 'synthetic skin'],
+        ['LR2files/Sound/User Set/set.lr2ss', 'synthetic sound'],
+        ['LR2files/Linked Original/song.bms', '#TITLE Linked original\\n'],
+      ];
+      for (const [path, value] of files) {
+        LR2Storage.mkdirp(path.slice(0, path.lastIndexOf('/')));
+        LR2Storage.writeFile(path, new TextEncoder().encode(value));
+      }
+      await LR2Storage.persist();
+    }""")
+    inventory = page.evaluate("LR2App.storageInventory()")
+    paths = [item["path"] for item in inventory]
+    result["cleanup_inventory_before"] = paths
+    require("LR2files/BMS/Cleanup Song" in paths, "cleanup inventory missed the containing BMS song folder")
+    require("LR2files/BMS/Cleanup Song/Nested" in paths, "cleanup inventory missed a nested song folder")
+    require(not any(path.lower().endswith((".bms", ".bme", ".bml", ".pms", ".bmson")) for path in paths),
+            "cleanup inventory listed individual chart files")
+    require(not any("/lr2/" in path.lower() for path in paths), "cleanup inventory listed stock LR2 assets")
+    require(not any("Linked Original" in path for path in paths), "cleanup inventory included a linked original folder")
+
+    protected = page.evaluate("""() => ({
+      parent: LR2Storage.removeRecursive('LR2files/Theme'),
+      alias: LR2Storage.removeRecursive('LR2files/Theme/../Theme/LR2'),
+      soundFile: LR2Storage.unlink('LR2files/Sound/LR2/decide.wav'),
+      soundset: LR2Storage.unlink('LR2files/Sound/lr2.lr2ss'),
+      soundsetAlias: LR2Storage.removeRecursive('LR2files/Sound/../Sound/LR2-alt.lr2ss'),
+    })""")
+    require(protected == {"parent": False, "alias": False, "soundFile": False,
+                          "soundset": False, "soundsetAlias": False},
+            "native storage deletion path did not protect default LR2 assets")
+    config_before = page.evaluate("Array.from(LR2Storage.readFile('LR2files/Config/config.xml'))")
+    score_path = "LR2files/Database/Score/player.db"
+    score_exists_before = page.evaluate("p=>LR2Storage.exists(p)", score_path)
+    page.click("#btn-free-space")
+    page.wait_for_selector("#space-items")
+    page.screenshot(path=out / "free-space-before-delete.png")
+    require("BMS song folder" in page.locator("#space-items").inner_text(),
+            "Free up space did not show containing BMS folders")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.locator("#space-all").click()
+    page.locator("#space-delete").click()
+    page.wait_for_function("!LR2Storage.exists('LR2files/BMS/Cleanup Song')")
+    page.wait_for_function("!LR2Storage.exists('LR2files/Theme/User Skin')")
+    page.wait_for_function("!LR2Storage.exists('LR2files/Sound/User Set')")
+    require(page.evaluate("LR2Storage.exists('LR2files/Theme/LR2/Select/select.csv')"),
+            "Free up space removed the stock LR2 skin")
+    require(page.evaluate("LR2Storage.exists('LR2files/Sound/lr2/decide.wav')"),
+            "Free up space removed the stock LR2 sound set")
+    require(page.evaluate("LR2Storage.exists('LR2files/Sound/lr2.lr2ss')"),
+            "Free up space removed the stock LR2 sound-set descriptor")
+    require(page.evaluate("LR2Storage.exists('LR2files/Sound/lr2-alt.lr2ss')"),
+            "Free up space removed the alternate Beta 3 sound-set descriptor")
+    require(page.evaluate("LR2Storage.exists('LR2files/BMS/root-chart.bms')"),
+            "cleanup deleted an unlisted direct-root BMS file")
+    require(page.evaluate("LR2Storage.exists('LR2files/Linked Original/song.bms')"),
+            "cleanup deleted a linked original folder")
+    require(page.evaluate("p=>LR2Storage.exists(p)", score_path) == score_exists_before,
+            "cleanup changed the score database")
+    require(page.evaluate("Array.from(LR2Storage.readFile('LR2files/Config/config.xml'))") == config_before,
+            "cleanup changed native configuration")
+    require("freed" in page.locator("#status").inner_text().lower(), "cleanup did not report freed bytes")
+    result["cleanup_status"] = page.locator("#status").inner_text()
+    result["cleanup_protected_defaults"] = True
+    page.screenshot(path=out / "free-space-after-delete.png")
+    page.get_by_text("Close", exact=True).click()
+    page.reload()
+    page.wait_for_selector("#boot-start", timeout=30000)
+    returning = page.evaluate("""() => {
+      const cfg = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+      return {
+        sort: LR2LauncherSettings.readTag(cfg, 'select', 'sort', ''),
+        bga: LR2LauncherSettings.readTag(cfg, 'play', 'bga', ''),
+        bgaSize: LR2LauncherSettings.readTag(cfg, 'play', 'bgasize', ''),
+        configBytes: Array.from(LR2Storage.readFile('LR2files/Config/config.xml')),
+        stockSkin: LR2Storage.exists('LR2files/Theme/LR2/Select/select.csv'),
+        stockSound: LR2Storage.exists('LR2files/Sound/lr2/decide.wav'),
+        cleanupFolder: LR2Storage.exists('LR2files/BMS/Cleanup Song'),
+        linkedOriginal: LR2Storage.exists('LR2files/Linked Original/song.bms'),
+      };
+    }""")
+    result["returning_profile_after_cleanup_reload"] = returning
+    require(returning["stockSkin"] and returning["stockSound"],
+            "stock assets did not survive reload after cleanup")
+    require(returning["configBytes"] == config_before,
+            "cleanup or reload changed native config bytes")
+    require(not returning["cleanupFolder"] and returning["linkedOriginal"],
+            "cleanup result or linked original changed after reload")
+    if expect_fresh_defaults:
+        require(returning["sort"] == "1" and returning["bga"] == "3" and returning["bgaSize"] == "1",
+                "fresh defaults did not survive launcher reload")
+
+
 def read(page, path):
     return bytes(page.evaluate("p=>Array.from(LR2Storage.readFile(p))", path))
 
@@ -740,6 +855,7 @@ def run(page, url, archive):
         run_native_table_matrix(page, logs, result, args.native_table_matrix)
         result["pass"] = True
         return
+    test_fresh_defaults_and_storage_cleanup(page, result, args.out, args.profile == "fresh")
     install_table_provider()
     if args.table_play:
         page.evaluate("""() => {

@@ -213,15 +213,24 @@ def main():
                 if storage_bytes(page, "LR2files/Database/Score/player.db") != score:
                     raise RuntimeError("Select-all cleanup changed the synthetic score file")
                 report["cleanup_select_all_preserved_config_score"] = True
+                if not page.evaluate("LR2Storage.exists('LR2files/Theme/LR2/Select/select.csv')"):
+                    raise RuntimeError("Select-all cleanup removed the stock LR2 skin")
+                if not page.evaluate("LR2Storage.exists('LR2files/Sound/lr2/decide.wav')"):
+                    raise RuntimeError("Select-all cleanup removed the stock LR2 sound set")
+                for soundset in ("lr2.lr2ss", "lr2-alt.lr2ss"):
+                    path = "LR2files/Sound/" + soundset
+                    if not page.evaluate("path => LR2Storage.exists(path)", path):
+                        raise RuntimeError("Select-all cleanup removed a stock Beta 3 sound-set descriptor: " + soundset)
                 page.get_by_role("button", name="Close").click()
                 page.reload()
-                page.wait_for_selector("#boot-import", state="visible", timeout=30000)
-                report["cleanup_returns_to_install_import"] = True
+                page.wait_for_selector("#boot-start", state="visible", timeout=30000)
+                report["cleanup_kept_default_assets_and_start"] = True
                 report["stage"] = "launcher screenshot"
                 page.screenshot(path=args.out / "launcher.png", full_page=True)
-                report["launcher_import_visible"] = page.locator("#boot-import").is_visible()
+                page.locator("#btn-files").click()
+                report["launcher_import_visible"] = page.locator("#files-archive").is_visible()
                 if not report["launcher_import_visible"]:
-                    raise RuntimeError("local archive import action is not visible")
+                    raise RuntimeError("local archive import action is not accessible from the launcher")
                 if errors:
                     raise RuntimeError("browser page errors: " + " | ".join(errors))
                 report["pass"] = True
