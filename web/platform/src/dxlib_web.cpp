@@ -763,7 +763,7 @@ void DrawGraphRect(Graph& g, float x1, float y1, float x2, float y2, int transFl
     RefreshMovieGraph(g);
     if (!g.tex || g.vw <= 0 || g.vh <= 0) return;
     static int fixtureBgaDraws = 0;
-    if (fixtureBgaDraws < 4 && g.vw == 256 && g.vh == 256 && x1 >= 600 && x1 <= 680 && y1 >= 150 && y1 <= 200) {
+    if (fixtureBgaDraws < 4 && g.vw == 256 && g.vh == 256 && x1 >= 300 && x1 <= 340 && y1 >= 100 && y1 <= 140) {
         fprintf(stderr, "[bga-fixture] dxlib draw tex=%u dst=%g,%g,%g,%g key=%d,%d,%d enabled=%d transFlag=%d gTrans=%d blend=%d alpha=%d\n",
                 g.tex, x1, y1, x2-x1, y2-y1, g.transKey.red, g.transKey.green, g.transKey.blue,
                 int(g.transKey.enabled), transFlag, g_transEnabled, blendMode, blendParam);
