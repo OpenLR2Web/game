@@ -1512,11 +1512,16 @@ int main(int argc, char** argv) {
 					int layer1w = 0, layer1h = 0, layer2w = 0, layer2h = 0;
 					if (0 <= gs.gameplay.bgaLayer1 && gs.gameplay.bgaLayer1 < SLOTS) GetGraphSize(gs.gameplay.bgaHandle[gs.gameplay.bgaLayer1], &layer1w, &layer1h);
 					if (0 <= gs.gameplay.bgaLayer2 && gs.gameplay.bgaLayer2 < SLOTS) GetGraphSize(gs.gameplay.bgaHandle[gs.gameplay.bgaLayer2], &layer2w, &layer2h);
-					ErrorLogFmtAdd("[bga-fixture] draw layers=%d/%d handles=%d/%d sizes=%dx%d/%dx%d dst=%g,%g,%g,%g\n",
+					ErrorLogFmtAdd("[bga-fixture] draw layers=%d/%d handles=%d/%d sizes=%dx%d/%dx%d src=%d dstSize=%d dstCount=%d opts=%d/%d/%d dst=%g,%g,%g,%g\n",
 						gs.gameplay.bgaLayer1, gs.gameplay.bgaLayer2,
 						(0 <= gs.gameplay.bgaLayer1 && gs.gameplay.bgaLayer1 < SLOTS) ? gs.gameplay.bgaHandle[gs.gameplay.bgaLayer1] : -1,
 						(0 <= gs.gameplay.bgaLayer2 && gs.gameplay.bgaLayer2 < SLOTS) ? gs.gameplay.bgaHandle[gs.gameplay.bgaLayer2] : -1,
 						layer1w, layer1h, layer2w, layer2h,
+						gs.skstruct.otherObject[4].srcSize, gs.skstruct.otherObject[4].dstSize,
+						gs.skstruct.otherObject[4].dstSize > 0 ? gs.skstruct.otherObject[4].dst[0].dstCount : 0,
+						gs.skstruct.otherObject[4].dstSize > 0 ? gs.skstruct.otherObject[4].dst[0].opt1 : -1,
+						gs.skstruct.otherObject[4].dstSize > 0 ? gs.skstruct.otherObject[4].dst[0].opt2 : -1,
+						gs.skstruct.otherObject[4].dstSize > 0 ? gs.skstruct.otherObject[4].dst[0].opt3 : -1,
 						gs.skstruct.otherObject[4].dstSize > 0 && gs.skstruct.otherObject[4].dst[0].dstCount > 0 && gs.skstruct.otherObject[4].dst[0].draw ? gs.skstruct.otherObject[4].dst[0].draw->x : 0.0,
 						gs.skstruct.otherObject[4].dstSize > 0 && gs.skstruct.otherObject[4].dst[0].dstCount > 0 && gs.skstruct.otherObject[4].dst[0].draw ? gs.skstruct.otherObject[4].dst[0].draw->y : 0.0,
 						gs.skstruct.otherObject[4].dstSize > 0 && gs.skstruct.otherObject[4].dst[0].dstCount > 0 && gs.skstruct.otherObject[4].dst[0].draw ? gs.skstruct.otherObject[4].dst[0].draw->w : 0.0,

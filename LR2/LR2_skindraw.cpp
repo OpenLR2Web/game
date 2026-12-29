@@ -432,6 +432,8 @@ int AddDrawingBuffer_Gauge(DrawingBuf *drb, SRCstruct *src, DSTstruct *dst, Time
 }
 
 int AddDrawingBuffer_BGA(DrawingBuf *drb, SRCstruct */*src*/, DSTstruct *dst, Timer *T, int grHandle, char flag) {
+	static bool fixtureBaseLogged = false;
+	static bool fixtureOverlayLogged = false;
 	DSTdraw tDstd;
 	int x, y;
 
@@ -451,7 +453,17 @@ int AddDrawingBuffer_BGA(DrawingBuf *drb, SRCstruct */*src*/, DSTstruct *dst, Ti
 	
 	tDstd.isDrawBackbox = flag;
 
-	if (tDstd.time != -1 && grHandle != -1) AddDrawingBuffer(drb, grHandle, &tDstd);
+	int added = 0;
+	if (tDstd.time != -1 && grHandle != -1) added = AddDrawingBuffer(drb, grHandle, &tDstd);
+	if (dst->draw->x == 320.0f && dst->draw->y == 120.0f && dst->draw->w == 240.0f && dst->draw->h == 240.0f) {
+		bool& logged = flag ? fixtureBaseLogged : fixtureOverlayLogged;
+		if (!logged) {
+			ErrorLogFmtAdd("[bga-fixture] queued handle=%d flag=%d added=%d drawxywh=%g,%g,%g,%g sort=%d time=%d backbox=%d transkey=%d\n",
+				grHandle, int(flag), added, tDstd.x, tDstd.y, tDstd.w, tDstd.h, tDstd.sortID, tDstd.time, int(tDstd.isDrawBackbox),
+				GetTransColor(nullptr, nullptr, nullptr));
+			logged = true;
+		}
+	}
 
 	return 1;
 }
