@@ -75,6 +75,10 @@ static int legacy_mpeg_copy_frame(plm_frame_t *frame)
 {
     if (!frame || !g_rgba || g_width < 1) return 0;
     plm_frame_to_rgba(frame, g_rgba, g_width * 4);
+    /* pl_mpeg's RGBA converter writes RGB channels only. Initialize alpha so
+       uninitialized heap bytes cannot make the native WebGL BGA transparent. */
+    const size_t pixel_count = (size_t)g_width * (size_t)g_height;
+    for (size_t pixel = 0; pixel < pixel_count; ++pixel) g_rgba[pixel * 4u + 3u] = 255;
     return 1;
 }
 

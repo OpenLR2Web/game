@@ -224,16 +224,17 @@ def verify_movie_orientation(page, args, result):
     fractions = ((.12, .12), (.88, .12), (.12, .88), (.88, .88))
     decoded_samples = [source_sample(x, y) for x, y in fractions]
     texture_samples = (live.get("textureSamples") or {}).get("samples") or []
+    texture_rgb_samples = [sample[:3] for sample in texture_samples]
     # Stay away from the skin geometry's center and sample corresponding points
     # in all four asymmetric quadrants of the centered 640x480 presentation.
     direct_error = [sum(abs(a-b) for a, b in zip(src, out)) for src, out in zip(decoded_samples, rendered)]
     flipped_reference = decoded_samples[2:] + decoded_samples[:2]
     vertical_flip_error = [sum(abs(a-b) for a, b in zip(src, out)) for src, out in zip(flipped_reference, rendered)]
     texture_direct_error = ([sum(abs(a-b) for a, b in zip(src, out))
-                             for src, out in zip(decoded_samples, texture_samples)]
+                             for src, out in zip(decoded_samples, texture_rgb_samples)]
                             if len(texture_samples) == 4 else None)
     texture_flipped_error = ([sum(abs(a-b) for a, b in zip(src, out))
-                              for src, out in zip(flipped_reference, texture_samples)]
+                              for src, out in zip(flipped_reference, texture_rgb_samples)]
                              if len(texture_samples) == 4 else None)
     mime = "video/mpeg" if args.movie_orientation == "mpeg1" else "video/x-ms-asf"
     report = {
@@ -245,6 +246,7 @@ def verify_movie_orientation(page, args, result):
         "vertical_flip_sample_rgb_l1_error": vertical_flip_error,
         "uploaded_texture_direct_sample_rgb_l1_error": texture_direct_error,
         "uploaded_texture_vertical_flip_sample_rgb_l1_error": texture_flipped_error,
+        "uploaded_texture_alpha_samples": [sample[3] for sample in texture_samples if len(sample) == 4],
         "canvas_screenshot": [shot.width, shot.height], "movie_mime": trace["mime"],
         "frame_uploads": live["uploaded"], "canvas_bga_sample_grid": screenshot_grid,
         "uploaded_texture_samples": live["textureSamples"],
@@ -261,6 +263,9 @@ def verify_movie_orientation(page, args, result):
     require(texture_direct_error is not None and max(texture_direct_error) < 120 and
             texture_flipped_error is not None and min(texture_flipped_error) > 120,
             f"uploaded movie texture did not preserve the independent frame's top/bottom orientation: {report}")
+    require(len(report["uploaded_texture_alpha_samples"]) == 4 and
+            min(report["uploaded_texture_alpha_samples"]) >= 240,
+            f"uploaded movie texture did not carry opaque RGBA pixels: {report}")
     require(max(direct_error) < 135,
             f"native presented image differs from decoded frame: {report}")
 
@@ -1020,7 +1025,7 @@ def run(page, url, archive):
                   if (complete) for (const [fx,fy] of points) {
                     const pixel = new Uint8Array(4);
                     gl.readPixels(Math.floor(fx*w), Math.floor((1-fy)*h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-                    samples.push(Array.from(pixel).slice(0,3));
+                    samples.push(Array.from(pixel));
                   }
                   record.textureSamples = {complete, width:w, height:h, points, samples};
                   gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
