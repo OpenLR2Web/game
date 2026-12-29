@@ -49,3 +49,11 @@ The `main` branch contains the browser source and follows `GOMazk/OpenLR2` for e
 - OpenLR2 also uses DxLib, FMOD, SQLite, tinyxml, and md5-c. See upstream notices and vendored license files for their terms.
 
 OpenLR2 uses the LR2 score database format. Back up score data before importing an existing library or restoring a profile.
+
+## Browser release notes
+
+Automatic chart preview is off for new profiles. Existing preview preferences are preserved. When preview is enabled, a large chart can still pause the song wheel until parsing finishes, and the preview canvas may flash dark during parsing. Pressing a key during that work is received by the browser, but the native wheel may not change selection until parsing returns. Turn preview off in Advanced settings if this behavior is disruptive.
+
+Firefox pacing depends on the device and runner. In one diagnostic, steady song-select rAF gaps were about 17 ms on Linux and about 97 ms on a macOS 10.15 runner. These measurements are not a guarantee for other Macs or Firefox installations.
+
+The browser port classifies legacy movie file paths, but decoding coverage for MPEG-2 Program Stream, WMV9, and VC-1 has not been verified. Do not assume those codecs play correctly.
