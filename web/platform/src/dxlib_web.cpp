@@ -2047,6 +2047,10 @@ int LoadGraph(const char* FileName, int NotUse3DFlag)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         movie.tex = tex; movie.ownTex = true; movie.movieToken = token;
+        // Movie frames enter WebGL with UNPACK_FLIP_Y_WEBGL enabled in the
+        // browser bridge. Sample those top-down pixels like an FBO-backed
+        // graph so the native BGA quad does not invert the displayed video.
+        movie.flipV = true;
         movie.transKey = CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
         movie.texW = movie.vw = 1; movie.texH = movie.vh = 1;
         const int handle = g_nextGraphHandle++;
