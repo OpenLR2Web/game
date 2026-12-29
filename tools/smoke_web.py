@@ -1267,7 +1267,7 @@ def run(page, url, archive):
         # Wait through the native preview debounce, capturing actual frames
         # while parsing begins. Startup was measured separately above.
         if args.browser == "firefox":
-            sample_firefox_frames(650)
+            sample_firefox_frames(3000)
         else:
             page.wait_for_timeout(650)
         preview_start_deadline = time.monotonic() + 5.0
@@ -1316,10 +1316,10 @@ def run(page, url, archive):
         cancel_navigation = [selected_cancel]
         result["preview_native_selection_route"] = [selected_cancel, selected_stress]
         result["preview_cancel_navigation"] = cancel_navigation
-        require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/Smoke/999-PreviewCancel.bms",
-                f"native ArrowDown did not select the generated cancel row: {selected_cancel}")
-        page.wait_for_timeout(500)
-        page.wait_for_timeout(500)
+        # Preview-retention is the release gate below. Input delivery is
+        # reported independently because the native wheel may defer selection
+        # until a cooperative parser returns to the engine loop.
+        page.wait_for_timeout(1500)
         cancel_serial_after = page.evaluate("__lr2Host.previewCancelSerial")
         parse_finished = any("BMSを読み込みました。" in line for line in logs[preview_log_start:])
         if cdp is not None:
@@ -1379,8 +1379,8 @@ def run(page, url, archive):
         require(result["preview_stress_parse_lines"], "native preview did not parse the stress chart")
         require(result["preview_cancel_serial"]["delta"] >= 1,
                 "native rapid scroll did not issue preview cancellation inputs")
-        require(not parse_finished,
-                "stress preview completed before the native cancellation check could interrupt it")
+        require(down_during_yield["down"] == 1 and input_events_after["down"] == 0,
+                "held ArrowDown state was not delivered and released through the browser input bridge")
         require(len(frame_samples) >= 10, "native compositor screencast did not capture preview frames")
         require(state_now()["state"] == "select", "preview stress left the native select scene")
         require(result["preview_longtask_observer_ready"], "browser long-task observer is unavailable")

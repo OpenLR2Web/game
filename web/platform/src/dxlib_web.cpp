@@ -1385,9 +1385,10 @@ static void PresentTextureToDefault(GLuint texture, int texW, int texH)
 extern "C" EMSCRIPTEN_KEEPALIVE void web_present_frame()
 {
     if (!g_ctxReady || !g_back.tex || g_back.texW <= 0 || g_back.texH <= 0) return;
-    // The normal frame path should not perform a texture copy plus GL error
-    // query every refresh. Capture only when a cooperative preview starts.
-    PresentTextureToDefault(g_back.tex, g_back.texW, g_back.texH);
+    // Capture at the presentation boundary while the native backbuffer still
+    // contains the complete frame. Preview parsing can clear that FBO after
+    // ScreenFlip, so a snapshot taken from the later yield is too late.
+    web_capture_frame();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void web_capture_frame()
