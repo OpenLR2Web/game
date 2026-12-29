@@ -1109,6 +1109,10 @@ def run(page, url, archive):
           const openlr2 = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
           const values = LR2LauncherSettings.readValues(config, openlr2);
           values.jukeboxPaths = 'LR2files/BMS/';
+          // The synthetic stress rows are classified as native 7-key BMS.
+          // Keep the wheel filter aligned with that mode so the real native
+          // list can expose them alongside the Smoke folder.
+          values['select.key'] = '2';
           values['select.preview'] = '1';
           const next = LR2LauncherSettings.applyValues(config, openlr2, values);
           LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage, next);
@@ -1162,11 +1166,11 @@ def run(page, url, archive):
           const config = decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml'));
           const openlr2 = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
           const values = LR2LauncherSettings.readValues(config, openlr2);
-          return {paths: LR2LauncherSettings.readPaths(config, false), preview: values['select.preview']};
+          return {paths: LR2LauncherSettings.readPaths(config, false), keyFilter: values['select.key'], preview: values['select.preview']};
         }""")
         result["preview_stress_config"] = stress_config
-        require(stress_config["paths"] == ["LR2files/BMS/"] and stress_config["preview"] == "1",
-                "isolated preview root or explicit preview-on setting was not persisted")
+        require(stress_config["paths"] == ["LR2files/BMS/"] and stress_config["keyFilter"] == "2" and stress_config["preview"] == "1",
+                "isolated preview root, native 7-key filter, or explicit preview-on setting was not persisted")
         page.wait_for_timeout(700)
         page.keyboard.press("Enter", delay=450)
         page.wait_for_timeout(800)
