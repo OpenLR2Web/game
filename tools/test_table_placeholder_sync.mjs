@@ -45,7 +45,7 @@ context.globalThis = context;
 vm.runInContext(source, context, { filename: 'tables.js' });
 const generated = await context.LR2Tables.syncTableFolders();
 assert.ok(generated >= 1);
-const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_1000_synthetic';
+const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL/OPENLR2_TABLE_1000_synthetic';
 const folder = new TextDecoder().decode(files.get(tableDir + '/LEVEL_000.lr2folder'));
 assert.match(new TextDecoder().decode(files.get(tableDir + '/folderinfo.txt')), /Synthetic silent fixture/);
 assert.match(folder, new RegExp(installed));

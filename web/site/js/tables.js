@@ -14,8 +14,26 @@
   const TABLES_DIR = 'LR2files/CustomFolder/TABLES';
   const CATALOG_URL = 'https://openlr2web.github.io/tables/catalog.json';
   const CATALOG_ROOT = 'https://openlr2web.github.io';
-  const CATALOG_VERSION = 2;
+  const CATALOG_VERSION = 3;
   const DEFAULT_CATALOG_IDS = ['table-33', 'new-generation'];
+  // Explicit IDs are taken from the published OpenLR2Web table catalog. Keep
+  // this list curated: the rest of the catalog remains opt-in under Additional.
+  const PRIMARY_GROUPS = [
+    { name: 'Starter', ids: ['table-33', 'new-generation'] },
+    { name: 'Insane', ids: ['satellite', 'bms-7', 'new-generation-2'] },
+    { name: 'Overjoy', ids: ['stella', 'overjoy'] },
+    { name: 'DP', ids: ['dp-satellite', 'dp-stella', 'table-77', 'dp-3', 'dp-overjoy'] },
+    { name: 'Gimmick', ids: ['luminous', 'ln', 'scramble', '3rd', '16'] },
+    { name: 'Others', ids: ['3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13'],
+      unavailable: ['5KEYS AERY', 'Stella Uploader (Full)'] },
+    { name: 'PMS', ids: ['pms-7'] },
+  ];
+  const PRIMARY_IDS = new Set(PRIMARY_GROUPS.flatMap(group => group.ids));
+  const PRIMARY_UNAVAILABLE = {
+    '5KEYS AERY': 'No exact matching entry in the public catalog; the separate “Aery” entry was not substituted.',
+    'Stella Uploader (Full)': 'No exact matching entry in the public catalog; Date and Level entries were not substituted.',
+  };
+  const UNSUPPORTED_DISCLAIMER = 'GingerRush does not fully support these tables. Some charts may not be downloadable.';
   const EASY_NAMES = {
     'table-33': 'Normal 1',
     'bms-7': 'Insane 1',
@@ -523,12 +541,11 @@
   function enabledCatalogIds() {
     const manifest = loadManifest();
     if (!Array.isArray(manifest.enabledCatalogIds)) {
-      // Previous versions automatically cached every General table and an
-      // unrelated Personal table. Migrate that automatic set to the two
-      // requested defaults while leaving user-imported tables untouched.
-      manifest.enabledCatalogIds = DEFAULT_CATALOG_IDS.slice();
-      manifest.catalogSelectionVersion = 1;
-      manifest.tables = manifest.tables.filter(t => !t.catalogId || DEFAULT_CATALOG_IDS.includes(t.catalogId));
+      // Preserve any catalog entries already present in a legacy manifest.
+      // The defaults apply only when there is no prior selection to recover.
+      const cachedIds = manifest.tables.filter(t => t.catalogId).map(t => String(t.catalogId));
+      manifest.enabledCatalogIds = cachedIds.length ? Array.from(new Set(cachedIds)) : DEFAULT_CATALOG_IDS.slice();
+      manifest.catalogSelectionVersion = 2;
       saveManifest();
     }
     return new Set(manifest.enabledCatalogIds.map(String));
@@ -727,6 +744,17 @@
     ].join('\r\n');
   }
 
+  function writeFolderInfo(path, title, info) {
+    storage().mkdirp(path);
+    const text = ['#TITLE ' + sanitizeLine(title, 120), '#INFORMATION_A ' + sanitizeLine(info || '', 120),
+      '#INFORMATION_B OpenLR2 difficulty tables', ''].join('\r\n');
+    storage().writeFileAtomic(path + '/folderinfo.txt', encodeCp932(text));
+  }
+
+  function primaryGroupFor(id) {
+    return PRIMARY_GROUPS.find(group => group.ids.includes(String(id))) || null;
+  }
+
   async function syncTableFolders(onProgress) {
     const m = loadManifest();
     const charts = await ensureCharts(false, onProgress);
@@ -748,19 +776,24 @@
     };
     let generated = 0;
     const placeholders = new Map();
+    const primaryRoot = TABLES_DIR + '/OPENLR2_TABLE_000_PRIMARY';
+    const additionalRoot = TABLES_DIR + '/OPENLR2_TABLE_999_ADDITIONAL';
+    writeFolderInfo(primaryRoot, 'Supported tables', 'GingerRush primary list');
+    writeFolderInfo(additionalRoot, 'Additional tables', 'Optional catalog tables');
+    const groupPaths = new Map();
+    PRIMARY_GROUPS.forEach((group, index) => {
+      const path = primaryRoot + '/OPENLR2_TABLE_' + String(index).padStart(3, '0') + '_' + group.name;
+      groupPaths.set(group.name, path);
+      writeFolderInfo(path, group.name, '');
+    });
     for (let tableIndex = 0; tableIndex < m.tables.length; tableIndex++) {
       const table = m.tables[tableIndex];
       const order = Number.isInteger(table.catalogOrder) ? table.catalogOrder : (1000 + tableIndex);
+      const group = table.catalogId && primaryGroupFor(table.catalogId);
+      const parent = group ? groupPaths.get(group.name) : additionalRoot;
       const folderName = 'OPENLR2_TABLE_' + String(order).padStart(3, '0') + '_' + String(table.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
-      const tableDir = TABLES_DIR + '/' + folderName;
-      storage().mkdirp(tableDir);
-      const folderInfo = [
-        '#TITLE ' + sanitizeLine(tableDisplayName(table), 120),
-        '#INFORMATION_A ' + sanitizeLine(table.symbol || '', 120),
-        '#INFORMATION_B OpenLR2 difficulty table',
-        '',
-      ].join('\r\n');
-      storage().writeFileAtomic(tableDir + '/folderinfo.txt', encodeCp932(folderInfo));
+      const tableDir = parent + '/' + folderName;
+      writeFolderInfo(tableDir, tableDisplayName(table), table.symbol || '');
       let levelIdx = 0;
       for (const lv of orderedLevels(table)) {
         const hashes = new Set();
@@ -1008,7 +1041,7 @@
 
   function renderCatalogTab(container) {
     const intro = document.createElement('p');
-    intro.textContent = 'Choose which public difficulty tables appear in the native song wheel. Only checked tables load their metadata. Your imported tables and local songs stay in your library when you uncheck a table.';
+    intro.textContent = 'Choose which tables appear in the native song wheel. Normal 1 and Normal 2 are enabled for new players; other tables stay opt-in. Only checked tables load their metadata. Existing selections and imported tables are preserved.';
     container.appendChild(intro);
     const search = document.createElement('input');
     search.type = 'search';
@@ -1043,7 +1076,23 @@
       const enabled = enabledCatalogIds();
       list.innerHTML = '';
       rows = [];
-      for (const item of catalog.tables.filter(t => t && t.id && t.name)) {
+      const byId = new Map(catalog.tables.filter(t => t && t.id && t.name).map(item => [String(item.id), item]));
+      const supported = document.createElement('section');
+      const supportedTitle = document.createElement('h3');
+      supportedTitle.textContent = 'GingerRush primary tables';
+      supported.appendChild(supportedTitle);
+      list.appendChild(supported);
+      const additional = document.createElement('details');
+      additional.className = 'table-additional';
+      const additionalSummary = document.createElement('summary');
+      additionalSummary.textContent = 'Additional tables';
+      additional.appendChild(additionalSummary);
+      const disclaimer = document.createElement('p');
+      disclaimer.className = 'note';
+      disclaimer.textContent = UNSUPPORTED_DISCLAIMER;
+      additional.appendChild(disclaimer);
+      list.appendChild(additional);
+      function appendItem(item, parent, category) {
         const row = document.createElement('label');
         row.className = 'table-catalog-item';
         row.style.display = 'flex';
@@ -1063,13 +1112,13 @@
         text.appendChild(title);
         const details = document.createElement('div');
         details.className = 'note';
-        details.textContent = String(item.classification || 'Unclassified') + ' · ' +
+        details.textContent = String(category || item.classification || 'Unclassified') + ' · ' +
           String(item.category || 'Unknown mode') + ' · ' +
           (item.status === 'available' ? 'Available' : (item.status || 'Status unknown'));
         text.appendChild(details);
         row.appendChild(check);
         row.appendChild(text);
-        list.appendChild(row);
+        parent.appendChild(row);
         rows.push({ el: row, search: (catalogDisplayName(item) + ' ' + item.classification + ' ' + item.category + ' ' + item.id).toLocaleLowerCase() });
         check.addEventListener('change', async function () {
           if (T.busy) { check.checked = !check.checked; return; }
@@ -1094,8 +1143,33 @@
           }
         });
       }
+      for (const group of PRIMARY_GROUPS) {
+        const heading = document.createElement('h4');
+        heading.textContent = group.name;
+        supported.appendChild(heading);
+        if (group.name === 'PMS') {
+          const note = document.createElement('p');
+          note.className = 'note';
+          note.textContent = 'Catalog identity pms-7 is labeled “発狂PMS難易度” (without “表”); the catalog entry is shown under its canonical name.';
+          supported.appendChild(note);
+        }
+        for (const id of group.ids) {
+          const item = byId.get(id);
+          if (item) appendItem(item, supported, group.name);
+        }
+        for (const name of group.unavailable || []) {
+          const p = document.createElement('p');
+          p.className = 'note';
+          p.textContent = name + ' — unavailable: ' + PRIMARY_UNAVAILABLE[name];
+          supported.appendChild(p);
+          rows.push({ el: p, search: (name + ' ' + group.name).toLocaleLowerCase() });
+        }
+      }
+      for (const item of catalog.tables.filter(t => t && t.id && t.name && !PRIMARY_IDS.has(String(t.id)))) {
+        appendItem(item, additional, 'Additional');
+      }
       status.className = 'note';
-      status.textContent = catalog.tables.length + ' public table entries. Unchecked tables do not download their header or chart metadata.';
+      status.textContent = 'Primary list: ' + (PRIMARY_IDS.size + Object.keys(PRIMARY_UNAVAILABLE).length) + ' requested entries (' + PRIMARY_IDS.size + ' exact catalog matches, ' + Object.keys(PRIMARY_UNAVAILABLE).length + ' unavailable). Additional catalog entries: ' + catalog.tables.filter(t => t && t.id && !PRIMARY_IDS.has(String(t.id))).length + '. Unchecked tables do not download metadata.';
       search.dispatchEvent(new Event('input'));
     }).catch(function (e) {
       status.className = 'error';
@@ -1577,6 +1651,9 @@
     ensureCatalogTables,
     setCatalogTableEnabled,
     enabledCatalogIds: function () { return Array.from(enabledCatalogIds()); },
+    primaryCatalogGroups: function () { return PRIMARY_GROUPS.map(group => ({ name: group.name, ids: group.ids.slice() })); },
+    primaryUnavailable: function () { return JSON.parse(JSON.stringify(PRIMARY_UNAVAILABLE)); },
+    additionalDisclaimer: UNSUPPORTED_DISCLAIMER,
     catalogDisplayName,
     tableDisplayName,
     orderedLevels,

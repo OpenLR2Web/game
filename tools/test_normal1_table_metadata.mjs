@@ -55,7 +55,7 @@ const installed = makeApi({ version:1, catalogVersion:2, enabledCatalogIds:['tab
 const files = installed.files;
 
 assert.equal(await installed.api.syncTableFolders(), 14, 'all native level folders are emitted');
-const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_table-33';
+const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_000_table-33';
 const folderFiles = Array.from(files.keys()).filter(p => p.startsWith(tableDir + '/LEVEL_')).sort();
 assert.equal(folderFiles.length, 14);
 for (let index = 0; index < folderFiles.length; index++) {

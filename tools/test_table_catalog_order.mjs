@@ -91,22 +91,38 @@ assert.equal(requests.length, 4, 'only header and data for the two defaults are 
 assert.equal(requests.some(u => u.includes('/bms-7/')), false);
 assert.equal(requests.some(u => u.includes('/new-generation-2/')), false);
 assert.equal(requests.some(u => u.includes('/table-53/')), false);
-assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_table-33/folderinfo.txt'));
-assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/folderinfo.txt'));
+assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_000_table-33/folderinfo.txt'));
+assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_002_new-generation/folderinfo.txt'));
+const groups = api.primaryCatalogGroups();
+const primaryIds = groups.flatMap(g => g.ids);
+assert.equal(primaryIds.length, 26, '26 requested entries have exact public catalog IDs');
+assert.equal(new Set(primaryIds).size, 26, 'primary catalog IDs have no duplicates');
+assert.deepEqual(Array.from(groups, g => [g.name, ...g.ids]), [
+  ['Starter', 'table-33', 'new-generation'],
+  ['Insane', 'satellite', 'bms-7', 'new-generation-2'],
+  ['Overjoy', 'stella', 'overjoy'],
+  ['DP', 'dp-satellite', 'dp-stella', 'table-77', 'dp-3', 'dp-overjoy'],
+  ['Gimmick', 'luminous', 'ln', 'scramble', '3rd', '16'],
+  ['Others', '3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13'],
+  ['PMS', 'pms-7'],
+]);
+assert.deepEqual(Object.keys(api.primaryUnavailable()), ['5KEYS AERY', 'Stella Uploader (Full)']);
+assert.deepEqual(Array.from(groups, g => g.name), ['Starter', 'Insane', 'Overjoy', 'DP', 'Gimmick', 'Others', 'PMS']);
+assert.equal(api.additionalDisclaimer, 'GingerRush does not fully support these tables. Some charts may not be downloadable.');
 assert.equal(api.catalogDisplayName(entries[2]), '[▽] NEW GENERATION 通常難易度表 (Normal 2)');
 assert.equal(api.catalogDisplayName(entries[1]), '[★] 発狂BMS難易度表 (Insane 1)');
 api.manifest.tables.push({ id: 'manual-local-table', name: 'Imported table', symbol: 'L', levels: [], courses: [] });
 api.saveManifest();
 
 const table = api.manifest.tables.find(t => t.catalogId === 'new-generation');
-const sorted = api.orderedLevels(table).map(level => api.nativeLevelName(table, level));
+const sorted = Array.from(api.orderedLevels(table), level => api.nativeLevelName(table, level));
 assert.deepEqual(Array.from(sorted), ['▽-2', '▽1', '▽2', '▽7', '▽10', '▽3-5', '▽★']);
 assert.equal(api.nativeLevelName(table, {name:'▽7'}), '▽7');
 assert.equal(api.nativeNumericLevel('▽-2'), -2);
 assert.equal(api.nativeNumericLevel('3-5'), 3);
 assert.equal(api.nativeNumericLevel('Extra'), 0);
 const levelFiles = Array.from(files.keys())
-  .filter(p => p.startsWith('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_002_new-generation/LEVEL_'))
+  .filter(p => p.startsWith('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_002_new-generation/LEVEL_'))
   .sort();
 const titles = levelFiles.map(p => new TextDecoder().decode(files.get(p)).match(/^#TITLE (.+)$/m)[1]);
 assert.deepEqual(titles, ['▽-2', '▽1', '▽2', '▽7', '▽10', '▽3-5', '▽★']);
@@ -124,7 +140,7 @@ assert.deepEqual(Array.from(mixedOrder, x => api.nativeLevelName({symbol:'▽'},
 await api.setCatalogTableEnabled('bms-7', true, undefined, catalog);
 assert.ok(api.enabledCatalogIds().includes('bms-7'));
 assert.equal(requests.filter(u => u.includes('/bms-7/')).length, 2, 'opt-in fetches only the selected table JSON');
-assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_001_bms-7/folderinfo.txt'));
+assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_001_Insane/OPENLR2_TABLE_001_bms-7/folderinfo.txt'));
 catalog.tables.find(x => x.id === 'bms-7').displayName = '[★] 発狂BMS難易度表 (Insane 1 revised)';
 await api.ensureCatalogTables(undefined, catalog);
 assert.equal(api.manifest.tables.find(x => x.catalogId === 'bms-7').catalogDisplayName,
@@ -132,7 +148,7 @@ assert.equal(api.manifest.tables.find(x => x.catalogId === 'bms-7').catalogDispl
 const localSongAndScore = Array.from(files.get('LR2files/Database/Score/player.db'));
 await api.setCatalogTableEnabled('bms-7', false, undefined, catalog);
 assert.ok(!api.enabledCatalogIds().includes('bms-7'));
-assert.equal(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_001_bms-7/folderinfo.txt'), false);
+assert.equal(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_001_Insane/OPENLR2_TABLE_001_bms-7/folderinfo.txt'), false);
 assert.deepEqual(Array.from(files.get('LR2files/Database/Score/player.db')), localSongAndScore);
 assert.ok(api.manifest.tables.some(t => t.id === 'manual-local-table'));
 assert.deepEqual(Array.from(files.get('LR2files/BMS/local-silent.bms')), [1, 2, 3]);
@@ -141,16 +157,15 @@ const reloaded = loadApi();
 assert.deepEqual(Array.from(reloaded.enabledCatalogIds()), ['table-33', 'new-generation']);
 assert.ok(reloaded.manifest.tables.some(t => t.id === 'manual-local-table'));
 
-// A pre-checkbox v1.0.53 profile had automatically installed every General
-// table plus Personal table-53. Migration narrows that automatic set to the
-// two requested defaults and retains user-imported entries.
+// Legacy selections are recovered from existing catalog rows and preserved;
+// new profiles alone receive only the two defaults.
 files.set('LR2files/CustomFolder/OPENLR2_TABLES.json', new TextEncoder().encode(JSON.stringify({
   version: 1,
   tables: ids.map(id => ({ id, catalogId: id, name: identities[id][0], symbol: identities[id][1], levels: [] }))
     .concat([{ id: 'preexisting-manual', name: 'My local table', levels: [] }]),
 })));
 const migrated = loadApi();
-assert.deepEqual(Array.from(migrated.enabledCatalogIds()), ['table-33', 'new-generation']);
+assert.deepEqual(new Set(Array.from(migrated.enabledCatalogIds())), new Set(ids));
 assert.deepEqual(Array.from(migrated.manifest.tables.map(t => t.catalogId || t.id)),
-  ['table-33', 'new-generation', 'preexisting-manual']);
+  [...ids, 'preexisting-manual']);
 console.log('catalog defaults, migration, opt-in persistence, lazy metadata, native labels/order, and safe removal: synthetic checks passed');
