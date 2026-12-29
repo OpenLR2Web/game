@@ -772,18 +772,18 @@ def run(page, url, archive):
     # the two smoke charts; its numeric title also sorts first in title order.
     for mode in [5, 7]:
         chart_lines = [
-            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", f"#BPM {240 if mode == 5 else 60}",
+            f"#PLAYER 1", f"#TITLE CloudSmoke{mode}", f"#BPM {120 if mode == 5 else 60}",
             "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
         ]
         if mode == 5:
             chart_lines.extend([
                 "#BMP01 bga-base.bmp", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
-                "#00104:01", "#00107:02", "#00206:03",
+                "#00004:01", "#00007:02", "#01006:03",
             ])
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
-        first_note_measure = 3 if mode == 5 else 1
-        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(first_note_measure, 17))
+        final_note_measure = 33 if mode == 5 else 17
+        chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, final_note_measure))
         # The native mode classifier reads these full BMS channel numbers:
         # channel 15 is 5-key and channel 19 is 7-key.
         chart_lines.append(f"#002{15 if mode == 5 else 19}:0001")
@@ -1280,9 +1280,10 @@ def run(page, url, archive):
             # Sample the real native Scene04/Main BGA draw path. The base is
             # blue and the black-keyed overlay has a centered red square.
             # Pixels outside the patch must stay blue; pixels in it must be red.
-            # BGA events start after the first measure, avoiding the native
-            # timer-zero edge case when Play enters before the first frame.
-            page.wait_for_timeout(1400)
+            # The native count-in precedes measure zero. Wait through it so
+            # the base and layer have reached the actual gameplay compositor.
+            page.wait_for_timeout(8000)
+            result["native_bga_state_after_start"] = json.loads(read(page, "nowstate.json")).get("bga_state")
             bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
             sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]
@@ -1298,7 +1299,7 @@ def run(page, url, archive):
             # The synthetic unplayed lane notes start in measure 1. Let them
             # miss after the poor-slot event, then verify the native poor BGA
             # takes over the same screen region.
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(16000)
             poor_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             poor_pixel = poor_shot.getpixel((int(335 * skin_scale_x * sx), int(135 * skin_scale_y * sy)))
             result["bga_poor_pixel"] = poor_pixel
