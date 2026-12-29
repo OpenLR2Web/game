@@ -68,6 +68,8 @@ parser.add_argument(
 )
 parser.add_argument("--native-table-matrix", type=Path, help="validate published metadata by opening each native wheel level")
 parser.add_argument("--table-first-import", action="store_true", help="resolve and import the first archive without a previous attempt")
+parser.add_argument("--bga-mode", type=int, choices=(1, 3), help="test-only native BGA mode override, applied after fresh-default checks")
+parser.add_argument("--bga-size", type=int, choices=(0, 1), help="test-only native BGA size override, applied after fresh-default checks")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 start = time.monotonic()
@@ -236,6 +238,28 @@ def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defa
     page.get_by_text("Close", exact=True).click()
     page.reload()
     page.wait_for_selector("#boot-start", timeout=30000)
+    # The storage-cleanup scenario above intentionally removes every stored
+    # user skin folder, including this test's generated BrowserFixture. Restore
+    # that isolated synthetic skin after the cleanup assertions so later native
+    # gameplay/BGA tests exercise the requested chart rather than the stock
+    # fallback skin. This mirrors the user's normal post-cleanup re-import flow
+    # and does not change cleanup behavior or preserve user files.
+    with zipfile.ZipFile(args.stock) as fixture_zip:
+        fixture_skins = [
+            (name.removeprefix("BrowserFixtureAssets/"), list(fixture_zip.read(name)))
+            for name in fixture_zip.namelist()
+            if name.startswith("BrowserFixtureAssets/LR2files/Theme/BrowserFixture/")
+            and not name.endswith("/")
+        ]
+    require(fixture_skins, "generated BrowserFixture skin assets are missing from the test archive")
+    page.evaluate("""async (files) => {
+      for (const [path, bytes] of files) {
+        LR2Storage.mkdirp(path.slice(0, path.lastIndexOf('/')));
+        LR2Storage.writeFile(path, new Uint8Array(bytes));
+      }
+      await LR2Storage.persist();
+    }""", fixture_skins)
+    result["synthetic_fixture_restored_after_cleanup"] = len(fixture_skins)
     returning = page.evaluate("""() => {
       const cfg = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
       return {
@@ -259,6 +283,20 @@ def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defa
     if expect_fresh_defaults:
         require(returning["sort"] == "1" and returning["bga"] == "3" and returning["bgaSize"] == "1",
                 "fresh defaults did not survive launcher reload")
+    if args.bga_mode is not None or args.bga_size is not None:
+        require(expect_fresh_defaults, "BGA mode overrides are limited to isolated fresh-profile tests")
+        page.evaluate("""([mode,size]) => {
+          const configPath='LR2files/Config/config.xml';
+          const openPath='LR2files/Config/openlr2-config.xml';
+          const decode=path=>new TextDecoder('shift_jis').decode(LR2Storage.readFile(path));
+          const config=decode(configPath), open=decode(openPath);
+          const values=LR2LauncherSettings.readValues(config, open);
+          if(mode!==null) values.bga=String(mode);
+          if(size!==null) values.bgaSize=String(size);
+          LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage,
+            LR2LauncherSettings.applyValues(config, open, values));
+        }""", [args.bga_mode, args.bga_size])
+        result["bga_test_override"] = {"mode": args.bga_mode, "size": args.bga_size}
 
 
 def read(page, path):

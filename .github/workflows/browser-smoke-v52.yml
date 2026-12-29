@@ -2,7 +2,7 @@ name: Browser build 0.9.0 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09, fix/rc-0.9.3-bga-extend-regression]
   workflow_dispatch:
     inputs:
       focused_bga:
@@ -75,7 +75,7 @@ jobs:
             web/site/openlr2.data
 
   native-bga-visual-reuse:
-    if: (github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
+    if: ((github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' || github.ref == 'refs/heads/fix/rc-0.9.3-bga-extend-regression') && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -89,7 +89,7 @@ jobs:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ inputs.runtime_run_id || '52425292821' }}
+          run-id: ${{ inputs.runtime_run_id || '52530336538' }}
       - name: Assemble reused runtime
         shell: bash
         run: |
@@ -124,7 +124,7 @@ jobs:
           if-no-files-found: warn
 
   native-skin-thumbnail-reuse:
-    if: (github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
+    if: ((github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' || github.ref == 'refs/heads/fix/rc-0.9.3-bga-extend-regression') && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -138,7 +138,7 @@ jobs:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ inputs.runtime_run_id || '52425292821' }}
+          run-id: ${{ inputs.runtime_run_id || '52530336538' }}
       - name: Assemble reused runtime
         shell: bash
         run: |
@@ -173,7 +173,7 @@ jobs:
           if-no-files-found: warn
 
   movie-path-unit:
-    if: (github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
+    if: ((github.ref == 'refs/heads/feature/v0.9-bga-skin-thumbnails' || github.ref == 'refs/heads/fix/rc-0.9.3-bga-extend-regression') && github.event_name == 'push' && contains(github.event.head_commit.message, '[bga-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_bga)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -193,7 +193,7 @@ jobs:
           python -m unittest discover -s tools -p 'test_browser_fixture.py'
 
   wmv-codec-reuse:
-    if: (github.ref == 'refs/heads/feature/wmv8-wmv9' && github.event_name == 'push' && contains(github.event.head_commit.message, '[wmv-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_wmv)
+    if: ((github.ref == 'refs/heads/feature/wmv8-wmv9' || github.ref == 'refs/heads/fix/rc-0.9.3-bga-extend-regression') && github.event_name == 'push' && contains(github.event.head_commit.message, '[wmv-reuse]')) || (github.ref == 'refs/heads/release-candidate-v0.9.3' && github.event_name == 'workflow_dispatch' && inputs.focused_wmv)
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     steps:
@@ -210,7 +210,7 @@ jobs:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ inputs.runtime_run_id || '52516192424' }}
+          run-id: ${{ inputs.runtime_run_id || '52530336538' }}
       - name: Assemble tested runtime
         shell: bash
         run: |
