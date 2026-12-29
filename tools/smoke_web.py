@@ -169,7 +169,7 @@ def verify_movie_orientation(page, args, result):
       const id = t.created[0].id, r = t.records[id];
       return r && r.uploadSuccess > 0 && r.width > 0 && r.height > 0
         ? {id, mime:t.created[0].mime, bytes:t.created[0].bytes} : false;
-    }""", timeout=15000)
+    }""", timeout=15000).json_value()
     movie_id = trace["id"]
     page.evaluate("id => window.__lr2MovieApi.pause(id)", movie_id)
     page.wait_for_timeout(100)
