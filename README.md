@@ -1,6 +1,6 @@
 # OpenLR2 Web
 
-OpenLR2 Web runs the OpenLR2 rhythm game engine in a browser through WebAssembly. The engine is based on [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), a rewrite of Lunatic Rave 2 Beta 3. The browser release is 0.9.0.
+OpenLR2 Web runs the OpenLR2 rhythm game engine in a browser through WebAssembly. The engine is based on [GOMazk/OpenLR2](https://github.com/GOMazk/OpenLR2), a rewrite of Lunatic Rave 2 Beta 3. The browser release is 0.9.1.
 
 ## Play
 
@@ -53,6 +53,8 @@ OpenLR2 uses the LR2 score database format. Back up score data before importing 
 ## Browser release notes
 
 Automatic chart preview is off for new profiles. Existing preview preferences are preserved. When preview is enabled, a large chart can still pause the song wheel until parsing finishes, and the preview canvas may flash dark during parsing. Pressing a key during that work is received by the browser, but the native wheel may not change selection until parsing returns. Turn preview off in Advanced settings if this behavior is disruptive.
+
+The optional GingerRush resolver reports its HTTP status and safe error code in the import dialog. It retries one transient HTTP 502 once; it does not retry provider denials, rate limits, or metadata validation failures. The game opens only validated official Pixeldrain viewer links and never downloads archive bytes through the resolver.
 
 Firefox pacing depends on the device and runner. In one diagnostic, steady song-select rAF gaps were about 17 ms on Linux and about 97 ms on a macOS 10.15 runner. These measurements are not a guarantee for other Macs or Firefox installations.
 
