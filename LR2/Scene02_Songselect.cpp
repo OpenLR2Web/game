@@ -28,6 +28,17 @@ extern "C" void web_await_next_frame(int presentCurrent);
 extern "C" void web_capture_frame();
 extern "C" unsigned int web_preview_input_serial(void);
 
+EM_JS(void, web_preview_selection_diagnostic, (const char* title, const char* path), {
+	if (new URLSearchParams(globalThis.location.search).get('debugpreview') !== '1') return;
+	const host = globalThis.__lr2Host;
+	if (!host) return;
+	host.previewSelectedChart = {
+		title: UTF8ToString(title),
+		path: UTF8ToString(path),
+		at: performance.now(),
+	};
+});
+
 EM_JS(int, web_table_native_start, (const char* hash), {
 	const api = globalThis.LR2GingerRush;
 	if (!api || typeof api.startNativeChart !== 'function') return 0;
@@ -2318,6 +2329,9 @@ int ProcS_Select(game *g_) {
 	g.sSelect.metaSelected.exlevel = cur.exlevel;
 	g.sSelect.metaSelected.difficulty = cur.difficulty;
 	g.sSelect.metaSelected.keymode = cur.keymode;
+#ifdef __EMSCRIPTEN__
+	web_preview_selection_diagnostic(cur.title.c_str(), cur.filepath.c_str());
+#endif
 
 	g.sSelect.levelBarGraph[0] = g.sSelect.levelIndicatorAnimation[0];
 	g.sSelect.levelsOfSong[0] = cur.difficultyLevel[0];

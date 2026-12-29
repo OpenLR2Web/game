@@ -37,6 +37,7 @@ parser.add_argument(
     help="sandboxed Chromium executable (defaults to system chromium)",
 )
 parser.add_argument("--browser", choices=["chromium", "firefox"], default="chromium")
+parser.add_argument("--headed", action="store_true", help="run the browser with a visible window (use xvfb-run on Linux)")
 parser.add_argument(
     "--menu-tests", action="store_true",
     help="click the stock native key-config and skin/sound menu entries and capture their scenes",
@@ -1198,9 +1199,16 @@ def run(page, url, archive):
         # changes the wheel viewport on some skins without selecting the row.
         page.keyboard.press("ArrowDown", delay=120)
         page.wait_for_timeout(400)
+        selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
         page.keyboard.press("ArrowUp", delay=120)
         page.wait_for_timeout(650)
-        route.append(state_now())
+        selected_stress = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+        result["preview_native_selection_route"] = [selected_cancel, selected_stress]
+        require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/Smoke/999-PreviewCancel.bms",
+                f"ArrowDown did not select the generated cancel row: {selected_cancel}")
+        require(selected_stress and selected_stress["path"] == PREVIEW_STRESS_PATH,
+                f"ArrowUp did not return to the generated stress row: {selected_stress}")
+        route.append({"state": state_now()["state"], "selected": selected_stress})
         preview_start_deadline = time.monotonic() + 5.0
         while time.monotonic() < preview_start_deadline:
             fresh_preview_logs = logs[preview_log_start:]
@@ -1671,7 +1679,7 @@ try:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         result["stage"] = "browser"
         if args.browser == "firefox":
-            browser = pw.firefox.launch()
+            browser = pw.firefox.launch(headless=not args.headed)
         else:
             browser = pw.chromium.launch(
                 executable_path=str(args.chromium) if args.chromium else shutil.which("chromium"),
@@ -1681,7 +1689,7 @@ try:
         try:
             run(
                 page,
-                f"http://127.0.0.1:{server.server_port}/OpenLR2-Web/index.html?debugperf=1",
+                f"http://127.0.0.1:{server.server_port}/OpenLR2-Web/index.html?debugperf=1&debugpreview=1",
                 archive,
             )
         except Exception:
