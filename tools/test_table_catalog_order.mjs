@@ -27,7 +27,8 @@ const entries = ids.map((id, index) => ({
   useUrl: `/tables/${id}/`,
 }));
 const catalog = { schemaVersion: 1, tables: entries.concat([{
-  id: 'aery', name: 'Aery', symbol: '⑤', category: 'SP', classification: 'Other', status: 'available',
+  id: 'aery', name: 'Aery', symbol: '⑤', category: 'SP', classification: 'Other',
+  status: 'link-only', supersededBy: '5keys-aery',
   sourceUrl: 'https://hibyethere.github.io/table/', sourceHeaderUrl: 'https://hibyethere.github.io/table/header.json',
   sourceDataUrl: 'https://hibyethere.github.io/table/data.json',
 }]) };
@@ -73,6 +74,22 @@ for (const fixture of fallbackFixtures) {
     name: fixture.name, symbol: fixture.symbol, data_url: fixture.dataUrl, level_order: fixture.levelOrder,
   }));
   remote.set(fixture.dataUrl, JSON.stringify(fixture.data));
+}
+const publishedFallbacks = fallbackFixtures.map(fixture => ({
+  id: fixture.id, name: fixture.name, symbol: fixture.symbol, category: 'Others',
+  classification: 'Primary GingerRush table', status: 'available',
+  sourceUrl: fixture.id === '5keys-aery' ? 'https://asumatoki.kr/table/aery/' : 'https://stellabms.xyz/upload_full.html',
+  sourceHeaderUrl: fixture.header, sourceDataUrl: fixture.dataUrl,
+  useUrl: `/tables/${fixture.id}/`, headerUrlLocal: `/tables/${fixture.id}/header.json`,
+  dataLocalUrl: `/tables/${fixture.id}/data.json`,
+}));
+for (const item of publishedFallbacks) {
+  remote.set(`https://openlr2web.github.io/tables/${item.id}/header.json`, JSON.stringify({
+    name: item.name, symbol: item.symbol, data_url: 'data.json',
+    level_order: fallbackFixtures.find(fixture => fixture.id === item.id).levelOrder,
+  }));
+  remote.set(`https://openlr2web.github.io/tables/${item.id}/data.json`, JSON.stringify(
+    fallbackFixtures.find(fixture => fixture.id === item.id).data));
 }
 const files = new Map([['LR2files/Database/Score/player.db', new Uint8Array([7, 8, 9])], ['LR2files/BMS/local-silent.bms', new Uint8Array([1, 2, 3])]]);
 const requests = [];
@@ -235,11 +252,16 @@ files.set('LR2files/CustomFolder/OPENLR2_TABLES.json', new TextEncoder().encode(
   ],
 })));
 const oldProfile = loadApi();
-const oldProfileResult = await oldProfile.ensureCatalogTables(undefined, catalog);
+const publishedCatalog = { ...catalog,
+  tables: catalog.tables.filter(item => !publishedFallbacks.some(published => published.id === item.id)).concat(publishedFallbacks),
+};
+const oldProfileResult = await oldProfile.ensureCatalogTables(undefined, publishedCatalog);
 assert.deepEqual(new Set(Array.from(oldProfile.enabledCatalogIds())), new Set(['table-33', '5keys-aery']));
 assert.equal(oldProfileResult.catalogIds.filter(id => id === '5keys-aery').length, 1, 'legacy + canonical opt-in deduplicates');
 assert.equal(oldProfile.manifest.tables.filter(table => table.catalogId === '5keys-aery').length, 1, 'old cached snapshot does not remain duplicated');
 assert.equal(oldProfile.manifest.tables.find(table => table.catalogId === '5keys-aery').name, '5KEYS AERY', 'old cache is refreshed to canonical metadata');
+assert.ok(requests.includes('https://openlr2web.github.io/tables/5keys-aery/header.json'), 'published AERY mirror is used');
+assert.ok(requests.includes('https://openlr2web.github.io/tables/5keys-aery/data.json'), 'published AERY data mirror is used');
 assert.deepEqual(Array.from(files.get('LR2files/Database/Score/player.db')), Array.from(oldPlayerDb), 'profile score data is unchanged');
 assert.ok(files.has('LR2files/BMS/local-silent.bms'), 'local chart content remains installed');
 console.log('catalog defaults, migration, opt-in persistence, lazy metadata, native labels/order, and safe removal: synthetic checks passed');
