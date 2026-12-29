@@ -23,11 +23,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_commit=c6973a9625562bd7b24e8981bc91b579a25afb9f
-          release_commit=52341e3f3fa1c1906d97cc5f564be737605b9ff8
-          git -C source merge-base --is-ancestor "$release_commit" HEAD
+          source_commit=9c5874ef4f08846d811a033d154bbc4f1c000f94
           git -C source merge-base --is-ancestor "$source_commit" HEAD
-          test "$(git -C source show "$source_commit":web/site/version.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" = 0.9.1
+          test "$(git -C source rev-parse "$source_commit":web/site/version.json)" = "$(git -C source rev-parse HEAD:web/site/version.json)"
+          test "$(git -C source show HEAD:web/site/version.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" = 0.9.3
+          git -C source diff --quiet 8c3332a439824d62f4576722eae939a5f1e6d4b1 "$source_commit" -- LR2 web/platform web/site/index.html web/site/js web/site/sw.js web/site/version.json
 
       - uses: actions/checkout@v4
         with:
@@ -55,18 +55,25 @@ jobs:
         run: |
           set -euo pipefail
           api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions"
-          run=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52516192424")
-          test "$(jq -r .head_sha <<<"$run")" = 4de15774f438e5db13181fa96a57acf7dcf275c0
+          run=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52539094700")
+          test "$(jq -r .head_sha <<<"$run")" = 9c5874ef4f08846d811a033d154bbc4f1c000f94
           test "$(jq -r .conclusion <<<"$run")" = success
-          jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52516192424/jobs")
+          jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52539094700/jobs")
           jq -e '.jobs[] | select(.name == "build-and-regressions" and .conclusion == "success")' <<<"$jobs" >/dev/null
+          focused=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52537627615")
+          test "$(jq -r .head_sha <<<"$focused")" = 9c5874ef4f08846d811a033d154bbc4f1c000f94
+          test "$(jq -r .conclusion <<<"$focused")" = success
+          focused_jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52537627615/jobs")
+          for job in movie-path-unit wmv-codec-reuse native-skin-thumbnail-reuse native-bga-visual-reuse; do
+            jq -e --arg job "$job" '.jobs[] | select(.name == $job and .conclusion == "success")' <<<"$focused_jobs" >/dev/null
+          done
 
       - name: Download the exact tested runtime artifact
         uses: actions/download-artifact@v4
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: 52516192424
+          run-id: 52539094700
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Stage public browser files and verified runtime
@@ -98,7 +105,7 @@ jobs:
           if (target / 'synthetic-lr2-fixture.zip').exists():
               raise SystemExit('synthetic fixture must not be published')
           PY
-          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.2
+          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.3
           grep -q "navigator.serviceWorker.register('sw.js')" pages/js/app.js
 
       - name: Commit and fast-forward Pages
@@ -119,7 +126,7 @@ jobs:
             git -C pages push origin HEAD:gh-pages
           else
             test "$(git -C pages rev-parse HEAD)" = c3884529cd12a24ecb6b205b52ee910735d6bbf3
-            echo 'Pages already contains the exact staged 0.9.2 release.'
+            echo 'Pages already contains the exact staged 0.9.3 release.'
           fi
 
       - name: Compare resolver metadata-only responses
@@ -156,7 +163,7 @@ jobs:
           for i in {1..150}; do
             if curl -fsS "$base/version.json?verify=$GITHUB_SHA-$i" -o /tmp/live-version.json; then
               live_version=$(python3 -c 'import json;print(json.load(open("/tmp/live-version.json"))["version"])')
-              if [[ "$live_version" == 0.9.2 ]]; then
+              if [[ "$live_version" == 0.9.3 ]]; then
                 version_ready=true
                 break
               fi
@@ -167,7 +174,13 @@ jobs:
           for file in index.html js/app.js openlr2.js openlr2.wasm openlr2.data sw.js; do
             curl -fsS "$base/$file?verify=$GITHUB_SHA-$RANDOM" -o "/tmp/live-$(basename "$file")"
           done
+          cmp pages/version.json /tmp/live-version.json
+          for file in js/app.js openlr2.js openlr2.wasm openlr2.data sw.js; do
+            cmp "pages/$file" "/tmp/live-$(basename "$file")"
+          done
           grep -q 'OpenLR2' /tmp/live-index.html
           grep -q 'Select the "TABLES" in-game' /tmp/live-app.js
           grep -q "register('sw.js')" /tmp/live-app.js
+          grep -q "openlr2.wasm?v=0.9.3" /tmp/live-sw.js
+          grep -q "openlr2.data?v=0.9.3" /tmp/live-sw.js
           ! curl -fsS "$base/synthetic-lr2-fixture.zip?verify=$GITHUB_SHA" -o /dev/null
