@@ -169,7 +169,8 @@ def verify_movie_orientation(page, args, result):
       const id = t.created[0].id, r = t.records[id];
       return r && r.uploadSuccess >= 10 && r.width > 0 && r.height > 0
         ? {id, mime:t.created[0].mime, bytes:t.created[0].bytes,
-           time:r.time, width:r.width, height:r.height, uploaded:r.uploadSuccess} : false;
+           time:r.time, width:r.width, height:r.height, uploaded:r.uploadSuccess,
+           textureSamples:r.textureSamples || null} : false;
     }""", timeout=15000).json_value()
     movie_name = "bga-base.mpg" if args.movie_orientation == "mpeg1" else "bga-base.WMV"
     encoded = page.evaluate("""path => {
@@ -198,7 +199,8 @@ def verify_movie_orientation(page, args, result):
         rendered = [shot.getpixel(presented_pixel(x, y, shot.width, shot.height)) for x, y in logical_points]
         live = page.evaluate("""id => {
           const r = window.__legacyMovieTrace.records[id];
-          return r && {time:r.time, width:r.width, height:r.height, uploaded:r.uploadSuccess};
+          return r && {time:r.time, width:r.width, height:r.height, uploaded:r.uploadSuccess,
+                       textureSamples:r.textureSamples || null};
         }""", trace["id"])
         overlay_marker = shot.getpixel(presented_pixel(440, 240, shot.width, shot.height))
         if live and overlay_marker[0] > overlay_marker[2] * 2:
@@ -236,6 +238,7 @@ def verify_movie_orientation(page, args, result):
         "vertical_flip_sample_rgb_l1_error": vertical_flip_error,
         "canvas_screenshot": [shot.width, shot.height], "movie_mime": trace["mime"],
         "frame_uploads": live["uploaded"], "canvas_bga_sample_grid": screenshot_grid,
+        "uploaded_texture_samples": live["textureSamples"],
         "overlay_readiness_pixel": overlay_marker,
         "native_fbo_present": fbo_present, "canvas_nonblack_fraction": nonblack_fraction,
         "present_transform": {"scale": present_scale, "offset": present_offset},
@@ -988,6 +991,32 @@ def run(page, url, archive):
             } else if (name === 'upload') {
               const record = trace.records[args[0]] ||= {infoCalls: 0, uploadCalls: 0, uploadSuccess: 0};
               record.uploadCalls++; if (value) record.uploadSuccess++;
+              // Read the actual uploaded movie texture through a temporary FBO.
+              // This distinguishes decoder/upload output from a black or stale
+              // native presentation target without changing the rendering path.
+              if (value && !record.textureSamples) {
+                const gl = args[1], texture = args[2];
+                try {
+                  const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+                  const fbo = gl.createFramebuffer();
+                  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+                  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+                  const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+                  const w = record.width || 640, h = record.height || 480;
+                  const points = [[.12,.12],[.88,.12],[.12,.88],[.88,.88]];
+                  const samples = [];
+                  if (complete) for (const [fx,fy] of points) {
+                    const pixel = new Uint8Array(4);
+                    gl.readPixels(Math.floor(fx*w), Math.floor((1-fy)*h), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+                    samples.push(Array.from(pixel).slice(0,3));
+                  }
+                  record.textureSamples = {complete, width:w, height:h, points, samples};
+                  gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
+                  gl.deleteFramebuffer(fbo);
+                } catch (error) {
+                  record.textureSamples = {error:String(error)};
+                }
+              }
             } else if (name === 'play' || name === 'seek') {
               const record = trace.records[args[0]] ||= {infoCalls: 0, uploadCalls: 0, uploadSuccess: 0};
               record[name + 'Calls'] = (record[name + 'Calls'] || 0) + 1;
