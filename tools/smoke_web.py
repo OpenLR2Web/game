@@ -1,6 +1,7 @@
 """Private loopback regression. Python >=3.11, playwright, sandboxed Chromium."""
 
 import argparse, base64, functools, hashlib, io, json, os, re, shutil, sqlite3, tempfile, threading, time, zipfile, zlib
+import subprocess
 from urllib.parse import parse_qs, urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -61,6 +62,10 @@ parser.add_argument(
 parser.add_argument(
     "--wmv-bga-only", action="store_true",
     help="stop after native synthetic WMV BGA rendering and state checks",
+)
+parser.add_argument(
+    "--movie-orientation", choices=("mpeg1", "wmv2", "wmv3"),
+    help="compare four asymmetric native BGA screenshot regions with an independent FFmpeg frame decode",
 )
 parser.add_argument(
     "--allow-empty-local-bgm", action="store_true",
@@ -142,6 +147,18 @@ def chart_package(title):
 def require(condition, reason):
     if not condition:
         raise RuntimeError(reason)
+
+
+def decoded_reference_frame(payload, timestamp):
+    """Decode one independent top-down RGB frame with FFmpeg for pixel comparison."""
+    with tempfile.NamedTemporaryFile(suffix=".movie") as movie:
+        movie.write(payload)
+        movie.flush()
+        decoded = subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, timestamp):.6f}",
+            "-i", movie.name, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        return decoded.stdout
 
 
 def open_settings(page):
@@ -1003,7 +1020,12 @@ def run(page, url, archive):
             "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
         ]
         if mode == 5:
-            bga_base = "bga-base.WMV" if args.wmv_bga_only else "bga-base.bmp"
+            if args.movie_orientation == "mpeg1":
+                bga_base = "bga-base.mpg"
+            elif args.wmv_bga_only or args.movie_orientation:
+                bga_base = "bga-base.WMV"
+            else:
+                bga_base = "bga-base.bmp"
             chart_lines.extend([
                 f"#BMP01 {bga_base}", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
                 "#00004:01", "#00107:02", "#01006:03",
@@ -1721,7 +1743,7 @@ def run(page, url, archive):
             }
             result["legacy_movie_trace"] = page.evaluate("window.__legacyMovieTrace || null")
             page.screenshot(path=args.out / "bga-composite.png")
-            if args.wmv_bga_only:
+            if args.wmv_bga_only or args.movie_orientation:
                 require(max(base_pixel) > 35,
                         f"native WMV BGA rendered a black/empty base frame: {base_pixel}")
             else:
@@ -1729,6 +1751,57 @@ def run(page, url, archive):
                         f"native BGA base was hidden or misordered: {base_pixel}")
             require(overlay_pixel[0] > overlay_pixel[2] * 2,
                     f"native transparent BGA overlay did not composite: {overlay_pixel}")
+            if args.movie_orientation:
+                trace = page.evaluate("window.__legacyMovieTrace || null")
+                require(trace and trace.get("created"), f"movie was not created: {trace}")
+                movie_id = trace["created"][0]["id"]
+                page.evaluate("id => window.__lr2MovieApi.pause(id)", movie_id)
+                page.wait_for_timeout(100)
+                frozen = page.evaluate("""id => {
+                  const r = window.__legacyMovieTrace.records[id];
+                  return r && {time:r.time, state:r.state, width:r.width, height:r.height, uploaded:r.uploadSuccess};
+                }""", movie_id)
+                require(frozen and frozen["uploaded"] > 0, f"movie frame was not uploaded before freeze: {frozen}")
+                movie_name = "bga-base.mpg" if args.movie_orientation == "mpeg1" else "bga-base.WMV"
+                encoded = page.evaluate("""path => {
+                  const bytes = LR2Storage.readFile(path); let binary = '';
+                  for (let i=0; i<bytes.length; i+=0x8000)
+                    binary += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i+0x8000)));
+                  return btoa(binary);
+                }""", "LR2files/BMS/Smoke/" + movie_name)
+                payload = base64.b64decode(encoded)
+                reference = decoded_reference_frame(payload, frozen["time"] or 0.0)
+                reference_image = Image.frombytes("RGB", (frozen["width"], frozen["height"]), reference)
+                bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
+                def source_sample(fx, fy):
+                    return reference_image.getpixel((int(fx * reference_image.width), int(fy * reference_image.height)))
+                # Stay outside the centered synthetic overlay; compare top and
+                # bottom source quadrants against the actual presented canvas.
+                fractions = ((.12, .12), (.88, .12), (.12, .88), (.88, .88))
+                rendered = [sample_bga(320 + 240*x, 120 + 240*y) for x, y in fractions]
+                decoded_samples = [source_sample(x, y) for x, y in fractions]
+                asymmetry = sum(sum(abs(a-b) for a,b in zip(decoded_samples[i], decoded_samples[i+2])) for i in (0,1))
+                result["movie_orientation"] = {
+                    "codec": args.movie_orientation, "decoder_frame_time": frozen["time"],
+                    "decoded_size": [reference_image.width, reference_image.height],
+                    "decoded_rgb_top_left_top_right_bottom_left_bottom_right": decoded_samples,
+                    "presented_rgb_top_left_top_right_bottom_left_bottom_right": rendered,
+                    "vertical_asymmetry": asymmetry,
+                    "canvas_screenshot": [bga_shot.width, bga_shot.height],
+                    "present_transform": {"scale": present_scale, "offset": [present_x, present_y]},
+                }
+                require(asymmetry > 120, f"reference fixture is not sufficiently vertically asymmetric: {decoded_samples}")
+                distances = [sum(abs(a-b) for a,b in zip(src, out)) for src, out in zip(decoded_samples, rendered)]
+                result["movie_orientation"]["sample_rgb_l1_error"] = distances
+                require(max(distances) < 135,
+                        f"native presented image does not match decoded frame orientation: {result['movie_orientation']}")
+                page.screenshot(path=args.out / f"orientation-{args.movie_orientation}.png")
+                require(trace and any(item["mime"] == ("video/mpeg" if args.movie_orientation == "mpeg1" else "video/x-ms-asf")
+                                      and item["bytes"] > 0 for item in trace["created"]),
+                        f"native BGA did not route the fixture through the expected movie API: {trace}")
+                result["pass"] = True
+                result["stage"] = "native movie orientation"
+                return
             # The synthetic unplayed lane notes start in measure 1. Let them
             # miss after the poor-slot event, then verify the native poor BGA
             # takes over the same screen region.
@@ -1741,18 +1814,19 @@ def run(page, url, archive):
             require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
                     f"native poor BGA did not replace the base after a miss: {poor_pixel}")
             page.screenshot(path=args.out / "bga-poor.png")
-            if args.wmv_bga_only:
+            if args.wmv_bga_only or args.movie_orientation:
                 trace = page.evaluate("window.__legacyMovieTrace || null")
                 result["legacy_movie_trace"] = trace
-                require(trace and any(item["mime"] == "video/x-ms-asf" and item["bytes"] > 0 for item in trace["created"]),
-                        f"native BGA did not route the synthetic WMV file through the ASF movie API: {trace}")
+                expected_mime = "video/mpeg" if args.movie_orientation == "mpeg1" else "video/x-ms-asf"
+                require(trace and any(item["mime"] == expected_mime and item["bytes"] > 0 for item in trace["created"]),
+                        f"native BGA did not route the fixture through the expected movie API {expected_mime}: {trace}")
                 require(any(record.get("width", 0) > 0 and record.get("height", 0) > 0 and
                             record.get("state") != "failed" and record.get("uploadSuccess", 0) > 0
                             for record in trace["records"].values()),
                         f"synthetic WMV decoded dimensions or WebGL frame upload were not observed: {trace}")
                 result["wmv_bga_end_to_end"] = True
                 result["pass"] = True
-                result["stage"] = "native WMV BGA rendering"
+                result["stage"] = "native movie orientation" if args.movie_orientation else "native WMV BGA rendering"
                 return
         elif args.play == "5" and (args.skip_bga_check or args.skip_bga_visual):
             result["bga_visual_check"] = "skipped by focused non-BGA diagnostic"
