@@ -51,7 +51,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: 52539094700
+          run-id: ${{ inputs.runtime_run_id || '52539094700' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble the verified runtime
         run: |
