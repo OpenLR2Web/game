@@ -1005,6 +1005,16 @@ int LRDraw(DrawingBuf *drBuf, TextStruct *txt, SONGSELECT *sSel, skstruct *sks, 
 	draw.y += sks->adjust.shift_y + y;
 	if (draw.fontHandle == -1) {
 		if (draw.grHandle != -1) {
+			static bool fixtureBaseRendered = false;
+			static bool fixtureOverlayRendered = false;
+			if (draw.x == 320.0f && draw.y == 120.0f && draw.w == 240.0f && draw.h == 240.0f && (draw.grHandle == 36 || draw.grHandle == 37)) {
+				bool& rendered = draw.grHandle == 36 ? fixtureBaseRendered : fixtureOverlayRendered;
+				if (!rendered) {
+					ErrorLogFmtAdd("[bga-fixture] render handle=%d sort=%d backbox=%d xywh=%g,%g,%g,%g\n",
+						draw.grHandle, draw.sortID, int(draw.isDrawBackbox), draw.x, draw.y, draw.w, draw.h);
+					rendered = true;
+				}
+			}
 			if (0 <= draw.subHandle && draw.subHandle < 20 && drBuf->isHidSud[draw.subHandle] > 0) {
 				SetDrawArea(0, drBuf->top[draw.subHandle], skinSizeX, drBuf->bottom[draw.subHandle]);
 			}
