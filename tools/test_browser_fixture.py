@@ -6,7 +6,10 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from generate_browser_fixture import make_fixture
+try:
+    from generate_browser_fixture import make_fixture
+except ModuleNotFoundError:
+    from tools.generate_browser_fixture import make_fixture
 
 
 class BrowserFixtureTests(unittest.TestCase):
