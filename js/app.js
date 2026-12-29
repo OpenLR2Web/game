@@ -389,8 +389,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.3';
-        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.3';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.4';
+        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.4';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
@@ -1086,7 +1086,7 @@
   // PWA/offline app-shell cache (assets and songs stay in IndexedDB).
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
     });
   }
 })();
