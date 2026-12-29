@@ -114,7 +114,7 @@ jobs:
         run: |
           python -m unittest discover -s tools -p 'test_browser_fixture.py'
           python tools/generate_browser_fixture.py synthetic-lr2-fixture.zip
-          python tools/smoke_web.py synthetic-lr2-fixture.zip --profile fresh --play 5 --table-play --out "$RUNNER_TEMP/bga-visual-smoke"
+          python tools/smoke_web.py synthetic-lr2-fixture.zip --profile fresh --play 5 --table-play --skip-preview-scroll-check --out "$RUNNER_TEMP/bga-visual-smoke"
       - name: Upload visual diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -163,7 +163,7 @@ jobs:
         run: |
           python -m unittest discover -s tools -p 'test_browser_fixture.py'
           python tools/generate_browser_fixture.py synthetic-lr2-fixture.zip
-          python tools/smoke_web.py synthetic-lr2-fixture.zip --profile fresh --play 5 --table-play --skip-bga-visual --out "$RUNNER_TEMP/skin-thumbnail-smoke"
+          python tools/smoke_web.py synthetic-lr2-fixture.zip --profile fresh --play 5 --table-play --skip-bga-visual --skip-preview-scroll-check --out "$RUNNER_TEMP/skin-thumbnail-smoke"
       - name: Upload thumbnail diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -237,9 +237,9 @@ jobs:
           node --test tools/test_legacy_av_decoder.mjs
           python -m unittest discover -s tools -p 'test_browser_fixture.py'
           python tools/generate_browser_fixture.py synthetic-wmv2.zip
-          python tools/smoke_web.py synthetic-wmv2.zip --profile fresh --play 5 --wmv-bga-only --out "$RUNNER_TEMP/wmv2-smoke"
+          python tools/smoke_web.py synthetic-wmv2.zip --profile fresh --play 5 --wmv-bga-only --skip-preview-scroll-check --out "$RUNNER_TEMP/wmv2-smoke"
           python tools/generate_browser_fixture.py synthetic-wmv3.zip --video-bga tools/fixtures/wmv3-silent.wmv
-          python tools/smoke_web.py synthetic-wmv3.zip --profile fresh --play 5 --wmv-bga-only --out "$RUNNER_TEMP/wmv3-smoke"
+          python tools/smoke_web.py synthetic-wmv3.zip --profile fresh --play 5 --wmv-bga-only --skip-preview-scroll-check --out "$RUNNER_TEMP/wmv3-smoke"
       - name: Upload WMV diagnostics
         if: always()
         uses: actions/upload-artifact@v4

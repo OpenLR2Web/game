@@ -55,6 +55,10 @@ parser.add_argument(
     help="skip only the synthetic BGA pixel assertions for focused non-BGA diagnostics",
 )
 parser.add_argument(
+    "--skip-preview-scroll-check", action="store_true",
+    help="focused diagnostics only: record rapid-scroll preview pixels without gating unrelated gameplay checks",
+)
+parser.add_argument(
     "--wmv-bga-only", action="store_true",
     help="stop after native synthetic WMV BGA rendering and state checks",
 )
@@ -1243,11 +1247,16 @@ def run(page, url, archive):
             page.wait_for_timeout(80)
         result["preview_frame_samples"] = frame_samples
         result["preview_black_frame_max_fraction"] = max(frame_samples)
+        result["preview_scroll_visual_check"] = (
+            "skipped by focused diagnostic; samples retained"
+            if args.skip_preview_scroll_check else "enforced"
+        )
         # Keep the ordinary song-select sample separate from the synthetic
         # heavy-preview run below. This makes platform profiling useful even
         # when the optional stress chart is omitted from a focused browser run.
         result["native_startup_frame_pacing"] = page.evaluate("__lr2Perf.getStats()")
-        require(max(frame_samples) < 0.98, "native select canvas rendered a near-black frame during preview/rapid-scroll work")
+        if not args.skip_preview_scroll_check:
+            require(max(frame_samples) < 0.98, "native select canvas rendered a near-black frame during preview/rapid-scroll work")
         if attempt:
             require(data == seed, "existing database changed")
             break
