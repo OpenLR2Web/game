@@ -961,8 +961,9 @@ def run(page, url, archive):
             "#PLAYLEVEL 1", "#RANK 2", "#WAV01 silence.wav",
         ]
         if mode == 5:
+            bga_base = "bga-base.WMV" if args.wmv_bga_only else "bga-base.bmp"
             chart_lines.extend([
-                "#BMP01 bga-base.WMV", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
+                f"#BMP01 {bga_base}", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
                 "#00004:01", "#00107:02", "#01006:03",
             ])
         # Dense, silent lane-one notes keep the native chart playable long

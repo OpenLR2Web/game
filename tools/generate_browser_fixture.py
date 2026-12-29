@@ -115,7 +115,7 @@ def wmv2_bga():
         return path.read_bytes()
 
 
-def make_fixture(destination, video_bga=None):
+def make_fixture(destination, video_bga=None, synthetic_wmv2=False):
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     blank = wav_silence()
@@ -158,7 +158,7 @@ def make_fixture(destination, video_bga=None):
             + b"</keyconfig>\n"
         ),
         "LR2files/Sound/lr2/decide.wav": blank,
-        "LR2files/BMS/Smoke/bga-base.WMV": Path(video_bga).read_bytes() if video_bga else wmv2_bga(),
+        "LR2files/BMS/Smoke/bga-base.bmp": bmp_bga((28, 72, 216)),
         "LR2files/BMS/Smoke/bga-overlay.bmp": bmp_bga((0, 0, 0), (80, 96, (232, 36, 24))),
         "LR2files/BMS/Smoke/bga-poor.bmp": bmp_bga((232, 176, 24)),
         "LR2files/Theme/BrowserFixture/soundset-a.bmp": bmp_bga((24, 210, 54)),
@@ -177,6 +177,10 @@ def make_fixture(destination, video_bga=None):
         ),
         "LR2files/Config/browser-fixture.txt": b"Original generated flat geometry and silence only.\n",
     }
+    if video_bga:
+        entries["LR2files/BMS/Smoke/bga-base.WMV"] = Path(video_bga).read_bytes()
+    elif synthetic_wmv2:
+        entries["LR2files/BMS/Smoke/bga-base.WMV"] = wmv2_bga()
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for name, payload in sorted(entries.items()):
             # The native installer intentionally strips a single archive root.
@@ -194,6 +198,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--video-bga", type=Path,
-                        help="use a local silent ASF/WMV BGA clip instead of generated WMV2")
+                        help="include a local silent ASF/WMV BGA clip for native codec tests")
+    parser.add_argument("--synthetic-wmv2-bga", action="store_true",
+                        help="include an original generated silent WMV2 clip for native codec tests")
     args = parser.parse_args()
-    print(make_fixture(args.output, args.video_bga))
+    print(make_fixture(args.output, args.video_bga, args.synthetic_wmv2_bga))

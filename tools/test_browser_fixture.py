@@ -42,6 +42,8 @@ class BrowserFixtureTests(unittest.TestCase):
                 "LR2files/Sound/lr2.lr2ss",
             }
             self.assertTrue(required.issubset(retained))
+            self.assertIn("LR2files/BMS/Smoke/bga-base.bmp", retained)
+            self.assertNotIn("LR2files/BMS/Smoke/bga-base.WMV", retained)
             soundset = archive.read(
                 "BrowserFixtureAssets/LR2files/Sound/lr2.lr2ss"
             ).decode("ascii")
