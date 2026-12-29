@@ -4,22 +4,6 @@ on:
   push:
     branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx]
   workflow_dispatch:
-    inputs:
-      firefox_diagnostic:
-        description: Run the independent macOS Firefox diagnostic from a prior native build artifact
-        required: false
-        default: false
-        type: boolean
-      diagnostic_source_ref:
-        description: Exact source commit containing the smoke harness
-        required: false
-        default: 09d228265e877d78ff22fa37a48e1e5cd2b4d617
-        type: string
-      diagnostic_build_run_id:
-        description: Actions run ID with the native runtime and synthetic fixture artifact
-        required: false
-        default: "52416528232"
-        type: string
 
 permissions:
   actions: read
@@ -27,7 +11,7 @@ permissions:
 
 jobs:
   build-and-regressions:
-    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]') && !(github.event_name == 'workflow_dispatch' && inputs.firefox_diagnostic)"
+    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]') && !contains(github.event.head_commit.message, '[firefox-diagnostic]')"
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -121,13 +105,13 @@ jobs:
           if-no-files-found: warn
 
   macos-firefox-diagnostic:
-    if: github.event_name == 'workflow_dispatch' && inputs.firefox_diagnostic
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[firefox-diagnostic]')
     runs-on: macos-14
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.diagnostic_source_ref }}
+          ref: 09d228265e877d78ff22fa37a48e1e5cd2b4d617
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -136,7 +120,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: ${{ inputs.diagnostic_build_run_id }}
+          run-id: 52416528232
           repository: OpenLR2Web/game
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble diagnostic runtime
