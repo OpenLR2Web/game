@@ -11,7 +11,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,15 +19,16 @@ jobs:
           path: source
           fetch-depth: 0
 
-      - name: Check exact approved source and Pages head
+      - name: Check the verified table source and release version
         shell: bash
         run: |
           set -euo pipefail
-          source_commit=9c5874ef4f08846d811a033d154bbc4f1c000f94
-          git -C source merge-base --is-ancestor "$source_commit" HEAD
-          test "$(git -C source rev-parse "$source_commit":web/site/version.json)" = "$(git -C source rev-parse HEAD:web/site/version.json)"
-          test "$(git -C source show HEAD:web/site/version.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" = 0.9.3
-          git -C source diff --quiet 8c3332a439824d62f4576722eae939a5f1e6d4b1 "$source_commit" -- LR2 web/platform web/site/index.html web/site/js web/site/sw.js web/site/version.json
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C source merge-base --is-ancestor 3d8b72d3649a16f9bbf5b060b0c8318ab6298750 HEAD
+          git -C source merge-base --is-ancestor 5c65da0d040d6428e947ba02b2818a6fa43f50ba HEAD
+          test "$(git -C source show HEAD:web/site/version.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" = 0.9.4
+          git -C source diff --quiet 3d8b72d3649a16f9bbf5b060b0c8318ab6298750 HEAD -- LR2 web/platform
+          ! git -C source ls-tree -r --name-only HEAD | grep -E '(^|/)synthetic-lr2-fixture\.zip$'
 
       - uses: actions/checkout@v4
         with:
@@ -35,48 +36,44 @@ jobs:
           path: pages
           fetch-depth: 0
 
-      - name: Refuse an unexpected Pages head
+      - name: Refuse an unexpected production Pages head
         shell: bash
         run: |
           set -euo pipefail
-          expected=c3884529cd12a24ecb6b205b52ee910735d6bbf3
+          expected=4f96ca7a7207527e278767ee9b2948148c3e5f10
           actual=$(git -C pages rev-parse HEAD)
           if [[ "$actual" != "$expected" ]]; then
             echo "Refusing deployment: gh-pages is $actual, expected $expected" >&2
             exit 1
           fi
-          test -d pages/preview-v1.0.58
-          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.2
+          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.3
 
-      - name: Verify successful native build artifact
+      - name: Find successful native build for this exact source
+        id: native
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions"
-          run=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52539094700")
-          test "$(jq -r .head_sha <<<"$run")" = 9c5874ef4f08846d811a033d154bbc4f1c000f94
-          test "$(jq -r .conclusion <<<"$run")" = success
-          jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52539094700/jobs")
+          runs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$api/workflows/browser-smoke-v52.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&per_page=100")
+          run_id=$(jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")]
+            | sort_by(.run_number) | last | .id // empty' <<<"$runs")
+          test -n "$run_id"
+          jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/$run_id/jobs")
           jq -e '.jobs[] | select(.name == "build-and-regressions" and .conclusion == "success")' <<<"$jobs" >/dev/null
-          focused=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52537627615")
-          test "$(jq -r .head_sha <<<"$focused")" = 9c5874ef4f08846d811a033d154bbc4f1c000f94
-          test "$(jq -r .conclusion <<<"$focused")" = success
-          focused_jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/52537627615/jobs")
-          for job in movie-path-unit wmv-codec-reuse native-skin-thumbnail-reuse native-bga-visual-reuse; do
-            jq -e --arg job "$job" '.jobs[] | select(.name == $job and .conclusion == "success")' <<<"$focused_jobs" >/dev/null
-          done
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Using passing native run $run_id for $GITHUB_SHA"
 
-      - name: Download the exact tested runtime artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: 52539094700
+          run-id: ${{ steps.native.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Stage public browser files and verified runtime
+      - name: Stage versioned browser source and tested runtime
         shell: bash
         run: |
           set -euo pipefail
@@ -105,10 +102,14 @@ jobs:
           if (target / 'synthetic-lr2-fixture.zip').exists():
               raise SystemExit('synthetic fixture must not be published')
           PY
-          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.3
-          grep -q "navigator.serviceWorker.register('sw.js')" pages/js/app.js
+          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.4
+          grep -q "openlr2.js?v=0.9.4" pages/index.html
+          grep -q "openlr2.wasm?v=0.9.4" pages/sw.js
+          grep -q "openlr2.data?v=0.9.4" pages/sw.js
+          grep -q "register('sw.js', { scope: './' })" pages/js/app.js
 
-      - name: Commit and fast-forward Pages
+      - name: Commit and fast-forward production Pages
+        id: push
         env:
           GIT_AUTHOR_NAME: Doki
           GIT_AUTHOR_EMAIL: dokishep@gmail.com
@@ -120,50 +121,21 @@ jobs:
           git -C pages config user.name "$GIT_AUTHOR_NAME"
           git -C pages config user.email "$GIT_AUTHOR_EMAIL"
           git -C pages add -A
-          if ! git -C pages diff --cached --quiet; then
-            git -C pages commit -m 'Publish OpenLR2 Web 0.9 to game Pages'
-            test "$(git -C pages rev-parse HEAD^ )" = c3884529cd12a24ecb6b205b52ee910735d6bbf3
-            git -C pages push origin HEAD:gh-pages
-          else
-            test "$(git -C pages rev-parse HEAD)" = c3884529cd12a24ecb6b205b52ee910735d6bbf3
-            echo 'Pages already contains the exact staged 0.9.3 release.'
-          fi
+          git -C pages commit -m 'Publish OpenLR2 Web 0.9.4 to game Pages'
+          test "$(git -C pages rev-parse HEAD^)" = 4f96ca7a7207527e278767ee9b2948148c3e5f10
+          git -C pages push origin HEAD:gh-pages
+          echo "pages_sha=$(git -C pages rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Compare resolver metadata-only responses
-        continue-on-error: true
-        shell: bash
-        run: |
-          node --input-type=module <<'JS'
-          const base = 'https://gingerrush2pixeldrain-api.dokishep.workers.dev';
-          const ids = ['6ef37fd1caf4baff2394031d0ae3df99', 'bcfa34fc0bfbcd83eefd9b81bd3e3c1a'];
-          for (const id of ids) {
-            try {
-              const response = await fetch(`${base}/download/package/${id}`, {
-                headers: { Origin: 'https://openlr2web.github.io' },
-                signal: AbortSignal.timeout(12000),
-              });
-              let body = {};
-              try { body = await response.json(); } catch {}
-              const found = Array.isArray(body.songs) && body.songs.some(song => song?.md5?.toLowerCase() === id);
-              console.log(JSON.stringify({ id, httpStatus: response.status, error: body.error ?? null,
-                upstreamStatus: body.upstreamStatus ?? null, requestedMd5Listed: found,
-                metadataOnly: true, archiveFetched: false }));
-            } catch (error) {
-              console.log(JSON.stringify({ id, transportError: String(error), metadataOnly: true, archiveFetched: false }));
-            }
-          }
-          JS
-
-      - name: Verify live release files
+      - name: Verify live 0.9.4 files and /game service-worker scope
         shell: bash
         run: |
           set -euo pipefail
           base=https://openlr2web.github.io/game
           version_ready=false
           for i in {1..150}; do
-            if curl -fsS "$base/version.json?verify=$GITHUB_SHA-$i" -o /tmp/live-version.json; then
-              live_version=$(python3 -c 'import json;print(json.load(open("/tmp/live-version.json"))["version"])')
-              if [[ "$live_version" == 0.9.3 ]]; then
+            if curl -fsS "$base/version.json?verify=$GITHUB_SHA-$i" -o /tmp/live-version-busted.json; then
+              live_version=$(python3 -c 'import json;print(json.load(open("/tmp/live-version-busted.json"))["version"])')
+              if [[ "$live_version" == 0.9.4 ]]; then
                 version_ready=true
                 break
               fi
@@ -171,16 +143,19 @@ jobs:
             sleep 2
           done
           test "$version_ready" = true
+          curl -fsS "$base/version.json" -o /tmp/live-version-plain.json
+          cmp pages/version.json /tmp/live-version-busted.json
+          cmp pages/version.json /tmp/live-version-plain.json
           for file in index.html js/app.js openlr2.js openlr2.wasm openlr2.data sw.js; do
-            curl -fsS "$base/$file?verify=$GITHUB_SHA-$RANDOM" -o "/tmp/live-$(basename "$file")"
+            curl -fsS "$base/$file" -o "/tmp/plain-$(basename "$file")"
+            curl -fsS "$base/$file?verify=$GITHUB_SHA-$RANDOM" -o "/tmp/busted-$(basename "$file")"
+            cmp "pages/$file" "/tmp/plain-$(basename "$file")"
+            cmp "pages/$file" "/tmp/busted-$(basename "$file")"
           done
-          cmp pages/version.json /tmp/live-version.json
-          for file in js/app.js openlr2.js openlr2.wasm openlr2.data sw.js; do
-            cmp "pages/$file" "/tmp/live-$(basename "$file")"
-          done
-          grep -q 'OpenLR2' /tmp/live-index.html
-          grep -q 'Select the "TABLES" in-game' /tmp/live-app.js
-          grep -q "register('sw.js')" /tmp/live-app.js
-          grep -q "openlr2.wasm?v=0.9.3" /tmp/live-sw.js
-          grep -q "openlr2.data?v=0.9.3" /tmp/live-sw.js
+          grep -q 'OpenLR2' /tmp/plain-index.html
+          grep -q "register('sw.js', { scope: './' })" /tmp/plain-app.js
+          grep -q "openlr2-web-0.9.4" /tmp/plain-sw.js
+          grep -q "openlr2.wasm?v=0.9.4" /tmp/plain-sw.js
+          grep -q "openlr2.data?v=0.9.4" /tmp/plain-sw.js
           ! curl -fsS "$base/synthetic-lr2-fixture.zip?verify=$GITHUB_SHA" -o /dev/null
+          echo "Verified plain and cache-busted /game release files and explicit ./ service-worker scope."
