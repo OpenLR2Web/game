@@ -223,9 +223,10 @@ def main():
                 report["cleanup_kept_default_assets_and_start"] = True
                 report["stage"] = "launcher screenshot"
                 page.screenshot(path=args.out / "launcher.png", full_page=True)
-                report["launcher_import_visible"] = page.locator("#boot-import").is_visible()
+                page.locator("#btn-files").click()
+                report["launcher_import_visible"] = page.locator("#files-archive").is_visible()
                 if not report["launcher_import_visible"]:
-                    raise RuntimeError("local archive import action is not visible")
+                    raise RuntimeError("local archive import action is not accessible from the launcher")
                 if errors:
                     raise RuntimeError("browser page errors: " + " | ".join(errors))
                 report["pass"] = True
