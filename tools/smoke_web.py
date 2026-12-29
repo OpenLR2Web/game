@@ -1161,8 +1161,18 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=150)
         page.wait_for_timeout(1600)
         route.append(state_now())
-        page.keyboard.press("Home", delay=100)
-        page.wait_for_timeout(300)
+        # The generated native select skin gives the first bar a real hit
+        # target at logical y=25. Click it after folder entry so the engine's
+        # native cursor is definitely on PreviewStress before waiting for the
+        # automatic preview timer.
+        point = page.evaluate("""() => {
+          const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+          return {x:r.left+(v.x+300*v.w/640)*r.width/c.width,
+            y:r.top+(v.y+25*v.h/480)*r.height/c.height};
+        }""")
+        page.mouse.click(point["x"], point["y"], delay=80)
+        page.wait_for_timeout(600)
+        route.append(state_now())
         cdp = page.context.new_cdp_session(page)
         screencast_frames = []
         def capture_native_frame(event):
