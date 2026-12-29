@@ -14,7 +14,7 @@
   const TABLES_DIR = 'LR2files/CustomFolder/TABLES';
   const CATALOG_URL = 'https://openlr2web.github.io/tables/catalog.json';
   const CATALOG_ROOT = 'https://openlr2web.github.io';
-  const CATALOG_VERSION = 3;
+  const CATALOG_VERSION = 4;
   const DEFAULT_CATALOG_IDS = ['table-33', 'new-generation'];
   // Explicit IDs are taken from the published OpenLR2Web table catalog. Keep
   // this list curated: the rest of the catalog remains opt-in under Additional.
@@ -24,21 +24,18 @@
     { name: 'Overjoy', ids: ['stella', 'overjoy'] },
     { name: 'DP', ids: ['dp-satellite', 'dp-stella', 'table-77', 'dp-3', 'dp-overjoy'] },
     { name: 'Gimmick', ids: ['luminous', 'ln', 'scramble', '3rd', '16'] },
-    { name: 'Others', ids: ['3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13'],
-      unavailable: ['5KEYS AERY', 'Stella Uploader (Full)'] },
+    { name: 'Others', ids: ['3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13', '5keys-aery', 'stella-uploader-full'] },
     { name: 'PMS', ids: ['pms-7'] },
   ];
   const PRIMARY_IDS = new Set(PRIMARY_GROUPS.flatMap(group => group.ids));
-  const PRIMARY_UNAVAILABLE = {
-    '5KEYS AERY': {
-      reason: 'Official page found, but no machine-readable table header/data URL or symbol was exposed; the separate “Aery” entry was not substituted.',
-      sourceUrl: 'https://asumatoki.kr/',
-    },
-    'Stella Uploader (Full)': {
-      reason: 'Official Full table page found, but machine-readable header/data URLs and symbol could not be verified; Date and Level entries were not substituted.',
-      sourceUrl: 'https://stellabms.xyz/upload_full.html',
-    },
-  };
+  const PRIMARY_FALLBACKS = [
+    { id: '5keys-aery', name: '5KEYS AERY', symbol: '⑤', category: 'Others', classification: 'Primary GingerRush table', status: 'available',
+      sourceUrl: 'https://asumatoki.kr/table/aery/', sourceHeaderUrl: 'https://asumatoki.kr/table/aery/header.json',
+      sourceDataUrl: 'https://5aery.com/table/aery/data.json' },
+    { id: 'stella-uploader-full', name: 'Stella Uploader (Full)', symbol: 'sU', category: 'Others', classification: 'Primary GingerRush table', status: 'available',
+      sourceUrl: 'https://stellabms.xyz/upload_full.html', sourceHeaderUrl: 'https://stellabms.xyz/header_upload_full.json',
+      sourceDataUrl: 'https://stellabms.xyz/score_upload_full.json' },
+  ];
   const UNSUPPORTED_DISCLAIMER = 'GingerRush does not fully support these tables. Some charts may not be downloadable.';
   const EASY_NAMES = {
     'table-33': 'Normal 1',
@@ -168,6 +165,12 @@
     let label = String(level.name || level.level || level.key || '');
     if (symbol && label.startsWith(symbol)) label = label.slice(symbol.length).trim();
     return symbol + label;
+  }
+
+  function mergePrimaryFallbacks(catalog) {
+    const known = new Set(catalog.tables.filter(t => t && t.id).map(t => String(t.id)));
+    for (const item of PRIMARY_FALLBACKS) if (!known.has(item.id)) catalog.tables.push({ ...item });
+    return catalog;
   }
 
   function nativeNumericLevel(value) {
@@ -523,6 +526,8 @@
       'bms-7': ['発狂BMS難易度表', '★'],
       'new-generation': ['NEW GENERATION 通常難易度表', '▽'],
       'new-generation-2': ['NEW GENERATION 発狂難易度表', '▼'],
+      '5keys-aery': ['5KEYS AERY', '⑤'],
+      'stella-uploader-full': ['Stella Uploader (Full)', 'sU'],
     };
     const byId = new Map(catalog.tables.filter(t => t && t.id).map(t => [String(t.id), t]));
     for (const [id, identity] of Object.entries(expected)) {
@@ -531,8 +536,8 @@
         throw new Error('Table catalog identity mismatch for ' + id);
       }
     }
-    T.catalog = catalog;
-    return catalog;
+    T.catalog = mergePrimaryFallbacks(catalog);
+    return T.catalog;
   }
 
   function catalogDisplayName(item) {
@@ -596,7 +601,8 @@
     table.catalogSourceUrl = item.sourceUrl || '';
     table.catalogHeaderUrl = item.sourceHeaderUrl || '';
     table.catalogDataUrl = item.dataLocalUrl || item.sourceDataUrl || '';
-    table.mode = /(?:^|\b)DP(?:\b|$)/i.test(String(item.category || '')) ? 14 : 7;
+    table.mode = String(item.id) === '5keys-aery' || /5\s*keys?/i.test(String(item.category || '')) ? 5 :
+      (/(?:^|\b)DP(?:\b|$)/i.test(String(item.category || '')) ? 14 : 7);
     return table;
   }
 
@@ -605,7 +611,7 @@
     const cached = new Map(manifest.tables.filter(t => t.catalogId).map(t => [t.catalogId, repairStoredLevelNames(t)]));
     const catalogNeedsRefresh = manifest.catalogVersion !== CATALOG_VERSION;
     let catalog;
-    try { catalog = suppliedCatalog || await loadCatalog(); }
+    try { catalog = mergePrimaryFallbacks(suppliedCatalog || await loadCatalog()); }
     catch (e) {
       if (cached.size && Array.isArray(manifest.enabledCatalogIds)) {
         for (const table of cached.values()) repairStoredLevelNames(table);
@@ -817,7 +823,7 @@
             ? String(Number(rawJudge)) : '-1';
           if (!placeholders.has(md5)) placeholders.set(md5, [
             md5, clean(e.title), clean(e.artist || ''), clean(e.genre || ''), levelNumber,
-            String(Number(table.mode) === 14 ? 14 : 7), judge,
+            String([5, 7, 14].includes(Number(table.mode)) ? Number(table.mode) : 7), judge,
           ].join('\t'));
         }
         if (hashes.size > 0) {
@@ -1163,25 +1169,12 @@
           const item = byId.get(id);
           if (item) appendItem(item, supported, group.name);
         }
-        for (const name of group.unavailable || []) {
-          const p = document.createElement('p');
-          p.className = 'note';
-          p.appendChild(document.createTextNode(name + ' — metadata unavailable: ' + PRIMARY_UNAVAILABLE[name].reason + ' '));
-          const link = document.createElement('a');
-          link.href = PRIMARY_UNAVAILABLE[name].sourceUrl;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.textContent = 'Official page';
-          p.appendChild(link);
-          supported.appendChild(p);
-          rows.push({ el: p, search: (name + ' ' + group.name).toLocaleLowerCase() });
-        }
       }
       for (const item of catalog.tables.filter(t => t && t.id && t.name && !PRIMARY_IDS.has(String(t.id)))) {
         appendItem(item, additional, 'Additional');
       }
       status.className = 'note';
-      status.textContent = 'Primary list: ' + (PRIMARY_IDS.size + Object.keys(PRIMARY_UNAVAILABLE).length) + ' requested entries (' + PRIMARY_IDS.size + ' exact catalog matches, ' + Object.keys(PRIMARY_UNAVAILABLE).length + ' unavailable). Additional catalog entries: ' + catalog.tables.filter(t => t && t.id && !PRIMARY_IDS.has(String(t.id))).length + '. Unchecked tables do not download metadata.';
+      status.textContent = 'Primary list: ' + PRIMARY_IDS.size + ' requested tables. Additional catalog entries: ' + catalog.tables.filter(t => t && t.id && !PRIMARY_IDS.has(String(t.id))).length + '. Unchecked tables do not download metadata.';
       search.dispatchEvent(new Event('input'));
     }).catch(function (e) {
       status.className = 'error';
@@ -1664,7 +1657,7 @@
     setCatalogTableEnabled,
     enabledCatalogIds: function () { return Array.from(enabledCatalogIds()); },
     primaryCatalogGroups: function () { return PRIMARY_GROUPS.map(group => ({ name: group.name, ids: group.ids.slice() })); },
-    primaryUnavailable: function () { return JSON.parse(JSON.stringify(PRIMARY_UNAVAILABLE)); },
+    primaryFallbacks: function () { return PRIMARY_FALLBACKS.map(item => ({ ...item })); },
     additionalDisclaimer: UNSUPPORTED_DISCLAIMER,
     catalogDisplayName,
     tableDisplayName,

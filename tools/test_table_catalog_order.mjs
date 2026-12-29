@@ -44,6 +44,32 @@ for (const item of entries) {
   }));
   remote.set(`https://openlr2web.github.io/tables/${item.id}/data.json`, JSON.stringify(levelData));
 }
+const fallbackFixtures = [
+  {
+    id: '5keys-aery', name: '5KEYS AERY', symbol: '⑤',
+    header: 'https://asumatoki.kr/table/aery/header.json', dataUrl: 'https://5aery.com/table/aery/data.json',
+    levelOrder: ['15', '15+', '16'], data: {
+      '16': [{ md5: '1'.repeat(32), title: 'Aery sixteen' }],
+      '15+': [{ md5: '2'.repeat(32), title: 'Aery fifteen plus' }],
+      '15': [{ md5: '3'.repeat(32), title: 'Aery fifteen' }],
+    },
+  },
+  {
+    id: 'stella-uploader-full', name: 'Stella Uploader (Full)', symbol: 'sU',
+    header: 'https://stellabms.xyz/header_upload_full.json', dataUrl: 'https://stellabms.xyz/score_upload_full.json',
+    levelOrder: ['2025/12', '2026/01', '2026/02'], data: {
+      '2026/02': [{ md5: '4'.repeat(32), title: 'Stella February' }],
+      '2025/12': [{ md5: '5'.repeat(32), title: 'Stella December' }],
+      '2026/01': [{ md5: '6'.repeat(32), title: 'Stella January' }],
+    },
+  },
+];
+for (const fixture of fallbackFixtures) {
+  remote.set(fixture.header, JSON.stringify({
+    name: fixture.name, symbol: fixture.symbol, data_url: fixture.dataUrl, level_order: fixture.levelOrder,
+  }));
+  remote.set(fixture.dataUrl, JSON.stringify(fixture.data));
+}
 const files = new Map([['LR2files/Database/Score/player.db', new Uint8Array([7, 8, 9])], ['LR2files/BMS/local-silent.bms', new Uint8Array([1, 2, 3])]]);
 const requests = [];
 const dirs = new Set(['LR2files/CustomFolder/TABLES']);
@@ -95,21 +121,25 @@ assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPEN
 assert.ok(files.has('LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY/OPENLR2_TABLE_000_Starter/OPENLR2_TABLE_002_new-generation/folderinfo.txt'));
 const groups = api.primaryCatalogGroups();
 const primaryIds = groups.flatMap(g => g.ids);
-assert.equal(primaryIds.length, 26, '26 requested entries have exact public catalog IDs');
-assert.equal(new Set(primaryIds).size, 26, 'primary catalog IDs have no duplicates');
+assert.equal(primaryIds.length, 28, 'all 28 requested primary tables have stable IDs');
+assert.equal(new Set(primaryIds).size, 28, 'primary catalog IDs have no duplicates');
 assert.deepEqual(Array.from(groups, g => [g.name, ...g.ids]), [
   ['Starter', 'table-33', 'new-generation'],
   ['Insane', 'satellite', 'bms-7', 'new-generation-2'],
   ['Overjoy', 'stella', 'overjoy'],
   ['DP', 'dp-satellite', 'dp-stella', 'table-77', 'dp-3', 'dp-overjoy'],
   ['Gimmick', 'luminous', 'ln', 'scramble', '3rd', '16'],
-  ['Others', '3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13'],
+  ['Others', '3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13', '5keys-aery', 'stella-uploader-full'],
   ['PMS', 'pms-7'],
 ]);
-const unavailable = api.primaryUnavailable();
-assert.deepEqual(Object.keys(unavailable), ['5KEYS AERY', 'Stella Uploader (Full)']);
-assert.equal(unavailable['5KEYS AERY'].sourceUrl, 'https://asumatoki.kr/');
-assert.equal(unavailable['Stella Uploader (Full)'].sourceUrl, 'https://stellabms.xyz/upload_full.html');
+const fallbacks = api.primaryFallbacks();
+assert.deepEqual(Array.from(fallbacks, item => [item.id, item.name, item.symbol]), [
+  ['5keys-aery', '5KEYS AERY', '⑤'], ['stella-uploader-full', 'Stella Uploader (Full)', 'sU'],
+]);
+assert.equal(fallbacks[0].sourceHeaderUrl, 'https://asumatoki.kr/table/aery/header.json');
+assert.equal(fallbacks[0].sourceDataUrl, 'https://5aery.com/table/aery/data.json');
+assert.equal(fallbacks[1].sourceHeaderUrl, 'https://stellabms.xyz/header_upload_full.json');
+assert.equal(fallbacks[1].sourceDataUrl, 'https://stellabms.xyz/score_upload_full.json');
 assert.deepEqual(Array.from(groups, g => g.name), ['Starter', 'Insane', 'Overjoy', 'DP', 'Gimmick', 'Others', 'PMS']);
 assert.equal(api.additionalDisclaimer, 'GingerRush does not fully support these tables. Some charts may not be downloadable.');
 assert.equal(api.catalogDisplayName(entries[2]), '[▽] NEW GENERATION 通常難易度表 (Normal 2)');
@@ -156,8 +186,21 @@ assert.deepEqual(Array.from(files.get('LR2files/Database/Score/player.db')), loc
 assert.ok(api.manifest.tables.some(t => t.id === 'manual-local-table'));
 assert.deepEqual(Array.from(files.get('LR2files/BMS/local-silent.bms')), [1, 2, 3]);
 
+await api.setCatalogTableEnabled('5keys-aery', true, undefined, catalog);
+await api.setCatalogTableEnabled('stella-uploader-full', true, undefined, catalog);
+assert.equal(requests.filter(url => url === fallbackFixtures[0].header || url === fallbackFixtures[0].dataUrl).length, 2,
+  'AERY opt-in loads metadata JSON only');
+assert.equal(requests.filter(url => url === fallbackFixtures[1].header || url === fallbackFixtures[1].dataUrl).length, 2,
+  'Stella Full opt-in loads metadata JSON only');
+const aery = api.manifest.tables.find(t => t.catalogId === '5keys-aery');
+assert.equal(aery.mode, 5, '5KEYS AERY native placeholder rows use the five-key mode');
+assert.deepEqual(Array.from(api.orderedLevels(aery), level => api.nativeLevelName(aery, level)), ['⑤15', '⑤15+', '⑤16']);
+const stellaFull = api.manifest.tables.find(t => t.catalogId === 'stella-uploader-full');
+assert.deepEqual(Array.from(api.orderedLevels(stellaFull), level => api.nativeLevelName(stellaFull, level)), ['sU2025/12', 'sU2026/01', 'sU2026/02']);
+assert.ok(api.enabledCatalogIds().includes('5keys-aery') && api.enabledCatalogIds().includes('stella-uploader-full'));
+
 const reloaded = loadApi();
-assert.deepEqual(Array.from(reloaded.enabledCatalogIds()), ['table-33', 'new-generation']);
+assert.deepEqual(Array.from(reloaded.enabledCatalogIds()), ['table-33', 'new-generation', '5keys-aery', 'stella-uploader-full']);
 assert.ok(reloaded.manifest.tables.some(t => t.id === 'manual-local-table'));
 
 // Legacy selections are recovered from existing catalog rows and preserved;
