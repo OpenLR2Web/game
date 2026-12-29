@@ -1346,6 +1346,7 @@ void DrawOverlayOnDefault()
 } // namespace
 
 extern "C" EMSCRIPTEN_KEEPALIVE void web_present_cached_frame();
+extern "C" EMSCRIPTEN_KEEPALIVE void web_capture_frame();
 
 static void PresentTextureToDefault(GLuint texture, int texW, int texH)
 {
