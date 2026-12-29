@@ -39,14 +39,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected=5fa19041ca752d4a3539e114565fd598783e68d9
+          expected=c3884529cd12a24ecb6b205b52ee910735d6bbf3
           actual=$(git -C pages rev-parse HEAD)
           if [[ "$actual" != "$expected" ]]; then
             echo "Refusing deployment: gh-pages is $actual, expected $expected" >&2
             exit 1
           fi
           test -d pages/preview-v1.0.58
-          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.1
+          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.2
 
       - name: Verify successful native build artifact
         env:
@@ -113,9 +113,14 @@ jobs:
           git -C pages config user.name "$GIT_AUTHOR_NAME"
           git -C pages config user.email "$GIT_AUTHOR_EMAIL"
           git -C pages add -A
-          git -C pages commit -m 'Publish OpenLR2 Web 0.9 to game Pages'
-          test "$(git -C pages rev-parse HEAD^ )" = 5fa19041ca752d4a3539e114565fd598783e68d9
-          git -C pages push origin HEAD:gh-pages
+          if ! git -C pages diff --cached --quiet; then
+            git -C pages commit -m 'Publish OpenLR2 Web 0.9 to game Pages'
+            test "$(git -C pages rev-parse HEAD^ )" = c3884529cd12a24ecb6b205b52ee910735d6bbf3
+            git -C pages push origin HEAD:gh-pages
+          else
+            test "$(git -C pages rev-parse HEAD)" = c3884529cd12a24ecb6b205b52ee910735d6bbf3
+            echo 'Pages already contains the exact staged 0.9.2 release.'
+          fi
 
       - name: Compare resolver metadata-only responses
         continue-on-error: true
@@ -147,15 +152,22 @@ jobs:
         run: |
           set -euo pipefail
           base=https://openlr2web.github.io/game
+          version_ready=false
           for i in {1..150}; do
-            if curl -fsS "$base/version.json?verify=$GITHUB_SHA" -o /tmp/live-version.json; then break; fi
+            if curl -fsS "$base/version.json?verify=$GITHUB_SHA-$i" -o /tmp/live-version.json; then
+              live_version=$(python3 -c 'import json;print(json.load(open("/tmp/live-version.json"))["version"])')
+              if [[ "$live_version" == 0.9.2 ]]; then
+                version_ready=true
+                break
+              fi
+            fi
             sleep 2
           done
-          test "$(python3 -c 'import json;print(json.load(open("/tmp/live-version.json"))["version"])')" = 0.9.2
+          test "$version_ready" = true
           for file in index.html js/app.js openlr2.js openlr2.wasm openlr2.data sw.js; do
-            curl -fsS "$base/$file?verify=$GITHUB_SHA" -o "/tmp/live-$(basename "$file")"
+            curl -fsS "$base/$file?verify=$GITHUB_SHA-$RANDOM" -o "/tmp/live-$(basename "$file")"
           done
           grep -q 'OpenLR2' /tmp/live-index.html
           grep -q 'Select the "TABLES" in-game' /tmp/live-app.js
           grep -q "register('sw.js')" /tmp/live-app.js
-          ! curl -fsS "$base/synthetic-lr2-fixture.zip" -o /dev/null
+          ! curl -fsS "$base/synthetic-lr2-fixture.zip?verify=$GITHUB_SHA" -o /dev/null
