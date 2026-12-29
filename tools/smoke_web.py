@@ -44,6 +44,10 @@ parser.add_argument(
     "--table-play", action="store_true",
     help="drive a missing native table chart through cancel, hash mismatch, correct import, resume, and reload",
 )
+parser.add_argument(
+    "--skip-bga-check", action="store_true",
+    help="skip only the synthetic BGA pixel assertions for focused non-BGA diagnostics",
+)
 parser.add_argument("--native-table-matrix", type=Path, help="validate published metadata by opening each native wheel level")
 parser.add_argument("--table-first-import", action="store_true", help="resolve and import the first archive without a previous attempt")
 args = parser.parse_args()
@@ -1226,7 +1230,7 @@ def run(page, url, archive):
         result["stage"] = "keyboard play"
         play_offset = len(logs)
         audio_buffers_before_play = page.evaluate("__lr2Audio.inspectState().buffers.length")
-        if args.play == "5":
+        if args.play == "5" and not args.skip_bga_check:
             # Fresh profile may start on TABLES; select visible BMS then descend.
             point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
               return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")
@@ -1307,6 +1311,8 @@ def run(page, url, archive):
             require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
                     f"native poor BGA did not replace the base after a miss: {poor_pixel}")
             page.screenshot(path=args.out / "bga-poor.png")
+        elif args.play == "5":
+            result["bga_visual_check"] = "skipped by focused non-BGA diagnostic"
         # Tap the generated P1 lane-1 key while the dense, silent chart runs.
         # This traverses Playwright, input.js, and the native judgement path.
         lane_taps = 0
