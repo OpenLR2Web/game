@@ -1108,6 +1108,8 @@ def run(page, url, archive):
           LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage, next);
           LR2Storage.unlink('LR2files/BMS/Smoke/5.bms');
           LR2Storage.unlink('LR2files/BMS/Smoke/7.bms');
+          LR2Storage.writeFile('LR2files/BMS/Smoke/999-PreviewCancel.bms',
+            new TextEncoder().encode('#PLAYER 1\\n#TITLE 999 PreviewCancel\\n#BPM 120\\n#PLAYLEVEL 1\\n#RANK 2\\n#00011:01\\n'));
           LR2Storage.unlink('LR2files/Database/song.db');
           LR2Storage.unlink('nowstate.json');
           await LR2Storage.persist();
@@ -1128,6 +1130,8 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=450)
         page.wait_for_timeout(800)
         require(state_now()["state"] == "select", "preview stress native select did not open")
+        page.keyboard.press("Home", delay=100)
+        page.wait_for_timeout(300)
         route = [state_now()]
         cdp = page.context.new_cdp_session(page)
         screencast_frames = []
