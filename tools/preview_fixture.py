@@ -1,8 +1,8 @@
 """Synthetic, silent chart used only by the private native preview smoke test."""
 
-PREVIEW_STRESS_PATH = "LR2files/BMS/Smoke/000-PreviewStress.bms"
+PREVIEW_STRESS_PATH = "LR2files/BMS/000-PreviewStress.bms"
 PREVIEW_STRESS_TITLE = "000 PreviewStress"
-PREVIEW_MALFORMED_PATH = "LR2files/BMS/Smoke/001-PreviewMalformed.bms"
+PREVIEW_MALFORMED_PATH = "LR2files/BMS/001-PreviewMalformed.bms"
 
 
 def presented_pixel(logical_x, logical_y, image_width, image_height, backbuffer_width=640, backbuffer_height=480):

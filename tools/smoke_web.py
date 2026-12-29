@@ -1099,21 +1099,22 @@ def run(page, url, archive):
         result["stage"] = "native preview stress route"
         def state_now():
             return json.loads(read(page, "nowstate.json"))
-        # Keep the generated stress chart as the sole wheel row. That makes
-        # the native preview route deterministic and prevents accidental
-        # CloudSmoke gameplay while this test measures preview parsing.
+        # Put both generated preview rows directly in the synthetic BMS root.
+        # LR2's song parent hash points at the configured root; nesting these
+        # BMS files one folder deeper leaves fixture rows inaccessible in the
+        # native wheel even though they are indexed in song.db.
         page.evaluate("""async () => {
           const decoder = new TextDecoder('shift_jis');
           const config = decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml'));
           const openlr2 = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
           const values = LR2LauncherSettings.readValues(config, openlr2);
-          values.jukeboxPaths = 'LR2files/BMS/Smoke/';
+          values.jukeboxPaths = 'LR2files/BMS/';
           values['select.preview'] = '1';
           const next = LR2LauncherSettings.applyValues(config, openlr2, values);
           LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage, next);
           LR2Storage.unlink('LR2files/BMS/Smoke/5.bms');
           LR2Storage.unlink('LR2files/BMS/Smoke/7.bms');
-          LR2Storage.writeFile('LR2files/BMS/Smoke/999-PreviewCancel.bms',
+          LR2Storage.writeFile('LR2files/BMS/999-PreviewCancel.bms',
             new TextEncoder().encode('#PLAYER 1\\n#TITLE 999 PreviewCancel\\n#BPM 120\\n#PLAYLEVEL 1\\n#RANK 2\\n#00011:01\\n'));
           LR2Storage.unlink('LR2files/Database/song.db');
           LR2Storage.unlink('nowstate.json');
@@ -1121,7 +1122,9 @@ def run(page, url, archive):
         }""")
         page.reload()
         page.wait_for_selector("#boot-start", timeout=30000)
-        # Re-enter the native engine with only the generated stress chart.
+        # Re-enter the native engine with both generated preview rows at the
+        # configured BMS root; the Smoke subfolder keeps the other fixture
+        # media available but does not affect this native wheel route.
         start_offset = len(logs)
         preview_log_start = start_offset
         page.click("#boot-start")
@@ -1134,17 +1137,17 @@ def run(page, url, archive):
         stress_songs = db(read(page, "LR2files/Database/song.db"))
         stress_rows = stress_songs.execute(
             "select title,path from song where path in (?,?) order by title",
-            (PREVIEW_STRESS_PATH, "LR2files/BMS/Smoke/999-PreviewCancel.bms"),
+            (PREVIEW_STRESS_PATH, "LR2files/BMS/999-PreviewCancel.bms"),
         ).fetchall()
         result["preview_rescan_rows"] = stress_rows
         native_song_rows = stress_songs.execute(
             "select title,path,parent,folder from song where path in (?,?) order by path",
-            (PREVIEW_STRESS_PATH, "LR2files/BMS/Smoke/999-PreviewCancel.bms"),
+            (PREVIEW_STRESS_PATH, "LR2files/BMS/999-PreviewCancel.bms"),
         ).fetchall()
         native_smoke_folders = stress_songs.execute(
-            "select title,path,parent,type,command from folder where path like '%/Smoke/%' or path like '%/Smoke/' or title='Smoke' order by path"
+            "select title,path,parent,type,command from folder where path like 'LR2files/BMS/%' or title='BMS' order by path"
         ).fetchall()
-        folder_path_variants = ["LR2files/BMS/Smoke/", "LR2files/BMS/Smoke", "LR2files/BMS\\Smoke\\"]
+        folder_path_variants = ["LR2files/BMS/", "LR2files/BMS", "LR2files\\BMS\\"]
         result["preview_native_hierarchy_diagnostic"] = {
             "songs": native_song_rows,
             "folders": native_smoke_folders,
@@ -1162,7 +1165,7 @@ def run(page, url, archive):
           return {paths: LR2LauncherSettings.readPaths(config, false), preview: values['select.preview']};
         }""")
         result["preview_stress_config"] = stress_config
-        require(stress_config["paths"] == ["LR2files/BMS/Smoke/"] and stress_config["preview"] == "1",
+        require(stress_config["paths"] == ["LR2files/BMS/"] and stress_config["preview"] == "1",
                 "isolated preview root or explicit preview-on setting was not persisted")
         page.wait_for_timeout(700)
         page.keyboard.press("Enter", delay=450)
@@ -1237,7 +1240,7 @@ def run(page, url, archive):
                     "data": base64.b64encode(shot).decode("ascii"),
                 })
                 page.wait_for_timeout(60)
-        # The sorted fixture has exactly two rows: 000 PreviewStress and
+        # The native root has exactly two synthetic chart rows: 000 PreviewStress and
         # 999 PreviewCancel. Move down and back up using actual native controls
         # so the engine refreshes the selected row and starts its 500 ms
         # preview debounce. A screen-coordinate click on a non-centre bar
@@ -1255,7 +1258,7 @@ def run(page, url, archive):
             page.wait_for_timeout(650)
         selected_stress = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
         result["preview_native_selection_route"] = [selected_cancel, selected_stress]
-        require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/Smoke/999-PreviewCancel.bms",
+        require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/999-PreviewCancel.bms",
                 f"ArrowDown did not select the generated cancel row: {selected_cancel}")
         require(selected_stress and selected_stress["path"] == PREVIEW_STRESS_PATH,
                 f"ArrowUp did not return to the generated stress row: {selected_stress}")
