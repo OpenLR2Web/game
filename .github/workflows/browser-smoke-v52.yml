@@ -2,7 +2,7 @@ name: Browser build 0.9.0 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/v0.9-firefox-pacing]
   workflow_dispatch:
     inputs:
       focused_bga:
@@ -332,7 +332,7 @@ jobs:
           set -euo pipefail
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
             --profile fresh --play 5 --skip-bga-check --preview-stress --allow-empty-local-bgm \
-            --browser firefox --out "$RUNNER_TEMP/macos-firefox-diagnostic"
+            --browser firefox --scheduler-baseline --out "$RUNNER_TEMP/macos-firefox-diagnostic"
       - name: Upload Firefox diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -393,7 +393,7 @@ jobs:
           set -euo pipefail
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
             --profile fresh --play 5 --skip-bga-check --preview-stress \
-            --browser chromium --out "$RUNNER_TEMP/chromium-non-bga-diagnostic"
+            --browser chromium --scheduler-baseline --out "$RUNNER_TEMP/chromium-non-bga-diagnostic"
       - name: Upload Chromium diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -456,7 +456,7 @@ jobs:
           set -euo pipefail
           xvfb-run -a python tools/smoke_web.py synthetic-lr2-fixture.zip \
             --profile fresh --play 5 --skip-bga-check --preview-stress \
-            --browser firefox --headed --out "$RUNNER_TEMP/linux-firefox-preview"
+            --browser firefox --headed --scheduler-baseline --out "$RUNNER_TEMP/linux-firefox-preview"
       - name: Upload Linux Firefox diagnostics
         if: always()
         uses: actions/upload-artifact@v4

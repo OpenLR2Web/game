@@ -39,6 +39,10 @@ parser.add_argument(
 parser.add_argument("--browser", choices=["chromium", "firefox"], default="chromium")
 parser.add_argument("--headed", action="store_true", help="run the browser with a visible window (use xvfb-run on Linux)")
 parser.add_argument(
+    "--scheduler-baseline", action="store_true",
+    help="measure same-process plain-page and WebGL-canvas rAF before launching the game",
+)
+parser.add_argument(
     "--menu-tests", action="store_true",
     help="click the stock native key-config and skin/sound menu entries and capture their scenes",
 )
@@ -132,6 +136,57 @@ def chart_package(title):
 def require(condition, reason):
     if not condition:
         raise RuntimeError(reason)
+
+
+def measure_scheduler_baselines(page, duration_ms=2500):
+    """Measure browser callback pacing without the native engine in the same process."""
+    page.goto("about:blank")
+    return page.evaluate("""async durationMs => {
+      const summarize = gaps => {
+        const sorted = gaps.slice().sort((a, b) => a - b);
+        const at = p => sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)] : null;
+        return {callbacks: gaps.length + 1,
+          meanGapMs: gaps.length ? Number((gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length).toFixed(2)) : null,
+          p50GapMs: at(.5), p95GapMs: at(.95), maxGapMs: sorted.length ? sorted[sorted.length - 1] : null};
+      };
+      const sample = draw => new Promise(resolve => {
+        let canvas = null, gl = null, renderer = null;
+        if (draw) {
+          document.body.style.margin = '0';
+          canvas = document.createElement('canvas');
+          canvas.width = 640; canvas.height = 480;
+          canvas.style.cssText = 'display:block;width:100vw;height:100vh';
+          document.body.appendChild(canvas);
+          gl = canvas.getContext('webgl2', {alpha:false, antialias:false, powerPreference:'default'});
+          if (gl) {
+            const ext = gl.getExtension('WEBGL_debug_renderer_info');
+            renderer = {vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+              renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+              version: gl.getParameter(gl.VERSION), contextAttributes: gl.getContextAttributes()};
+          }
+        }
+        const gaps = [];
+        let previous = null, callbacks = 0;
+        const endAt = performance.now() + durationMs;
+        const frame = now => {
+          callbacks++;
+          if (previous !== null) gaps.push(now - previous);
+          previous = now;
+          if (gl) {
+            gl.clearColor((callbacks % 2) ? .04 : .08, .18, .32, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+          }
+          if (performance.now() < endAt) requestAnimationFrame(frame);
+          else resolve({timing: summarize(gaps), renderer});
+        };
+        requestAnimationFrame(frame);
+      });
+      const plainPage = await sample(false);
+      const webglCanvas = await sample(true);
+      return {durationMs, visibilityState: document.visibilityState,
+        devicePixelRatio, viewport: {width: innerWidth, height: innerHeight},
+        plainPage, webglCanvas};
+    }""", duration_ms)
 
 
 def open_advanced_settings(page):
@@ -1784,6 +1839,8 @@ try:
             )
         page = browser.new_page()
         try:
+            if args.scheduler_baseline:
+                result["scheduler_baseline"] = measure_scheduler_baselines(page)
             run(
                 page,
                 f"http://127.0.0.1:{server.server_port}/OpenLR2-Web/index.html?debugperf=1&debugpreview=1",
