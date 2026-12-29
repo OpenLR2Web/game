@@ -1026,10 +1026,16 @@ def run(page, url, archive):
                 bga_base = "bga-base.WMV"
             else:
                 bga_base = "bga-base.bmp"
-            chart_lines.extend([
-                f"#BMP01 {bga_base}", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
-                "#00004:01", "#00107:02", "#01006:03",
-            ])
+            if args.movie_orientation:
+                # Keep the movie as the only active BGA source. The ordinary
+                # compositor fixture's later overlay/poor events can replace
+                # the base before the orientation sample is captured.
+                chart_lines.extend([f"#BMP01 {bga_base}", "#00004:01"])
+            else:
+                chart_lines.extend([
+                    f"#BMP01 {bga_base}", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
+                    "#00004:01", "#00107:02", "#01006:03",
+                ])
         # Dense, silent lane-one notes keep the native chart playable long
         # enough for real keyboard taps after the browser audio load completes.
         chart_lines.extend(f"#{measure:03d}11:" + "01" * 16 for measure in range(1, 33))
