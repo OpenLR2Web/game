@@ -112,7 +112,7 @@ def prepare(source, destination, version=VERSION):
     )
     replace_once(
         target / "js/app.js",
-        "navigator.serviceWorker.register('sw.js').catch(function () {});",
+        "navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});",
         "navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});",
     )
 
