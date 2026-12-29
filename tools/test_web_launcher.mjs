@@ -251,8 +251,12 @@ test('fresh defaults only run when neither native config file existed before ass
 test('free-up-space inventory is restricted to BMS, theme, and sound paths', () => {
   const elements = new Map();
   const element = () => ({
+    width: 640,
+    height: 480,
     classList: { add() {}, remove() {}, toggle() {} },
     addEventListener() {},
+    getBoundingClientRect() { return { width: 640, height: 480 }; },
+    focus() {},
   });
   const appContext = {
     globalThis: {},
@@ -260,6 +264,7 @@ test('free-up-space inventory is restricted to BMS, theme, and sound paths', () 
     navigator: {},
     location: { protocol: 'file:' },
     document: {
+      body: { classList: { toggle() {} } },
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
       addEventListener() {},
     },
@@ -310,10 +315,13 @@ test('launcher update bumps matching service-worker cache and app version', () =
   }
 });
 
-test('Advanced menu can open below the launcher bar', () => {
+test('launcher controls wrap in the top bar and hide during fullscreen', () => {
   const css = fs.readFileSync(new URL('../web/site/css/lr2.css', import.meta.url), 'utf8');
-  assert.match(css, /#topbar\s*\{[^}]*overflow:\s*visible/s);
-  assert.match(css, /\.advanced-menu\s*\{[^}]*position:\s*absolute/s);
+  const index = fs.readFileSync(new URL('../web/site/index.html', import.meta.url), 'utf8');
+  assert.match(index, /<nav id="topbar" aria-label="Launcher controls">/);
+  assert.match(css, /#topbar\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(css, /body\.is-fullscreen #topbar\s*\{\s*display:\s*none;?\s*\}/);
+  assert.doesNotMatch(css, /\.advanced-menu/);
 });
 
 test('native select skin routes Skin & Sound and Key Config buttons to their labeled scenes', () => {
