@@ -1151,11 +1151,15 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=450)
         page.wait_for_timeout(800)
         require(state_now()["state"] == "select", "preview stress native select did not open")
+        # Native select ignores input until its intro/startinput timer clears.
+        # The regular gameplay smoke waits 1.6 s at each transition; use the
+        # same settled input window here before opening the selected folder.
+        page.wait_for_timeout(900)
         route = [state_now()]
         # The first Enter opens the native Smoke folder. The selected stress
         # row then starts preview parsing while the scene remains in select.
         page.keyboard.press("Enter", delay=150)
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(1600)
         route.append(state_now())
         page.keyboard.press("Home", delay=100)
         page.wait_for_timeout(300)
