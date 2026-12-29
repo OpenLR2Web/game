@@ -223,11 +223,18 @@ def verify_movie_orientation(page, args, result):
 
     fractions = ((.12, .12), (.88, .12), (.12, .88), (.88, .88))
     decoded_samples = [source_sample(x, y) for x, y in fractions]
+    texture_samples = (live.get("textureSamples") or {}).get("samples") or []
     # Stay away from the skin geometry's center and sample corresponding points
     # in all four asymmetric quadrants of the centered 640x480 presentation.
     direct_error = [sum(abs(a-b) for a, b in zip(src, out)) for src, out in zip(decoded_samples, rendered)]
     flipped_reference = decoded_samples[2:] + decoded_samples[:2]
     vertical_flip_error = [sum(abs(a-b) for a, b in zip(src, out)) for src, out in zip(flipped_reference, rendered)]
+    texture_direct_error = ([sum(abs(a-b) for a, b in zip(src, out))
+                             for src, out in zip(decoded_samples, texture_samples)]
+                            if len(texture_samples) == 4 else None)
+    texture_flipped_error = ([sum(abs(a-b) for a, b in zip(src, out))
+                              for src, out in zip(flipped_reference, texture_samples)]
+                             if len(texture_samples) == 4 else None)
     mime = "video/mpeg" if args.movie_orientation == "mpeg1" else "video/x-ms-asf"
     report = {
         "codec": args.movie_orientation, "decoder_frame_time": live["time"],
@@ -236,6 +243,8 @@ def verify_movie_orientation(page, args, result):
         "presented_rgb_top_left_top_right_bottom_left_bottom_right": rendered,
         "sample_rgb_l1_error": direct_error,
         "vertical_flip_sample_rgb_l1_error": vertical_flip_error,
+        "uploaded_texture_direct_sample_rgb_l1_error": texture_direct_error,
+        "uploaded_texture_vertical_flip_sample_rgb_l1_error": texture_flipped_error,
         "canvas_screenshot": [shot.width, shot.height], "movie_mime": trace["mime"],
         "frame_uploads": live["uploaded"], "canvas_bga_sample_grid": screenshot_grid,
         "uploaded_texture_samples": live["textureSamples"],
@@ -249,6 +258,9 @@ def verify_movie_orientation(page, args, result):
             f"movie did not route through the expected native API: {trace}")
     require(sum(sum(abs(a-b) for a, b in zip(decoded_samples[i], decoded_samples[i+2])) for i in (0,1)) > 120,
             f"reference fixture is not sufficiently vertically asymmetric: {decoded_samples}")
+    require(texture_direct_error is not None and max(texture_direct_error) < 120 and
+            texture_flipped_error is not None and min(texture_flipped_error) > 120,
+            f"uploaded movie texture did not preserve the independent frame's top/bottom orientation: {report}")
     require(max(direct_error) < 135,
             f"native presented image differs from decoded frame: {report}")
 

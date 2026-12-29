@@ -64,12 +64,14 @@ jobs:
       - name: Run native asymmetric orientation comparisons
         run: |
           set -euo pipefail
+          status=0
           python tools/generate_browser_fixture.py /tmp/orientation-mpeg1.zip --orientation-codec mpeg1
-          python tools/smoke_web.py /tmp/orientation-mpeg1.zip --profile fresh --play 5 --movie-orientation mpeg1 --out /tmp/orientation-mpeg1
+          python tools/smoke_web.py /tmp/orientation-mpeg1.zip --profile fresh --play 5 --movie-orientation mpeg1 --out /tmp/orientation-mpeg1 || status=1
           python tools/generate_browser_fixture.py /tmp/orientation-wmv2.zip --orientation-codec wmv2
-          python tools/smoke_web.py /tmp/orientation-wmv2.zip --profile fresh --play 5 --movie-orientation wmv2 --out /tmp/orientation-wmv2
+          python tools/smoke_web.py /tmp/orientation-wmv2.zip --profile fresh --play 5 --movie-orientation wmv2 --out /tmp/orientation-wmv2 || status=1
           python tools/generate_browser_fixture.py /tmp/orientation-wmv3.zip --video-bga tools/fixtures/wmv3-silent.wmv
-          python tools/smoke_web.py /tmp/orientation-wmv3.zip --profile fresh --play 5 --movie-orientation wmv3 --out /tmp/orientation-wmv3
+          python tools/smoke_web.py /tmp/orientation-wmv3.zip --profile fresh --play 5 --movie-orientation wmv3 --out /tmp/orientation-wmv3 || status=1
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
