@@ -22,7 +22,7 @@ function make(name, codec, mux, extra = []) {
   generated.push({ name, path });
   return path;
 }
-async function decode(path, expected, testSeek = false) {
+async function decode(path, expected, testSeek = false, expectedWidth = 96, expectedHeight = 64) {
   const module = await createDecoder({ wasmBinary: wasm });
   const bytes = new Uint8Array(readFileSync(path));
   assert.ok(bytes.byteLength > 0 && bytes.byteLength <= 64 * 1024 * 1024);
@@ -34,14 +34,15 @@ async function decode(path, expected, testSeek = false) {
   module._free(ptr);
   if (!expected) { assert.equal(opened, 0, path); module._legacy_av_close(); return false; }
   assert.equal(opened, 1, `${path}: ${errorText(module)}`);
-  assert.equal(module._legacy_av_width(), 96);
-  assert.equal(module._legacy_av_height(), 64);
+  assert.equal(module._legacy_av_width(), expectedWidth);
+  assert.equal(module._legacy_av_height(), expectedHeight);
   assert.equal(module._legacy_av_next(), 1, `${path}: ${errorText(module)}`);
   assert.equal(module._legacy_av_next(), 1, `${path}: second frame missing`);
   assert.equal(module._legacy_av_next(), 1, `${path}: third frame missing`);
+  const firstFrame = module.HEAPU8.slice(module._legacy_av_frame_ptr(), module._legacy_av_frame_ptr() + expectedWidth * expectedHeight * 4);
   const framePtr = module._legacy_av_frame_ptr();
-  const frame = module.HEAPU8.slice(framePtr, framePtr + 96 * 64 * 4);
-  assert.equal(frame.byteLength, 96 * 64 * 4);
+  const frame = module.HEAPU8.slice(framePtr, framePtr + expectedWidth * expectedHeight * 4);
+  assert.equal(frame.byteLength, expectedWidth * expectedHeight * 4);
   assert.ok(frame.some((x, i) => i % 4 !== 3 && x > 0), 'decoded RGB pixels should contain the generated test pattern');
   if (testSeek) {
     const seekOk = module._legacy_av_seek(0.65);
@@ -51,6 +52,8 @@ async function decode(path, expected, testSeek = false) {
     while (result === 1 && module._legacy_av_time() + 0.001 < 0.65 && sought < 32);
     assert.equal(result, 1, `${path}: seek returned no frame after ${sought} tries at ${module._legacy_av_time()}s (${errorText(module)})`);
     assert.ok(module._legacy_av_time() + 0.001 >= 0.65, `${path}: seek stopped before the requested time`);
+    const soughtFrame = module.HEAPU8.subarray(module._legacy_av_frame_ptr(), module._legacy_av_frame_ptr() + expectedWidth * expectedHeight * 4);
+    assert.ok(soughtFrame.some((x, i) => x !== firstFrame[i]), `${path}: seek returned an unchanged frame`);
   }
   module._legacy_av_close();
   return true;
@@ -179,11 +182,13 @@ try {
   let mjpegPath = '', mpeg2AviPath = '', vp8Path = '';
   for (const [name, codec, mux, extra] of cases) {
     const path = make(`${name}.${mux}`, codec, mux, extra);
-    await decode(path, true, name === 'mjpeg-avi');
+    await decode(path, true, name === 'mjpeg-avi' || name === 'wmv2-asf');
     if (name === 'mjpeg-avi') mjpegPath = path;
     if (name === 'mpeg2-avi') mpeg2AviPath = path;
     if (name === 'vp8-webm') vp8Path = path;
   }
+  const wmv3Fixture = join(root, 'tools/fixtures/wmv3-silent.wmv');
+  await decode(wmv3Fixture, true, true, 960, 544);
   await Promise.all([runWorker(mjpegPath), runWorker(mpeg2AviPath), runWorker(vp8Path)]);
   const audioCases = [
     ['tone-mp3.mp3', 'libmp3lame', 'mp3'],

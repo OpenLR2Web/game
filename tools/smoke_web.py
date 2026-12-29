@@ -55,6 +55,10 @@ parser.add_argument(
     help="skip only the synthetic BGA pixel assertions for focused non-BGA diagnostics",
 )
 parser.add_argument(
+    "--wmv-bga-only", action="store_true",
+    help="stop after native synthetic WMV BGA rendering and state checks",
+)
+parser.add_argument(
     "--allow-empty-local-bgm", action="store_true",
     help="continue diagnostic audio checks when asynchronous local BGM decode is absent",
 )
@@ -817,6 +821,37 @@ def run(page, url, archive):
                            if urlsplit(route.request.url).hostname == "127.0.0.1"
                            else route.abort())
     result["stage"] = "launcher"
+    page.add_init_script("""(() => {
+      const bind = () => {
+        const api = window.__lr2MovieApi;
+        if (!api || api.__traceBound) return false;
+        api.__traceBound = true;
+        const trace = window.__legacyMovieTrace = { created: [], records: {} };
+        for (const name of ['create', 'info', 'play', 'seek', 'upload']) {
+          const original = api[name];
+          api[name] = function (...args) {
+            const value = original.apply(this, args);
+            if (name === 'create') {
+              trace.created.push({mime: args[1], bytes: args[0]?.byteLength || 0, id: value?.id || 0});
+            } else if (name === 'info' && value) {
+              const record = trace.records[args[0]] ||= {infoCalls: 0, uploadCalls: 0, uploadSuccess: 0};
+              record.infoCalls++; record.state = value.state; record.width = value.width;
+              record.height = value.height; record.time = value.currentTime; record.error = value.error || '';
+            } else if (name === 'upload') {
+              const record = trace.records[args[0]] ||= {infoCalls: 0, uploadCalls: 0, uploadSuccess: 0};
+              record.uploadCalls++; if (value) record.uploadSuccess++;
+            } else if (name === 'play' || name === 'seek') {
+              const record = trace.records[args[0]] ||= {infoCalls: 0, uploadCalls: 0, uploadSuccess: 0};
+              record[name + 'Calls'] = (record[name + 'Calls'] || 0) + 1;
+              record.lastActionResult = !!value;
+            }
+            return value;
+          };
+        }
+        return true;
+      };
+      const poll = setInterval(() => { if (bind()) clearInterval(poll); }, 10);
+    })()""")
     page.goto(url)
     page.wait_for_selector("#boot-import")
     zip_link = page.locator("#boot-body a[target='_blank']")
@@ -923,7 +958,7 @@ def run(page, url, archive):
         ]
         if mode == 5:
             chart_lines.extend([
-                "#BMP01 bga-base.bmp", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
+                "#BMP01 bga-base.wmv", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
                 "#00004:01", "#00107:02", "#01006:03",
             ])
         # Dense, silent lane-one notes keep the native chart playable long
@@ -1563,6 +1598,16 @@ def run(page, url, archive):
                     logical_x, logical_y, bga_shot.width, bga_shot.height
                 ))
             base_pixel = sample_bga(335, 135)
+            # Video decode is asynchronous and headless Chromium can take more
+            # than one second to upload the first frame after entering Play.
+            # Poll the actual presented pixel instead of assuming a fixed wait
+            # implies that the decoder and GPU have caught up.
+            for _ in range(30):
+                if max(base_pixel) > 35:
+                    break
+                page.wait_for_timeout(500)
+                bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
+                base_pixel = sample_bga(335, 135)
             overlay_pixel = sample_bga(440, 240)
             result["bga_visual_pixels"] = {
                 "base": base_pixel,
@@ -1579,9 +1624,14 @@ def run(page, url, archive):
                     for x, y in ((335, 135), (440, 240), (330, 125), (555, 355))
                 },
             }
+            result["legacy_movie_trace"] = page.evaluate("window.__legacyMovieTrace || null")
             page.screenshot(path=args.out / "bga-composite.png")
-            require(base_pixel[2] > base_pixel[0] * 2,
-                    f"native BGA base was hidden or misordered: {base_pixel}")
+            if args.wmv_bga_only:
+                require(max(base_pixel) > 35,
+                        f"native WMV BGA rendered a black/empty base frame: {base_pixel}")
+            else:
+                require(base_pixel[2] > base_pixel[0] * 2,
+                        f"native BGA base was hidden or misordered: {base_pixel}")
             require(overlay_pixel[0] > overlay_pixel[2] * 2,
                     f"native transparent BGA overlay did not composite: {overlay_pixel}")
             # The synthetic unplayed lane notes start in measure 1. Let them
@@ -1596,6 +1646,19 @@ def run(page, url, archive):
             require(poor_pixel[0] > poor_pixel[2] * 2 and poor_pixel[1] > poor_pixel[2] * 2,
                     f"native poor BGA did not replace the base after a miss: {poor_pixel}")
             page.screenshot(path=args.out / "bga-poor.png")
+            if args.wmv_bga_only:
+                trace = page.evaluate("window.__legacyMovieTrace || null")
+                result["legacy_movie_trace"] = trace
+                require(trace and any(item["mime"] == "video/x-ms-asf" and item["bytes"] > 0 for item in trace["created"]),
+                        f"native BGA did not route the synthetic WMV file through the ASF movie API: {trace}")
+                require(any(record.get("width", 0) > 0 and record.get("height", 0) > 0 and
+                            record.get("state") != "failed" and record.get("uploadSuccess", 0) > 0
+                            for record in trace["records"].values()),
+                        f"synthetic WMV decoded dimensions or WebGL frame upload were not observed: {trace}")
+                result["wmv_bga_end_to_end"] = True
+                result["pass"] = True
+                result["stage"] = "native WMV BGA rendering"
+                return
         elif args.play == "5" and (args.skip_bga_check or args.skip_bga_visual):
             result["bga_visual_check"] = "skipped by focused non-BGA diagnostic"
         # Tap the generated P1 lane-1 key while the dense, silent chart runs.
@@ -1889,6 +1952,10 @@ try:
                 archive,
             )
         except Exception:
+            try:
+                result["failure_legacy_movie_trace"] = page.evaluate("window.__legacyMovieTrace || null")
+            except Exception:
+                pass
             if not page.is_closed():
                 page.screenshot(path=args.out / "failure.png", timeout=5000)
             raise
