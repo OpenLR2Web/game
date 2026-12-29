@@ -48,6 +48,10 @@ parser.add_argument(
     "--skip-bga-check", action="store_true",
     help="skip only the synthetic BGA pixel assertions for focused non-BGA diagnostics",
 )
+parser.add_argument(
+    "--allow-empty-local-bgm", action="store_true",
+    help="continue diagnostic audio checks when asynchronous local BGM decode is absent",
+)
 parser.add_argument("--native-table-matrix", type=Path, help="validate published metadata by opening each native wheel level")
 parser.add_argument("--table-first-import", action="store_true", help="resolve and import the first archive without a previous attempt")
 args = parser.parse_args()
@@ -978,12 +982,23 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=450)
         page.wait_for_function("() => (window.__lr2Perf.getStats()?.frames||0)>10")
         result["audio"] = page.evaluate("__lr2Audio.state")
-        result["audio_runtime"] = page.evaluate("__lr2Audio.inspectState()")
+        # Firefox can finish native scene startup before browser WAV decode
+        # completes. Give the normal local BGM path a bounded settle window,
+        # then keep its measured result separate from the synthetic DSP test.
+        for _ in range(40):
+            result["audio_runtime"] = page.evaluate("__lr2Audio.inspectState()")
+            if result["audio_runtime"]["buffers"]:
+                break
+            page.wait_for_timeout(250)
         audio_errors = [line for line in logs[offset:] if "音声ファイルが見つかりません。LR2files/Bgm/*/select.wav" in line]
         result["select_bgm_resolution"] = "missing" if audio_errors else "loaded"
         require(not audio_errors, "native select BGM wildcard was not resolved")
         active_voices = [voice for voice in result["audio_runtime"]["voices"] if voice["active"]]
-        require(result["audio_runtime"]["buffers"], "local BGM/soundset did not decode any audio buffers")
+        result["local_bgm_buffer_count"] = len(result["audio_runtime"]["buffers"])
+        if not args.allow_empty_local_bgm:
+            require(result["audio_runtime"]["buffers"], "local BGM/soundset did not decode any audio buffers")
+        else:
+            result["local_bgm_decode_observed"] = bool(result["audio_runtime"]["buffers"])
         if active_voices:
             initial_voice = active_voices[0]
             page.wait_for_timeout(220)
@@ -998,6 +1013,8 @@ def run(page, url, archive):
             # Baseline-only CI proves the looping SELECT BGM. Feature smoke
             # must still decode local buffers and later decodes the table chart.
             result["audio_timeline"] = "no active SELECT voice in fresh feature session"
+        elif args.allow_empty_local_bgm:
+            result["audio_timeline"] = "no native SELECT voice observed during focused diagnostic"
         else:
             raise RuntimeError("native select scene has no active Web Audio source")
         result["audio_dsp_smoke"] = page.evaluate("""async () => {
@@ -1077,16 +1094,29 @@ def run(page, url, archive):
         result["stage"] = "native preview stress route"
         def state_now():
             return json.loads(read(page, "nowstate.json"))
-        def click_logical(x, y):
-            point = page.evaluate("""([x,y]) => {
-              const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
-              return {x:r.left+(v.x+x*v.w/640)*r.width/c.width,
-                y:r.top+(v.y+y*v.h/480)*r.height/c.height};
-            }""", [x, y])
-            page.mouse.click(point["x"], point["y"], delay=100)
-        # The regular reload regression ends at the launcher. Re-enter the
-        # native engine so this stress case exercises the rendered select scene.
+        # Keep the generated stress chart as the sole wheel row. That makes
+        # the native preview route deterministic and prevents accidental
+        # CloudSmoke gameplay while this test measures preview parsing.
+        page.evaluate("""async () => {
+          const decoder = new TextDecoder('shift_jis');
+          const config = decoder.decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          const openlr2 = decoder.decode(LR2Storage.readFile('LR2files/Config/openlr2-config.xml'));
+          const values = LR2LauncherSettings.readValues(config, openlr2);
+          values.jukeboxPaths = 'LR2files/BMS/Smoke/';
+          values['select.preview'] = '1';
+          const next = LR2LauncherSettings.applyValues(config, openlr2, values);
+          LR2LauncherSettings.saveConfig(LR2App.module, LR2Storage, next);
+          LR2Storage.unlink('LR2files/BMS/Smoke/5.bms');
+          LR2Storage.unlink('LR2files/BMS/Smoke/7.bms');
+          LR2Storage.unlink('LR2files/Database/song.db');
+          LR2Storage.unlink('nowstate.json');
+          await LR2Storage.persist();
+        }""")
+        page.reload()
+        page.wait_for_selector("#boot-start", timeout=30000)
+        # Re-enter the native engine with only the generated stress chart.
         start_offset = len(logs)
+        preview_log_start = start_offset
         page.click("#boot-start")
         for _ in range(180):
             page.wait_for_timeout(250)
@@ -1098,11 +1128,6 @@ def run(page, url, archive):
         page.keyboard.press("Enter", delay=450)
         page.wait_for_timeout(800)
         require(state_now()["state"] == "select", "preview stress native select did not open")
-        # Select the stock BMS category and open its folder using the actual
-        # rendered native controls. The stress path/title was inserted first
-        # and is asserted in the native song DB before entering this route.
-        click_logical(470, 45)
-        page.wait_for_timeout(250)
         route = [state_now()]
         cdp = page.context.new_cdp_session(page)
         screencast_frames = []
@@ -1137,16 +1162,8 @@ def run(page, url, archive):
             } catch (_) {}
           }
         }""")
-        preview_log_start = len(logs)
-        # Open the actual native BMS root and then its visible Smoke folder;
-        # the stress chart sorts first in that folder. These are rendered
-        # select-scene keyboard actions, not direct engine calls.
-        page.keyboard.press("Enter", delay=100)
-        page.wait_for_timeout(400)
-        route.append(state_now())
-        page.keyboard.press("Enter", delay=100)
-        page.wait_for_timeout(400)
-        route.append(state_now())
+        # Native preview starts from the selected row in select scene. Do not
+        # press Enter here: that would start gameplay and measure chart load.
         parse_finished = False
         for _ in range(1200):
             page.wait_for_timeout(50)
