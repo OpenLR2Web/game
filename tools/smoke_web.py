@@ -1,6 +1,6 @@
 """Private loopback regression. Python >=3.11, playwright, sandboxed Chromium."""
 
-import argparse, base64, functools, hashlib, io, json, os, re, shutil, sqlite3, tempfile, threading, time, zipfile
+import argparse, base64, functools, hashlib, io, json, os, re, shutil, sqlite3, tempfile, threading, time, zipfile, zlib
 from urllib.parse import parse_qs, urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1137,6 +1137,22 @@ def run(page, url, archive):
             (PREVIEW_STRESS_PATH, "LR2files/BMS/Smoke/999-PreviewCancel.bms"),
         ).fetchall()
         result["preview_rescan_rows"] = stress_rows
+        native_song_rows = stress_songs.execute(
+            "select title,path,parent,folder from song where path in (?,?) order by path",
+            (PREVIEW_STRESS_PATH, "LR2files/BMS/Smoke/999-PreviewCancel.bms"),
+        ).fetchall()
+        native_smoke_folders = stress_songs.execute(
+            "select title,path,parent,type,command from folder where path like '%/Smoke/%' or path like '%/Smoke/' or title='Smoke' order by path"
+        ).fetchall()
+        folder_path_variants = ["LR2files/BMS/Smoke/", "LR2files/BMS/Smoke", "LR2files/BMS\\Smoke\\"]
+        result["preview_native_hierarchy_diagnostic"] = {
+            "songs": native_song_rows,
+            "folders": native_smoke_folders,
+            "candidate_folder_crc32_cp932": {
+                path: format(zlib.crc32(path.encode("cp932")) & 0xFFFFFFFF, "x")
+                for path in folder_path_variants
+            },
+        }
         require(len(stress_rows) == 2, "isolated preview rescan did not index both generated rows")
         stress_config = page.evaluate("""() => {
           const decoder = new TextDecoder('shift_jis');
