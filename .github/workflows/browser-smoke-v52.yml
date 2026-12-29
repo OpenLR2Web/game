@@ -161,6 +161,67 @@ jobs:
           path: ${{ runner.temp }}/macos-firefox-diagnostic/
           if-no-files-found: warn
 
+  native-chromium-non-bga-diagnostic:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[firefox-diagnostic]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 09d228265e877d78ff22fa37a48e1e5cd2b4d617
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download exact native runtime and synthetic fixture
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v0.9.0-native-smoke
+          path: artifact
+          run-id: 52416528232
+          repository: OpenLR2Web/game
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Assemble diagnostic runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          artifact = Path('artifact')
+          fixtures = list(artifact.rglob('synthetic-lr2-fixture.zip'))
+          if len(fixtures) != 1:
+              raise SystemExit(f'expected exactly one synthetic fixture, found {len(fixtures)}')
+          shutil.copy2(fixtures[0], 'synthetic-lr2-fixture.zip')
+          for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
+              matches = list(artifact.rglob(name))
+              if len(matches) != 1:
+                  raise SystemExit(f'expected exactly one {name}, found {len(matches)}')
+              shutil.copy2(matches[0], Path('web/site') / name)
+          PY
+      - name: Install Chromium smoke tools
+        run: |
+          sudo apt-get update
+          python -m pip install -r tools/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+      - name: Run native Chromium audio, table, and select pacing smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/smoke_web.py synthetic-lr2-fixture.zip \
+            --profile fresh --play 7 --table-play --preview-stress \
+            --browser chromium --out "$RUNNER_TEMP/chromium-non-bga-diagnostic"
+      - name: Upload Chromium diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-chromium-non-bga-diagnostic-v0.9.0
+          path: ${{ runner.temp }}/chromium-non-bga-diagnostic/
+          if-no-files-found: warn
+
   publish-preview-v54:
     if: github.ref == 'refs/heads/source-v1.0.54-tables' && contains(github.event.head_commit.message, '[publish-v54]')
     runs-on: ubuntu-22.04
