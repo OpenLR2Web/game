@@ -213,10 +213,14 @@ def main():
                 if storage_bytes(page, "LR2files/Database/Score/player.db") != score:
                     raise RuntimeError("Select-all cleanup changed the synthetic score file")
                 report["cleanup_select_all_preserved_config_score"] = True
+                if not page.evaluate("LR2Storage.exists('LR2files/Theme/LR2/Select/select.csv')"):
+                    raise RuntimeError("Select-all cleanup removed the stock LR2 skin")
+                if not page.evaluate("LR2Storage.exists('LR2files/Sound/lr2/decide.wav')"):
+                    raise RuntimeError("Select-all cleanup removed the stock LR2 sound set")
                 page.get_by_role("button", name="Close").click()
                 page.reload()
-                page.wait_for_selector("#boot-import", state="visible", timeout=30000)
-                report["cleanup_returns_to_install_import"] = True
+                page.wait_for_selector("#boot-start", state="visible", timeout=30000)
+                report["cleanup_kept_default_assets_and_start"] = True
                 report["stage"] = "launcher screenshot"
                 page.screenshot(path=args.out / "launcher.png", full_page=True)
                 report["launcher_import_visible"] = page.locator("#boot-import").is_visible()
