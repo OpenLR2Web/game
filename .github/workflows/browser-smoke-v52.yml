@@ -2,7 +2,7 @@ name: Browser build 0.9.0 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, fix/resolver-errors-v09]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09]
   workflow_dispatch:
     inputs:
       focused_bga:
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build-and-regressions:
-    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]') && !contains(github.event.head_commit.message, '[bga-reuse]') && !contains(github.event.head_commit.message, '[firefox-diagnostic]') && !(github.event_name == 'workflow_dispatch' && inputs.focused_bga)"
+    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]') && !contains(github.event.head_commit.message, '[bga-reuse]') && !contains(github.event.head_commit.message, '[wmv-reuse]') && !contains(github.event.head_commit.message, '[firefox-diagnostic]') && !(github.event_name == 'workflow_dispatch' && inputs.focused_bga)"
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -178,6 +178,61 @@ jobs:
         run: |
           node --test tools/test_web_movie_path.mjs
           python -m unittest discover -s tools -p 'test_browser_fixture.py'
+
+  wmv-codec-reuse:
+    if: github.ref == 'refs/heads/feature/wmv8-wmv9' && github.event_name == 'push' && contains(github.event.head_commit.message, '[wmv-reuse]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download tested 0.9.2 native runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v0.9.0-native-smoke
+          path: artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: '52516192424'
+      - name: Assemble tested runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          artifact = Path('artifact')
+          for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
+              matches = list(artifact.rglob(name))
+              if len(matches) != 1:
+                  raise SystemExit(f'expected one {name} in reused runtime, got {len(matches)}')
+              shutil.copy2(matches[0], Path('web/site') / name)
+          PY
+      - name: Install browser test tools
+        run: |
+          python -m pip install -r tools/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+      - name: Test decoder and native WMV2/WMV3 BGA paths
+        run: |
+          node --test tools/test_legacy_av_decoder.mjs
+          python -m unittest discover -s tools -p 'test_browser_fixture.py'
+          python tools/generate_browser_fixture.py synthetic-wmv2.zip
+          python tools/smoke_web.py synthetic-wmv2.zip --profile fresh --play 5 --wmv-bga-only --out "$RUNNER_TEMP/wmv2-smoke"
+          python tools/generate_browser_fixture.py synthetic-wmv3.zip --video-bga tools/fixtures/wmv3-silent.wmv
+          python tools/smoke_web.py synthetic-wmv3.zip --profile fresh --play 5 --wmv-bga-only --out "$RUNNER_TEMP/wmv3-smoke"
+      - name: Upload WMV diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wmv-codec-diagnostics
+          path: |
+            ${{ runner.temp }}/wmv2-smoke/
+            ${{ runner.temp }}/wmv3-smoke/
+          if-no-files-found: warn
 
   macos-firefox-smoke:
     needs: build-and-regressions

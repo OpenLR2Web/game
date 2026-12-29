@@ -1,0 +1,11 @@
+WMV3 silent video test fixture
+
+Source: “Mountaineers and Mt.Qomolangm” by Zhangwei Ding
+Distributed by the European Geosciences Union Imaggeo collection:
+https://imaggeo.egu.eu/view/15308/
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+
+This test-only fixture contains the first one second of the source video,
+stream-copied into an ASF container with its audio stream removed. No game,
+chart, or audio assets are included.
