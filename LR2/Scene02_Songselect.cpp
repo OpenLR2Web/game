@@ -1961,15 +1961,16 @@ static void ThreadProc_LoadPreview(game *g) {
 #ifdef __EMSCRIPTEN__
 	// Web port: yield to the browser before the (potentially long) synchronous
 	// parse/load so the current frame can present and input stays responsive.
+	// Snapshot the completed select backbuffer before yielding. The next native
+	// frame may already have cleared the mutable FBO, which would otherwise
+	// freeze a black frame for the duration of cooperative preview parsing.
+	web_capture_frame();
 	web_await_next_frame(0);
 	if (!previewToken.isCurrent(web_preview_input_serial())) {
 		g->gameplay.isPreviewLoad = 0;
 		g->gameplay.previewStatus = 0;
 		return;
 	}
-	// Keep one stable select frame during preview work. The ordinary frame
-	// path avoids a full backbuffer copy and synchronous GL error query.
-	web_capture_frame();
 #endif
 
 	meta = g->sSelect.metaSelected;

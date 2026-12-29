@@ -1259,24 +1259,28 @@ def run(page, url, archive):
         fresh_preview_logs = logs[preview_log_start:]
         parse_started = any(f"ParseBmsFile({PREVIEW_STRESS_PATH})" in line for line in fresh_preview_logs)
         require(parse_started, "native select never started preview for the explicitly reselected stress row")
-        # Cancel promptly while parsing is active. The large synthetic chart
-        # has no media and exercises the cooperative preview parser only.
+        # Cancel on the first cooperative yield after ParseBmsFile starts.
+        # This proves native input is serviced during the active parser rather
+        # than waiting for the synthetic chart to finish.
+        yield_baseline = page.evaluate("__lr2Perf.getStats().previewYields")
+        yield_deadline = time.monotonic() + 3.0
+        while time.monotonic() < yield_deadline:
+            if page.evaluate("__lr2Perf.getStats().previewYields") > yield_baseline:
+                break
+            page.wait_for_timeout(10)
+        require(page.evaluate("__lr2Perf.getStats().previewYields") > yield_baseline,
+                "stress parser produced no cooperative yield after its ParseBmsFile log")
         cancel_serial_before = page.evaluate("__lr2Host.previewCancelSerial")
         cancel_log_start = len(logs)
+        page.keyboard.press("ArrowDown", delay=60)
         selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-        cancel_navigation = []
-        for transition in range(6):
+        selection_deadline = time.monotonic() + 1.5
+        while time.monotonic() < selection_deadline:
             if selected_cancel and selected_cancel["path"] == "LR2files/BMS/Smoke/999-PreviewCancel.bms":
                 break
-            before = selected_cancel
-            page.keyboard.press("ArrowDown", delay=60)
-            selection_deadline = time.monotonic() + 1.0
-            while time.monotonic() < selection_deadline:
-                page.wait_for_timeout(75)
-                selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-                if selected_cancel and before and selected_cancel["path"] != before["path"]:
-                    break
-            cancel_navigation.append(selected_cancel)
+            page.wait_for_timeout(25)
+            selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+        cancel_navigation = [selected_cancel]
         result["preview_native_selection_route"] = [selected_cancel, selected_stress]
         result["preview_cancel_navigation"] = cancel_navigation
         require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/Smoke/999-PreviewCancel.bms",
