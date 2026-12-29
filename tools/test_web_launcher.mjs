@@ -301,6 +301,8 @@ test('free-up-space inventory is restricted to BMS, theme, and sound paths', () 
     ['LR2files/Sound', { isDir: true }],
     ['LR2files/Sound/lr2', { isDir: true }],
     ['LR2files/Sound/lr2/decide.wav', { size: 66, isDir: false }],
+    ['LR2files/Sound/lr2.lr2ss', { size: 34, isDir: false }],
+    ['LR2files/Sound/lr2-alt.lr2ss', { size: 39, isDir: false }],
     ['LR2files/Sound/fixture.lr2ss', { size: 12, isDir: false }],
     ['LR2files/Config/config.xml', { size: 99, isDir: false }],
     ['LR2files/Database/Score/player.db', { size: 999, isDir: false }],
@@ -310,7 +312,8 @@ test('free-up-space inventory is restricted to BMS, theme, and sound paths', () 
     isDir: path => !!paths.get(path)?.isDir,
     isProtectedAssetPath(path) {
       const value = String(path).replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/$/, '').toLowerCase();
-      return ['lr2files/theme/lr2', 'lr2files/sound/lr2'].some(stock => value === stock || value.startsWith(stock + '/') || stock.startsWith(value + '/'));
+      return ['lr2files/theme/lr2', 'lr2files/sound/lr2', 'lr2files/sound/lr2.lr2ss', 'lr2files/sound/lr2-alt.lr2ss']
+        .some(stock => value === stock || value.startsWith(stock + '/') || stock.startsWith(value + '/'));
     },
     listDir: path => Array.from(paths.keys()).filter(key => {
       const rest = key.startsWith(path + '/') ? key.slice(path.length + 1) : '';

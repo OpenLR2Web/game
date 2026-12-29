@@ -185,8 +185,11 @@ def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defa
       parent: LR2Storage.removeRecursive('LR2files/Theme'),
       alias: LR2Storage.removeRecursive('LR2files/Theme/../Theme/LR2'),
       soundFile: LR2Storage.unlink('LR2files/Sound/LR2/decide.wav'),
+      soundset: LR2Storage.unlink('LR2files/Sound/lr2.lr2ss'),
+      soundsetAlias: LR2Storage.removeRecursive('LR2files/Sound/../Sound/LR2-alt.lr2ss'),
     })""")
-    require(protected == {"parent": False, "alias": False, "soundFile": False},
+    require(protected == {"parent": False, "alias": False, "soundFile": False,
+                          "soundset": False, "soundsetAlias": False},
             "native storage deletion path did not protect default LR2 assets")
     config_before = page.evaluate("Array.from(LR2Storage.readFile('LR2files/Config/config.xml'))")
     score_path = "LR2files/Database/Score/player.db"
@@ -206,6 +209,10 @@ def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defa
             "Free up space removed the stock LR2 skin")
     require(page.evaluate("LR2Storage.exists('LR2files/Sound/lr2/decide.wav')"),
             "Free up space removed the stock LR2 sound set")
+    require(page.evaluate("LR2Storage.exists('LR2files/Sound/lr2.lr2ss')"),
+            "Free up space removed the stock LR2 sound-set descriptor")
+    require(page.evaluate("LR2Storage.exists('LR2files/Sound/lr2-alt.lr2ss')"),
+            "Free up space removed the alternate Beta 3 sound-set descriptor")
     require(page.evaluate("LR2Storage.exists('LR2files/BMS/root-chart.bms')"),
             "cleanup deleted an unlisted direct-root BMS file")
     require(page.evaluate("LR2Storage.exists('LR2files/Linked Original/song.bms')"),

@@ -899,18 +899,26 @@ test('default Beta 3 skin and sound trees cannot be removed by path aliases', as
   storage.mkdirp('LR2files/Theme/Imported Player Skin');
   storage.writeFile('LR2files/Theme/LR2/Select/select.csv', new TextEncoder().encode('stock skin'));
   storage.writeFile('LR2files/Sound/lr2/decide.wav', new Uint8Array([1, 2, 3]));
+  storage.writeFile('LR2files/Sound/lr2.lr2ss', new TextEncoder().encode('stock default sound set'));
+  storage.writeFile('LR2files/Sound/lr2-alt.lr2ss', new TextEncoder().encode('stock alternate sound set'));
   storage.writeFile('LR2files/Theme/Imported Player Skin/custom.lr2skin', new Uint8Array([4]));
 
   assert.equal(storage.isProtectedAssetPath('LR2files/Theme/LR2'), true);
   assert.equal(storage.isProtectedAssetPath('lr2files/theme/lr2/Select/select.csv'), true);
   assert.equal(storage.isProtectedAssetPath('LR2files/Theme/other/../LR2'), true);
   assert.equal(storage.isProtectedAssetPath('/persist/LR2files/SOUND/LR2/decide.wav'), true);
+  assert.equal(storage.isProtectedAssetPath('LR2files/Sound/../Sound/LR2.lr2ss'), true);
+  assert.equal(storage.isProtectedAssetPath('/persist/lr2files/sound/LR2-ALT.LR2SS'), true);
   assert.equal(storage.isProtectedAssetPath('LR2files/Theme/LR2custom'), false);
   assert.equal(storage.removeRecursive('LR2files/Theme'), false, 'the default tree parent is protected');
   assert.equal(storage.removeRecursive('LR2files/Theme/LR2'), false);
   assert.equal(storage.unlink('LR2files/Sound/LR2/decide.wav'), false);
+  assert.equal(storage.unlink('LR2files/Sound/lr2.lr2ss'), false);
+  assert.equal(storage.removeRecursive('/persist/LR2files/Sound/LR2-alt.lr2ss'), false);
   assert.equal(storage.exists('LR2files/Theme/LR2/Select/select.csv'), true);
   assert.equal(storage.exists('LR2files/Sound/lr2/decide.wav'), true);
+  assert.equal(storage.exists('LR2files/Sound/lr2.lr2ss'), true);
+  assert.equal(storage.exists('LR2files/Sound/lr2-alt.lr2ss'), true);
   assert.equal(storage.removeRecursive('LR2files/Theme/Imported Player Skin'), true);
   assert.equal(storage.exists('LR2files/Theme/Imported Player Skin/custom.lr2skin'), false);
   assert.ok(FS.analyzePath('/persist/LR2files/Theme/LR2/Select/select.csv').exists);

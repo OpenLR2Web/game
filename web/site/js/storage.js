@@ -155,7 +155,11 @@
     }
   }
 
-  const STOCK_ASSET_ROOTS = ['lr2files/theme/lr2', 'lr2files/sound/lr2'];
+  const STOCK_ASSET_ROOTS = [
+    'lr2files/theme/lr2', 'lr2files/sound/lr2',
+    // These stock Beta 3 sound-set descriptors live beside the Sound tree.
+    'lr2files/sound/lr2.lr2ss', 'lr2files/sound/lr2-alt.lr2ss',
+  ];
   function normalizedRemovalPath(relOrAbs) {
     let raw = String(relOrAbs || '').replace(/\\/g, '/');
     const mount = String(S.mountPath || '/persist').replace(/\\/g, '/').replace(/\/$/, '');

@@ -217,6 +217,10 @@ def main():
                     raise RuntimeError("Select-all cleanup removed the stock LR2 skin")
                 if not page.evaluate("LR2Storage.exists('LR2files/Sound/lr2/decide.wav')"):
                     raise RuntimeError("Select-all cleanup removed the stock LR2 sound set")
+                for soundset in ("lr2.lr2ss", "lr2-alt.lr2ss"):
+                    path = "LR2files/Sound/" + soundset
+                    if not page.evaluate("path => LR2Storage.exists(path)", path):
+                        raise RuntimeError("Select-all cleanup removed a stock Beta 3 sound-set descriptor: " + soundset)
                 page.get_by_role("button", name="Close").click()
                 page.reload()
                 page.wait_for_selector("#boot-start", state="visible", timeout=30000)
