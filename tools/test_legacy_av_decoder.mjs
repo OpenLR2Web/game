@@ -196,7 +196,7 @@ try {
     ['divx3-avi', 'msmpeg4v3', 'avi', ['-vtag', 'DIV3', '-b:v', '240k']],
     ['cinepak-avi', 'cinepak', 'avi', []],
     ['wmv2-asf', 'wmv2', 'asf', ['-b:v', '240k']],
-    ['wmv2-vfr-asf', 'wmv2', 'asf', ['-vf', 'setpts=if(gte(N\\,6)\\,PTS+0.25/TB\\,PTS)', '-fps_mode', 'vfr', '-b:v', '240k']],
+    ['wmv2-vfr-asf', 'wmv2', 'asf', ['-vf', 'setpts=if(gte(N\\,6)\\,PTS+0.25/TB\\,PTS)', '-vsync', 'vfr', '-b:v', '240k']],
     ['wmv1-asf', 'wmv1', 'asf', ['-b:v', '240k']],
     ['h264-mp4', 'libx264', 'mp4', ['-preset', 'ultrafast', '-threads', '1', '-pix_fmt', 'yuv420p']],
     ['hevc-mp4', 'libx265', 'mp4', ['-preset', 'ultrafast', '-x265-params', 'pools=1:frame-threads=1:log-level=error', '-pix_fmt', 'yuv420p']],
