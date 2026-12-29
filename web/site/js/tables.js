@@ -36,6 +36,9 @@
       sourceUrl: 'https://stellabms.xyz/upload_full.html', sourceHeaderUrl: 'https://stellabms.xyz/header_upload_full.json',
       sourceDataUrl: 'https://stellabms.xyz/score_upload_full.json' },
   ];
+  // Historical AERY catalog ID used by existing GingerRush profiles. Keep the
+  // user's opt-in while converging its selection and wheel entry to one ID.
+  const CATALOG_ID_ALIASES = { aery: '5keys-aery' };
   const UNSUPPORTED_DISCLAIMER = 'GingerRush does not fully support these tables. Some charts may not be downloadable.';
   const EASY_NAMES = {
     'table-33': 'Normal 1',
@@ -168,9 +171,40 @@
   }
 
   function mergePrimaryFallbacks(catalog) {
+    catalog.tables = catalog.tables.filter(item => item && !Object.prototype.hasOwnProperty.call(CATALOG_ID_ALIASES, String(item.id)));
     const known = new Set(catalog.tables.filter(t => t && t.id).map(t => String(t.id)));
     for (const item of PRIMARY_FALLBACKS) if (!known.has(item.id)) catalog.tables.push({ ...item });
     return catalog;
+  }
+
+  function migrateCatalogAliases(manifest) {
+    let changed = false;
+    const canonicalize = id => CATALOG_ID_ALIASES[String(id)] || String(id);
+    if (Array.isArray(manifest.enabledCatalogIds)) {
+      const migrated = Array.from(new Set(manifest.enabledCatalogIds.map(canonicalize)));
+      if (migrated.some((id, index) => id !== String(manifest.enabledCatalogIds[index])) || migrated.length !== manifest.enabledCatalogIds.length) {
+        manifest.enabledCatalogIds = migrated;
+        changed = true;
+      }
+    }
+    if (Array.isArray(manifest.tables)) {
+      const seen = new Set();
+      manifest.tables = manifest.tables.filter(table => {
+        if (!table || !table.catalogId) return true;
+        const canonical = canonicalize(table.catalogId);
+        if (canonical !== String(table.catalogId)) {
+          table.catalogId = canonical;
+          changed = true;
+        }
+        if (seen.has(canonical)) {
+          changed = true;
+          return false;
+        }
+        seen.add(canonical);
+        return true;
+      });
+    }
+    return changed;
   }
 
   function nativeNumericLevel(value) {
@@ -551,6 +585,7 @@
 
   function enabledCatalogIds() {
     const manifest = loadManifest();
+    migrateCatalogAliases(manifest);
     if (!Array.isArray(manifest.enabledCatalogIds)) {
       // Preserve any catalog entries already present in a legacy manifest.
       // The defaults apply only when there is no prior selection to recover.
@@ -608,6 +643,7 @@
 
   async function ensureCatalogTables(onProgress, suppliedCatalog) {
     const manifest = loadManifest();
+    migrateCatalogAliases(manifest);
     const cached = new Map(manifest.tables.filter(t => t.catalogId).map(t => [t.catalogId, repairStoredLevelNames(t)]));
     const catalogNeedsRefresh = manifest.catalogVersion !== CATALOG_VERSION;
     let catalog;

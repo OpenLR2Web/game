@@ -26,7 +26,11 @@ const entries = ids.map((id, index) => ({
   dataLocalUrl: `/tables/${id}/data.json`,
   useUrl: `/tables/${id}/`,
 }));
-const catalog = { schemaVersion: 1, tables: entries };
+const catalog = { schemaVersion: 1, tables: entries.concat([{
+  id: 'aery', name: 'Aery', symbol: '⑤', category: 'SP', classification: 'Other', status: 'available',
+  sourceUrl: 'https://hibyethere.github.io/table/', sourceHeaderUrl: 'https://hibyethere.github.io/table/header.json',
+  sourceDataUrl: 'https://hibyethere.github.io/table/data.json',
+}]) };
 const fixtureHash = 'a'.repeat(32);
 const levelData = {
   '10': [{md5: fixtureHash, title: 'Ten'}],
@@ -111,6 +115,8 @@ function loadApi() {
 const api = loadApi();
 const result = await api.ensureCatalogTables(undefined, catalog);
 assert.equal(result.tables, 2);
+assert.equal(catalog.tables.some(item => item.id === 'aery'), false, 'legacy Aery catalog alias is suppressed from current menu data');
+assert.equal(catalog.tables.filter(item => item.id === '5keys-aery').length, 1, 'canonical AERY remains a single catalog row');
 assert.deepEqual(Array.from(api.manifest.enabledCatalogIds), ['table-33', 'new-generation']);
 assert.deepEqual(Array.from(api.manifest.tables, t => t.catalogId || 'custom-import'), ['table-33', 'new-generation']);
 assert.equal(requests.length, 4, 'only header and data for the two defaults are requested');
@@ -214,4 +220,26 @@ const migrated = loadApi();
 assert.deepEqual(new Set(Array.from(migrated.enabledCatalogIds())), new Set(ids));
 assert.deepEqual(Array.from(migrated.manifest.tables.map(t => t.catalogId || t.id)),
   [...ids, 'preexisting-manual']);
+
+// An existing profile that enabled the legacy `aery` ID is migrated to the
+// canonical AERY ID while its cached table is refreshed from synthetic JSON.
+const oldPlayerDb = new Uint8Array([2, 4, 6, 8]);
+files.set('LR2files/Database/Score/player.db', oldPlayerDb);
+files.set('LR2files/CustomFolder/OPENLR2_TABLES.json', new TextEncoder().encode(JSON.stringify({
+  version: 1,
+  catalogVersion: 3,
+  enabledCatalogIds: ['table-33', 'aery', '5keys-aery'],
+  tables: [
+    { id: 'old-aery', catalogId: 'aery', name: 'Aery', symbol: '⑤', levels: [{ name: '⑤14', entries: [{ md5: '7'.repeat(32), title: 'Old cached metadata' }] }] },
+    { id: 'new-aery', catalogId: '5keys-aery', name: '5KEYS AERY', symbol: '⑤', levels: [{ name: '⑤14', entries: [] }] },
+  ],
+})));
+const oldProfile = loadApi();
+const oldProfileResult = await oldProfile.ensureCatalogTables(undefined, catalog);
+assert.deepEqual(new Set(Array.from(oldProfile.enabledCatalogIds())), new Set(['table-33', '5keys-aery']));
+assert.equal(oldProfileResult.catalogIds.filter(id => id === '5keys-aery').length, 1, 'legacy + canonical opt-in deduplicates');
+assert.equal(oldProfile.manifest.tables.filter(table => table.catalogId === '5keys-aery').length, 1, 'old cached snapshot does not remain duplicated');
+assert.equal(oldProfile.manifest.tables.find(table => table.catalogId === '5keys-aery').name, '5KEYS AERY', 'old cache is refreshed to canonical metadata');
+assert.deepEqual(Array.from(files.get('LR2files/Database/Score/player.db')), Array.from(oldPlayerDb), 'profile score data is unchanged');
+assert.ok(files.has('LR2files/BMS/local-silent.bms'), 'local chart content remains installed');
 console.log('catalog defaults, migration, opt-in persistence, lazy metadata, native labels/order, and safe removal: synthetic checks passed');
