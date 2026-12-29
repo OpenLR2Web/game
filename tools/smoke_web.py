@@ -1164,7 +1164,7 @@ def run(page, url, archive):
             primary_root = "LR2files/CustomFolder/TABLES/OPENLR2_TABLE_000_PRIMARY"
             additional_root = "LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL"
             expected_groups = [
-                (primary_root + f"/OPENLR2_TABLE_{index:03d}_{name}", name)
+                (primary_root + f"/OPENLR2_TABLE_{index:03d}_{name}/", name)
                 for index, name in enumerate(["Starter", "Insane", "Overjoy", "DP", "Gimmick", "Others", "PMS"])
             ]
             group_folders = songs.execute(
@@ -1181,9 +1181,9 @@ def run(page, url, archive):
             }
             require(group_folders == sorted(expected_groups),
                     "native table category folders do not match the primary hierarchy")
-            require(songs.execute("select count(*) from folder where path = ?", (primary_root,)).fetchone()[0] == 1,
+            require(songs.execute("select count(*) from folder where path = ?", (primary_root + "/",)).fetchone()[0] == 1,
                     "native supported-table root is missing")
-            require(songs.execute("select count(*) from folder where path = ?", (additional_root,)).fetchone()[0] == 1,
+            require(songs.execute("select count(*) from folder where path = ?", (additional_root + "/",)).fetchone()[0] == 1,
                     "native Additional tables root is missing")
             result["native_table_hierarchy"].update({
                 "primary": primary_root,
