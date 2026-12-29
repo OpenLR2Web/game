@@ -1,0 +1,59 @@
+name: Focused native BGA visual smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_run_id:
+        description: Successful or diagnostic native build run to reuse
+        required: true
+        default: '52411452198'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  native-bga-visual:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download exact native runtime from prior run
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v0.9.0-native-smoke
+          path: artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.runtime_run_id }}
+      - name: Assemble reused runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          artifact = Path('artifact')
+          for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
+              matches = list(artifact.rglob(name))
+              if len(matches) != 1:
+                  raise SystemExit(f'expected one {name} in reused runtime, got {len(matches)}')
+              shutil.copy2(matches[0], Path('web/site') / name)
+          PY
+      - name: Install browser test tools
+        run: |
+          python -m pip install -r tools/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+      - name: Run fresh native gameplay and thumbnail regression
+        run: |
+          python tools/generate_browser_fixture.py synthetic-lr2-fixture.zip
+          python tools/smoke_web.py synthetic-lr2-fixture.zip --profile fresh --play 5 --table-play --out "$RUNNER_TEMP/bga-visual-smoke"
+      - name: Upload visual diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-bga-visual-diagnostics
+          path: ${{ runner.temp }}/bga-visual-smoke/
+          if-no-files-found: warn

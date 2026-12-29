@@ -46,6 +46,21 @@ class BrowserFixtureTests(unittest.TestCase):
             self.assertIn("<key01><id>44</id></key01>", keyconfig)
             self.assertIn("<key07><id>44</id></key07>", keyconfig)
 
+    def test_gameplay_skin_isolated_for_native_bga_pixel_assertions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = make_fixture(Path(tmp) / "fixture.zip")
+            with zipfile.ZipFile(path) as archive:
+                play = archive.read(
+                    "BrowserFixtureAssets/LR2files/Theme/BrowserFixture/play_5.lr2skin"
+                ).decode("ascii")
+                select = archive.read(
+                    "BrowserFixtureAssets/LR2files/Theme/BrowserFixture/select.lr2skin"
+                ).decode("ascii")
+        self.assertIn("#SRC_BGA,", play)
+        self.assertIn("#DST_BGA,0,0,320,120,240,240,", play)
+        self.assertNotIn("#DST_IMAGE,", play)
+        self.assertIn("#DST_IMAGE,0,0,0,0,640,480,", select)
+
 
 if __name__ == "__main__":
     unittest.main()

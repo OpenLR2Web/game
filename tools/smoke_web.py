@@ -1239,12 +1239,22 @@ def run(page, url, archive):
             sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]
             base_pixel = bga_shot.getpixel((int(335 * sx), int(135 * sy)))
             overlay_pixel = bga_shot.getpixel((int(440 * sx), int(240 * sy)))
-            result["bga_visual_pixels"] = {"base": base_pixel, "overlay": overlay_pixel}
+            result["bga_visual_pixels"] = {
+                "base": base_pixel,
+                "overlay": overlay_pixel,
+                "canvas_intrinsic": canvas_size,
+                "screenshot_pixels": {"width": bga_shot.width, "height": bga_shot.height},
+                "logical_points": {"base": [335, 135], "overlay": [440, 240]},
+                "sample_grid": {
+                    f"{x},{y}": bga_shot.getpixel((int(x * sx), int(y * sy)))
+                    for x, y in ((335, 135), (440, 240), (330, 125), (555, 355))
+                },
+            }
+            page.screenshot(path=args.out / "bga-composite.png")
             require(base_pixel[2] > base_pixel[0] * 2,
                     f"native BGA base was hidden or misordered: {base_pixel}")
             require(overlay_pixel[0] > overlay_pixel[2] * 2,
                     f"native transparent BGA overlay did not composite: {overlay_pixel}")
-            page.screenshot(path=args.out / "bga-composite.png")
             # The synthetic unplayed lane notes start in measure 1. Let them
             # miss after the poor-slot event, then verify the native poor BGA
             # takes over the same screen region.
