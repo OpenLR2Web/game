@@ -30,8 +30,14 @@
   ];
   const PRIMARY_IDS = new Set(PRIMARY_GROUPS.flatMap(group => group.ids));
   const PRIMARY_UNAVAILABLE = {
-    '5KEYS AERY': 'No exact matching entry in the public catalog; the separate “Aery” entry was not substituted.',
-    'Stella Uploader (Full)': 'No exact matching entry in the public catalog; Date and Level entries were not substituted.',
+    '5KEYS AERY': {
+      reason: 'Official page found, but no machine-readable table header/data URL or symbol was exposed; the separate “Aery” entry was not substituted.',
+      sourceUrl: 'https://asumatoki.kr/',
+    },
+    'Stella Uploader (Full)': {
+      reason: 'Official Full table page found, but machine-readable header/data URLs and symbol could not be verified; Date and Level entries were not substituted.',
+      sourceUrl: 'https://stellabms.xyz/upload_full.html',
+    },
   };
   const UNSUPPORTED_DISCLAIMER = 'GingerRush does not fully support these tables. Some charts may not be downloadable.';
   const EASY_NAMES = {
@@ -1160,7 +1166,13 @@
         for (const name of group.unavailable || []) {
           const p = document.createElement('p');
           p.className = 'note';
-          p.textContent = name + ' — unavailable: ' + PRIMARY_UNAVAILABLE[name];
+          p.appendChild(document.createTextNode(name + ' — metadata unavailable: ' + PRIMARY_UNAVAILABLE[name].reason + ' '));
+          const link = document.createElement('a');
+          link.href = PRIMARY_UNAVAILABLE[name].sourceUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'Official page';
+          p.appendChild(link);
           supported.appendChild(p);
           rows.push({ el: p, search: (name + ' ' + group.name).toLocaleLowerCase() });
         }

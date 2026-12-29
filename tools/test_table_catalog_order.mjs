@@ -106,7 +106,10 @@ assert.deepEqual(Array.from(groups, g => [g.name, ...g.ids]), [
   ['Others', '3', 'table-28', 'bms-16', 'solomon', 'bms-11', 'bms-12', 'joy-3', 'bms-13'],
   ['PMS', 'pms-7'],
 ]);
-assert.deepEqual(Object.keys(api.primaryUnavailable()), ['5KEYS AERY', 'Stella Uploader (Full)']);
+const unavailable = api.primaryUnavailable();
+assert.deepEqual(Object.keys(unavailable), ['5KEYS AERY', 'Stella Uploader (Full)']);
+assert.equal(unavailable['5KEYS AERY'].sourceUrl, 'https://asumatoki.kr/');
+assert.equal(unavailable['Stella Uploader (Full)'].sourceUrl, 'https://stellabms.xyz/upload_full.html');
 assert.deepEqual(Array.from(groups, g => g.name), ['Starter', 'Insane', 'Overjoy', 'DP', 'Gimmick', 'Others', 'PMS']);
 assert.equal(api.additionalDisclaimer, 'GingerRush does not fully support these tables. Some charts may not be downloadable.');
 assert.equal(api.catalogDisplayName(entries[2]), '[▽] NEW GENERATION 通常難易度表 (Normal 2)');
