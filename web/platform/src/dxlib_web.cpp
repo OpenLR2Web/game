@@ -762,6 +762,13 @@ void DrawGraphRect(Graph& g, float x1, float y1, float x2, float y2, int transFl
 {
     RefreshMovieGraph(g);
     if (!g.tex || g.vw <= 0 || g.vh <= 0) return;
+    static int fixtureBgaDraws = 0;
+    if (fixtureBgaDraws < 4 && g.vw == 256 && g.vh == 256 && x1 >= 600 && x1 <= 680 && y1 >= 150 && y1 <= 200) {
+        fprintf(stderr, "[bga-fixture] dxlib draw tex=%u dst=%g,%g,%g,%g key=%d,%d,%d enabled=%d transFlag=%d gTrans=%d blend=%d alpha=%d\n",
+                g.tex, x1, y1, x2-x1, y2-y1, g.transKey.red, g.transKey.green, g.transKey.blue,
+                int(g.transKey.enabled), transFlag, g_transEnabled, blendMode, blendParam);
+        fixtureBgaDraws++;
+    }
     float vt, vb, uLeft, uRight;
     GraphUVCorners(g, uLeft, uRight, vt, vb);
     Vertex verts[4];
@@ -2071,7 +2078,6 @@ int LoadGraph(const char* FileName, int NotUse3DFlag)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     glGetError();
-    stbi_image_free(pixels);
     g.tex = tex;
     g.ownTex = true;
     g.texW = g.vw = w;
@@ -2080,6 +2086,13 @@ int LoadGraph(const char* FileName, int NotUse3DFlag)
     g.hasAlpha = (comp == 4 || comp == 2);
     g.transKey = CaptureWebImageTransKey(g_transR, g_transG, g_transB, g_transEnabled != 0);
     int handle = g_nextGraphHandle++;
+    if (w == 256 && h == 256 && FileName && strstr(FileName, "LR2files/BMS/Smoke/") != nullptr) {
+        const unsigned char* center = pixels + (size_t(128) * w + 128) * 4;
+        fprintf(stderr, "[bga-fixture] dxlib load handle=%d tex=%u size=%dx%d comp=%d pixel128=%u,%u,%u,%u key=%d,%d,%d enabled=%d\n",
+                handle, tex, w, h, comp, center[0], center[1], center[2], center[3], g.transKey.red,
+                g.transKey.green, g.transKey.blue, int(g.transKey.enabled));
+    }
+    stbi_image_free(pixels);
     g_graphs[handle] = g;
     // Restore target binding (texture upload doesn't change FBO binding, but keep it safe).
     if (g_targetIsDefault) glBindFramebuffer(GL_FRAMEBUFFER, 0);
