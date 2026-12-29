@@ -1176,27 +1176,28 @@ def run(page, url, archive):
         # same settled input window here before opening the selected folder.
         page.wait_for_timeout(900)
         route = [state_now()]
-        # Enter the native Smoke folder by observing the selected chart path,
-        # rather than assuming a fixed delay opened the child list. Gecko can
-        # still have the folder row selected after the same timed sequence
-        # used by Chromium.
-        folder_navigation = []
-        selected_before_navigation = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-        for transition in range(4):
-            if selected_before_navigation and selected_before_navigation["path"] == PREVIEW_STRESS_PATH:
+        selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+        native_navigation = []
+        for transition in range(10):
+            if selected and selected["path"] == PREVIEW_STRESS_PATH:
                 break
-            page.keyboard.press("Enter", delay=150)
-            selection_deadline = time.monotonic() + 3.0
+            # The native default root first shows the BMS folder. After that,
+            # chart and subfolder rows are traversed with the native wheel.
+            key = "Enter" if selected and selected["path"] == "LR2files/BMS/" else "ArrowDown"
+            before = selected
+            page.keyboard.press(key, delay=120)
+            selection_deadline = time.monotonic() + 1.5
             while time.monotonic() < selection_deadline:
                 page.wait_for_timeout(100)
-                selected_before_navigation = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-                if selected_before_navigation and selected_before_navigation["path"] == PREVIEW_STRESS_PATH:
+                selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+                if selected and (not before or selected["path"] != before["path"] or selected["title"] != before["title"]):
                     break
-            folder_navigation.append(selected_before_navigation)
-        result["preview_native_folder_navigation"] = folder_navigation
-        require(selected_before_navigation and selected_before_navigation["path"] == PREVIEW_STRESS_PATH,
-                f"native Enter did not enter the synthetic folder after four transitions: {selected_before_navigation}")
-        route.append({"state": state_now()["state"], "selected": selected_before_navigation})
+            native_navigation.append({"key": key, "selected": selected})
+        result["preview_native_wheel_navigation"] = native_navigation
+        require(selected and selected["path"] == PREVIEW_STRESS_PATH,
+                f"native wheel did not select the stress chart after ten observed steps: {selected}")
+        selected_stress = selected
+        route.append({"state": state_now()["state"], "selected": selected_stress})
         # Measure only the settled song-select interaction and preview. The
         # one-time engine/DB startup is measured separately above; it must not
         # contaminate preview frame or long-task timings.
@@ -1240,29 +1241,12 @@ def run(page, url, archive):
                     "data": base64.b64encode(shot).decode("ascii"),
                 })
                 page.wait_for_timeout(60)
-        # The native root has exactly two synthetic chart rows: 000 PreviewStress and
-        # 999 PreviewCancel. Move down and back up using actual native controls
-        # so the engine refreshes the selected row and starts its 500 ms
-        # preview debounce. A screen-coordinate click on a non-centre bar
-        # changes the wheel viewport on some skins without selecting the row.
-        page.keyboard.press("ArrowDown", delay=120)
-        if args.browser == "firefox":
-            sample_firefox_frames(400)
-        else:
-            page.wait_for_timeout(400)
-        selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-        page.keyboard.press("ArrowUp", delay=120)
+        # Wait through the native preview debounce, capturing actual frames
+        # while parsing begins. Startup was measured separately above.
         if args.browser == "firefox":
             sample_firefox_frames(650)
         else:
             page.wait_for_timeout(650)
-        selected_stress = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-        result["preview_native_selection_route"] = [selected_cancel, selected_stress]
-        require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/999-PreviewCancel.bms",
-                f"ArrowDown did not select the generated cancel row: {selected_cancel}")
-        require(selected_stress and selected_stress["path"] == PREVIEW_STRESS_PATH,
-                f"ArrowUp did not return to the generated stress row: {selected_stress}")
-        route.append({"state": state_now()["state"], "selected": selected_stress})
         preview_start_deadline = time.monotonic() + 5.0
         while time.monotonic() < preview_start_deadline:
             fresh_preview_logs = logs[preview_log_start:]
@@ -1276,7 +1260,25 @@ def run(page, url, archive):
         # has no media and exercises the cooperative preview parser only.
         cancel_serial_before = page.evaluate("__lr2Host.previewCancelSerial")
         cancel_log_start = len(logs)
-        page.keyboard.press("ArrowDown", delay=50)
+        selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+        cancel_navigation = []
+        for transition in range(6):
+            if selected_cancel and selected_cancel["path"] == "LR2files/BMS/999-PreviewCancel.bms":
+                break
+            before = selected_cancel
+            page.keyboard.press("ArrowDown", delay=60)
+            selection_deadline = time.monotonic() + 1.0
+            while time.monotonic() < selection_deadline:
+                page.wait_for_timeout(75)
+                selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+                if selected_cancel and before and selected_cancel["path"] != before["path"]:
+                    break
+            cancel_navigation.append(selected_cancel)
+        result["preview_native_selection_route"] = [selected_cancel, selected_stress]
+        result["preview_cancel_navigation"] = cancel_navigation
+        require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/999-PreviewCancel.bms",
+                f"native ArrowDown did not select the generated cancel row: {selected_cancel}")
+        page.wait_for_timeout(500)
         page.wait_for_timeout(500)
         cancel_serial_after = page.evaluate("__lr2Host.previewCancelSerial")
         parse_finished = any("BMSを読み込みました。" in line for line in logs[preview_log_start:])
