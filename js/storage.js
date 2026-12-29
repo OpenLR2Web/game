@@ -155,22 +155,65 @@
     }
   }
 
+  const STOCK_ASSET_ROOTS = [
+    'lr2files/theme/lr2', 'lr2files/sound/lr2',
+    // These stock Beta 3 sound-set descriptors live beside the Sound tree.
+    'lr2files/sound/lr2.lr2ss', 'lr2files/sound/lr2-alt.lr2ss',
+  ];
+  function normalizedRemovalPath(relOrAbs) {
+    let raw = String(relOrAbs || '').replace(/\\/g, '/');
+    const mount = String(S.mountPath || '/persist').replace(/\\/g, '/').replace(/\/$/, '');
+    if (raw.startsWith('/')) {
+      if (raw.toLowerCase() === mount.toLowerCase()) return '';
+      if (raw.slice(0, mount.length + 1).toLowerCase() !== (mount + '/').toLowerCase()) return '';
+      raw = raw.slice(mount.length + 1);
+    }
+    const parts = [];
+    for (const part of raw.split('/')) {
+      if (!part || part === '.') continue;
+      if (part === '..') {
+        if (!parts.length) return '';
+        parts.pop();
+      } else parts.push(part);
+    }
+    return parts.join('/');
+  }
+
+  function isProtectedAssetPath(relOrAbs) {
+    const path = normalizedRemovalPath(relOrAbs).toLowerCase();
+    if (!path) return true;
+    return STOCK_ASSET_ROOTS.some(function (stock) {
+      return path === stock || path.startsWith(stock + '/') || stock.startsWith(path + '/');
+    });
+  }
+
+  function safeRemovalPath(relOrAbs) {
+    const relative = normalizedRemovalPath(relOrAbs);
+    if (!relative || isProtectedAssetPath(relative)) return '';
+    return fsPath(relative);
+  }
+
   function unlink(relOrAbs) {
-    try { S.FS.unlink(fsPath(relOrAbs)); return true; } catch (e) { return false; }
+    const full = safeRemovalPath(relOrAbs);
+    if (!full) return false;
+    try { S.FS.unlink(full); markDirty(relOrAbs); return true; } catch (e) { return false; }
   }
 
   function removeRecursive(relOrAbs) {
-    const full = fsPath(relOrAbs);
+    const full = safeRemovalPath(relOrAbs);
+    if (!full) return false;
     let st;
-    try { st = S.FS.stat(full); } catch (e) { return; }
+    try { st = S.FS.stat(full); } catch (e) { return false; }
     if (S.FS.isDir(st.mode)) {
       let names = [];
       try { names = S.FS.readdir(full).filter(n => n !== '.' && n !== '..'); } catch (e) {}
-      for (const n of names) removeRecursive(full + '/' + n);
-      try { S.FS.rmdir(full); } catch (e) {}
+      for (const n of names) if (!removeRecursive(full + '/' + n)) return false;
+      try { S.FS.rmdir(full); } catch (e) { return false; }
     } else {
-      try { S.FS.unlink(full); } catch (e) {}
+      try { S.FS.unlink(full); } catch (e) { return false; }
     }
+    markDirty(relOrAbs);
+    return true;
   }
 
   function listDir(relOrAbs) {
@@ -1585,6 +1628,7 @@
     markDirty,
     unlink,
     removeRecursive,
+    isProtectedAssetPath,
     listDir,
     statInfo,
     detectBackend,

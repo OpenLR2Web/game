@@ -11,6 +11,7 @@
     booting: false,
     modalOpen: false,
     assetsInstalled: false,
+    profileConfigured: false,
     filePickerHandler: null,
   };
 
@@ -284,9 +285,10 @@
       err.textContent = '';
       try {
         await fn();
-        if (freshProfile && globalThis.LR2LauncherSettings && globalThis.LR2LauncherSettings.applyFreshDefaults) {
+        if (freshProfile && !state.profileConfigured && globalThis.LR2LauncherSettings && globalThis.LR2LauncherSettings.applyFreshDefaults) {
           await globalThis.LR2LauncherSettings.applyFreshDefaults(state.Module, globalThis.LR2Storage);
-          setStatus('Fresh profile defaults set: BGA Expand, Average hi-speed fix, speed 150.');
+          setStatus('Fresh profile defaults set: title sort, BGA Extend, BGA size Extend, Average hi-speed fix, speed 150.');
+          state.profileConfigured = true;
         }
         finish();
       } catch (e) {
@@ -387,8 +389,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.2';
-        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.2';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.3';
+        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.3';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
@@ -543,6 +545,9 @@
       }
     }
     await globalThis.LR2Storage.persist();
+    if (entries.some(function (entry) { return /^Config\/(?:config|openlr2-config)\.xml$/i.test(entry.relative); })) {
+      state.profileConfigured = true;
+    }
     state.assetsInstalled = globalThis.LR2Storage.hasRequiredAssets();
     updateTopbar();
     if (state.assetsInstalled) renderBootStart();
@@ -564,20 +569,23 @@
     }
     const bmsRoot = 'LR2files/BMS';
     function scanBms(path) {
+      let hasDirectChart = false;
+      const directories = [];
       for (const name of storage.listDir(path)) {
         const child = path + '/' + name;
-        if (storage.isDir(child)) {
-          add(child, 'BMS folder · ' + child.slice(bmsRoot.length + 1), 'song-folder');
-          scanBms(child);
-        } else if (/\.(?:bms|bme|bml|pms)$/i.test(name)) {
-          add(child, 'Chart file · ' + child.slice(bmsRoot.length + 1), 'chart');
-        }
+        if (storage.isDir(child)) directories.push(child);
+        else if (/\.(?:bms|bme|bml|pms|bmson)$/i.test(name)) hasDirectChart = true;
       }
+      if (path !== bmsRoot && hasDirectChart && !(storage.isProtectedAssetPath && storage.isProtectedAssetPath(path))) {
+        add(path, 'BMS song folder · ' + path.slice(bmsRoot.length + 1), 'song-folder');
+      }
+      for (const child of directories) scanBms(child);
     }
     scanBms(bmsRoot);
     for (const root of ['LR2files/Theme', 'LR2files/Sound']) {
       for (const name of storage.listDir(root)) {
         const path = root + '/' + name;
+        if (storage.isProtectedAssetPath && storage.isProtectedAssetPath(path)) continue;
         if (storage.isDir(path)) add(path, (root.endsWith('/Theme') ? 'Skin folder · ' : 'Sound set folder · ') + name, 'skin-folder');
         else if (/\.(?:lr2skin|lr2ss)$/i.test(name)) add(path, 'Skin or sound set · ' + name, 'skin-file');
       }
@@ -588,14 +596,15 @@
   function openStorageCleanupModal() {
     openModal('Free up space', function (el) {
       const candidates = storageInventory();
+      const candidateSizes = new Map(candidates.map(function (item) { return [item.path, item.size]; }));
       if (!candidates.length) {
-        el.innerHTML = '<p>No removable BMS charts or skin folders are stored in this browser profile.</p>';
+        el.innerHTML = '<p>No removable BMS song folders or imported skin and sound sets are stored in this browser profile.</p>';
         return;
       }
-      el.innerHTML = '<p>Choose BMS charts or folders and skins stored inside this browser profile. Score databases, replay files, configuration, and linked external folders are not included.</p>' +
+      el.innerHTML = '<p>Choose BMS song folders and imported skins or sound sets stored inside this browser profile. Score databases, replay files, configuration, individual chart files, and linked external folders are not included.</p>' +
         '<div class="row"><button class="lr2btn" id="space-all">Select all listed items</button><button class="lr2btn" id="space-none">Clear selection</button></div>' +
         '<div class="scrollbox" id="space-items"></div><p id="space-summary" aria-live="polite"></p><div class="error" id="space-error"></div>' +
-        '<div class="row"><button class="lr2btn" id="space-delete" disabled>Delete selected files</button></div>';
+        '<div class="row"><button class="lr2btn" id="space-delete" disabled>Delete selected items</button></div>';
       const list = el.querySelector('#space-items');
       const checkboxes = [];
       for (const item of candidates) {
@@ -638,20 +647,23 @@
       deleteButton.addEventListener('click', async function () {
         const selected = checkboxes.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
         if (!selected.length) return;
-        const paths = selected.filter(function (path) {
-          return /^(?:LR2files\/BMS|LR2files\/Theme|LR2files\/Sound)\//.test(path);
+      const paths = selected.filter(function (path) {
+          return /^(?:LR2files\/BMS|LR2files\/Theme|LR2files\/Sound)\//i.test(path) &&
+            !(globalThis.LR2Storage.isProtectedAssetPath && globalThis.LR2Storage.isProtectedAssetPath(path));
         }).filter(function (path, index, all) {
           return !all.some(function (parent, parentIndex) { return parentIndex !== index && path.startsWith(parent.replace(/\/$/, '') + '/'); });
         });
         if (!paths.length) return;
-        const bytes = selectedBytes(checkboxes.filter(function (box) { return box.checked; }));
+        const bytes = paths.reduce(function (total, path) { return total + (candidateSizes.get(path) || 0); }, 0);
         if (!window.confirm('Delete ' + paths.length + ' selected stored paths (' + formatBytes(bytes) + ' estimated)? This cannot be undone.')) return;
         deleteButton.disabled = true;
         try {
-          for (const path of paths) globalThis.LR2Storage.removeRecursive(path);
+          for (const path of paths) {
+            if (globalThis.LR2Storage.removeRecursive(path) === false) throw new Error('A protected or unavailable folder was not removed: ' + path);
+          }
           await globalThis.LR2Storage.persist();
           if (globalThis.LR2Tables) globalThis.LR2Tables.invalidateScanCache();
-          setStatus('Removed ' + paths.length + ' stored paths (' + formatBytes(bytes) + ' estimated).');
+          setStatus('Removed ' + paths.length + ' stored folders (' + formatBytes(bytes) + ' freed).');
           openStorageCleanupModal();
         } catch (e) {
           el.querySelector('#space-error').textContent = 'Delete failed: ' + (e && e.message ? e.message : String(e));
@@ -942,10 +954,12 @@
             label.textContent = 'Downloaded ' + downloaded.filename + '; extracting...';
             const res = await globalThis.LR2Storage.extractArchive(downloaded.buffer, downloaded.filename, { destDir: dest, onProgress: upd });
             await globalThis.LR2Storage.persist();
+            if (/^LR2files\/Config(?:\/|$)/i.test(dest)) state.profileConfigured = true;
             label.textContent = 'Downloaded and installed ' + res.files + ' files into ' + dest;
           } else {
             globalThis.LR2Storage.writeFileAtomic(dest + '/' + downloaded.filename, new Uint8Array(downloaded.buffer));
             await globalThis.LR2Storage.persist();
+            if (/^LR2files\/Config(?:\/|$)/i.test(dest)) state.profileConfigured = true;
             label.textContent = 'Downloaded ' + downloaded.filename + ' into ' + dest + ' (' + formatBytes(downloaded.bytes) + ')';
           }
           setStatus('Downloaded public file into ' + dest);
@@ -968,6 +982,7 @@
             const buf = await file.arrayBuffer();
             const res = await globalThis.LR2Storage.extractArchive(buf, file.name, { destDir: dest, onProgress: upd });
             await globalThis.LR2Storage.persist();
+            if (/^LR2files\/Config(?:\/|$)/i.test(dest)) state.profileConfigured = true;
             bar.style.width = '100%';
             label.textContent = 'Installed ' + res.files + ' files into ' + dest;
             setStatus('Imported files: ' + dest);
@@ -1013,6 +1028,7 @@
               }
             }
             await globalThis.LR2Storage.persist();
+            if (/^LR2files\/Config(?:\/|$)/i.test(dest)) state.profileConfigured = true;
             bar.style.width = '100%';
             label.textContent = 'Installed folder into ' + dest + ' (' + files.length + ' files)';
             setStatus('Imported files: ' + dest);
@@ -1048,6 +1064,7 @@
     importExistingFolder,
     openStorageCleanupModal,
     storageInventory,
+    markProfileConfigured() { state.profileConfigured = true; },
     get module() { return state.Module; },
     get engineStarted() { return state.engineStarted; },
     get assetsInstalled() { return state.assetsInstalled; },
