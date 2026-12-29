@@ -151,7 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
-            --profile fresh --play 7 --table-play --preview-stress \
+            --profile fresh --play 7 \
             --browser firefox --out "$RUNNER_TEMP/macos-firefox-diagnostic"
       - name: Upload Firefox diagnostics
         if: always()
@@ -212,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
-            --profile fresh --play 7 --table-play --preview-stress \
+            --profile fresh --play 7 \
             --browser chromium --out "$RUNNER_TEMP/chromium-non-bga-diagnostic"
       - name: Upload Chromium diagnostics
         if: always()

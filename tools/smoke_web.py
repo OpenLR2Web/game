@@ -1050,7 +1050,10 @@ def run(page, url, archive):
             page.wait_for_timeout(80)
         result["preview_frame_samples"] = frame_samples
         result["preview_black_frame_max_fraction"] = max(frame_samples)
-        result["preview_frame_timing"] = page.evaluate("__lr2Perf.getStats()")
+        # Keep the ordinary song-select sample separate from the synthetic
+        # heavy-preview run below. This makes platform profiling useful even
+        # when the optional stress chart is omitted from a focused browser run.
+        result["song_select_frame_pacing"] = page.evaluate("__lr2Perf.getStats()")
         require(max(frame_samples) < 0.98, "native select canvas rendered a near-black frame during preview/rapid-scroll work")
         if attempt:
             require(data == seed, "existing database changed")
