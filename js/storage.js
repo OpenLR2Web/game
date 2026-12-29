@@ -38,8 +38,16 @@
     syncQueued: false,
     syncPromise: null,
     synced: new Map(),
+    // Explicit write notifications avoid missing same-size edits when MEMFS
+    // timestamps have coarser resolution than consecutive config saves.
+    dirty: new Map(),
+    dirtySerial: 0,
     dbPromise: null,
     lastSyncAt: 0,
+    lastCommittedLauncherSettings: null,
+    pendingFallbackToken: null,
+    launcherBaselineOverride: null,
+    settingsGeneration: 0,
     backendAvailable: false,
     sevenZip: null,
     chartsCache: null,
@@ -123,6 +131,7 @@
       }
     }
     S.FS.writeFile(full, data);
+    markDirty(relOrAbs);
   }
 
   function writeFileAtomic(relOrAbs, data) {
@@ -139,6 +148,7 @@
         try { S.FS.unlink(full); } catch (e2) {}
         S.FS.rename(tmp, full);
       }
+      markDirty(relOrAbs);
     } catch (e) {
       try { S.FS.unlink(tmp); } catch (e2) {}
       throw e;
@@ -191,6 +201,9 @@
   const DB_VERSION = 1;
   const STORE = 'files';
   const CORS_PROXY_KEY = 'openlr2-web-cors-proxy-template-v1';
+  const CONFIG_FALLBACK_KEY = 'openlr2-web-config-fallback-v1:' + encodeURIComponent(new URL(APP_BASE_URL).pathname);
+  const CONFIG_FALLBACK_PATHS = ['LR2files/Config/config.xml', 'LR2files/Config/openlr2-config.xml'];
+  const CONFIG_FALLBACK_MAX_BYTES = 1024 * 1024;
 
   function openDb() {
     if (S.dbPromise) return S.dbPromise;
@@ -222,6 +235,120 @@
     return new Date(m).getTime() || 0;
   }
 
+  function launcherSettingsApi() {
+    const api = globalThis.LR2LauncherSettings;
+    return api && Array.isArray(api.fields && api.fields.main) && Array.isArray(api.fields && api.fields.openlr2) ? api : null;
+  }
+
+  function settingKeys(api) {
+    const keys = new Set(['jukeboxPaths']);
+    for (const field of api.fields.main.concat(api.fields.openlr2)) keys.add(field.section + '.' + field.tag);
+    for (const pair of api.skinTags || []) keys.add('skin.' + pair[0]);
+    keys.add('skin.courseresult');
+    return keys;
+  }
+
+  function cleanSettings(values, api) {
+    if (!values || typeof values !== 'object') return null;
+    const out = {};
+    const allowed = settingKeys(api);
+    for (const key of allowed) {
+      if (typeof values[key] === 'string' || typeof values[key] === 'number') {
+        const value = String(values[key]);
+        if (value.length > 8192) throw new Error('Launcher setting exceeds the emergency save limit');
+        out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  function readLauncherSettings() {
+    const api = launcherSettingsApi();
+    if (!api) return null;
+    const config = exists(CONFIG_FALLBACK_PATHS[0]) ? readText(CONFIG_FALLBACK_PATHS[0]) : '<config>\n</config>\n';
+    const open = exists(CONFIG_FALLBACK_PATHS[1]) ? readText(CONFIG_FALLBACK_PATHS[1]) : '<config>\n</config>\n';
+    return cleanSettings(api.readValues(config, open), api);
+  }
+
+  function readConfigFallback() {
+    let raw;
+    try { raw = localStorage.getItem(CONFIG_FALLBACK_KEY); } catch (e) { return null; }
+    if (!raw || raw.length > CONFIG_FALLBACK_MAX_BYTES) return null;
+    try {
+      const snapshot = JSON.parse(raw);
+      const api = launcherSettingsApi();
+      if (!api || !snapshot || snapshot.version !== 2 || !Number.isSafeInteger(snapshot.generation) ||
+          typeof snapshot.token !== 'string' || !snapshot.token || !snapshot.base || !snapshot.settings) return null;
+      const base = cleanSettings(snapshot.base, api);
+      const settings = cleanSettings(snapshot.settings, api);
+      if (!base || !settings) return null;
+      return { version: 2, generation: snapshot.generation, token: snapshot.token, base, settings };
+    } catch (e) { return null; }
+  }
+
+  function writeConfigFallback(values, baseline) {
+    const api = launcherSettingsApi();
+    if (!api) return null;
+    const current = cleanSettings(values || readLauncherSettings(), api);
+    if (!current) return null;
+    const pending = readConfigFallback();
+    const base = cleanSettings(pending ? pending.base : (baseline || S.lastCommittedLauncherSettings || current), api);
+    if (!base) return null;
+    const snapshot = {
+      version: 2,
+      generation: Math.max(Number(S.settingsGeneration) || 0, pending ? pending.generation : 0) + 1,
+      token: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+      base,
+      settings: current,
+    };
+    S.settingsGeneration = snapshot.generation;
+    if (JSON.stringify(snapshot).length > CONFIG_FALLBACK_MAX_BYTES) throw new Error('Launcher settings snapshot exceeds the emergency save limit');
+    localStorage.setItem(CONFIG_FALLBACK_KEY, JSON.stringify(snapshot));
+    return snapshot.token;
+  }
+
+  function clearConfigFallback(token) {
+    const snapshot = readConfigFallback();
+    if (!snapshot || snapshot.token !== token) return false;
+    try { localStorage.removeItem(CONFIG_FALLBACK_KEY); return true; } catch (e) { return false; }
+  }
+
+  function restoreConfigFallback() {
+    const snapshot = readConfigFallback();
+    if (!snapshot) return null;
+    const api = launcherSettingsApi();
+    const hasMainConfig = exists(CONFIG_FALLBACK_PATHS[0]);
+    const hasOpenConfig = exists(CONFIG_FALLBACK_PATHS[1]);
+    const config = exists(CONFIG_FALLBACK_PATHS[0]) ? readText(CONFIG_FALLBACK_PATHS[0]) : '<config>\n</config>\n';
+    const open = exists(CONFIG_FALLBACK_PATHS[1]) ? readText(CONFIG_FALLBACK_PATHS[1]) : '<config>\n</config>\n';
+    const current = cleanSettings(api.readValues(config, open), api);
+    const merged = { ...current };
+    let changed = false;
+    for (const key of settingKeys(api)) {
+      if (!Object.prototype.hasOwnProperty.call(snapshot.settings, key)) continue;
+      const baseValue = snapshot.base[key];
+      const savedValue = snapshot.settings[key];
+      const currentValue = current[key];
+      if (savedValue === baseValue || savedValue === currentValue) continue;
+      // A DB value that no longer matches the saved baseline is newer or came
+      // from another deliberate edit. Do not replace it with this snapshot.
+      const inOpenConfig = api.fields.openlr2.some(field => key === field.section + '.' + field.tag) || key === 'skin.courseresult';
+      if ((inOpenConfig ? hasOpenConfig : hasMainConfig) && currentValue !== baseValue) continue;
+      merged[key] = savedValue;
+      changed = true;
+    }
+    if (!changed) return snapshot.token;
+    try {
+      const next = api.applyValues(config, open, merged, { ensurePlayerId: false });
+      api.saveConfig(S.Module, globalThis.LR2Storage, next);
+      S.settingsGeneration = Math.max(Number(S.settingsGeneration) || 0, snapshot.generation);
+      return snapshot.token;
+    } catch (e) {
+      console.warn('[openlr2-web] launcher settings snapshot restore failed', e);
+      return null;
+    }
+  }
+
   function walkPersist() {
     const out = [];
     (function walk(dir, rel) {
@@ -243,6 +370,12 @@
     return out;
   }
 
+  function markDirty(relOrAbs) {
+    const full = fsPath(relOrAbs);
+    const rel = full.replace(/^\/persist\/?/, '');
+    if (rel) S.dirty.set(rel, ++S.dirtySerial);
+  }
+
   function initPersistence(Module) {
     S.Module = Module;
     S.FS = Module.FS;
@@ -256,6 +389,7 @@
     if (typeof indexedDB === 'undefined') {
       console.warn('[openlr2-web] IndexedDB unavailable; changes will not persist');
       S.persistent = false;
+      restoreConfigFallback();
       return Promise.resolve();
     }
     return new Promise(function (resolve) {
@@ -298,10 +432,20 @@
         });
       }).then(function () {
         S.persistent = true;
-        finish();
+        S.lastCommittedLauncherSettings = readLauncherSettings();
+        const restoredToken = restoreConfigFallback();
+        if (restoredToken) {
+          return syncNow().then(function () {
+            S.lastCommittedLauncherSettings = readLauncherSettings();
+            clearConfigFallback(restoredToken);
+          });
+        }
+        return undefined;
+      }).then(function () { finish();
       }).catch(function (e) {
         console.warn('[openlr2-web] persistence disabled:', e);
         S.persistent = false;
+        restoreConfigFallback();
         finish();
       });
       // Safety timeout: do not hang startup if IndexedDB is blocked.
@@ -318,7 +462,9 @@
     for (const f of files) {
       seen.add(f.rel);
       const prev = S.synced.get(f.rel);
-      if (!prev || prev.size !== f.size || prev.mtime !== f.mtime) changed.push(f);
+      if (S.dirty.has(f.rel) || !prev || prev.size !== f.size || prev.mtime !== f.mtime) {
+        changed.push({ ...f, dirtySerial: S.dirty.get(f.rel) || 0 });
+      }
     }
     for (const rel of S.synced.keys()) {
       if (!seen.has(rel)) removed.push(rel);
@@ -336,7 +482,10 @@
         const store = tx.objectStore(STORE);
         const doneFiles = [];
         tx.oncomplete = function () {
-          for (const f of doneFiles) S.synced.set(f.rel, { size: f.size, mtime: f.mtime });
+          for (const f of doneFiles) {
+            S.synced.set(f.rel, { size: f.size, mtime: f.mtime });
+            if (f.dirtySerial && S.dirty.get(f.rel) === f.dirtySerial) S.dirty.delete(f.rel);
+          }
           for (const rel of del) S.synced.delete(rel);
           resolve();
         };
@@ -357,23 +506,43 @@
   }
 
   function persist() {
+    // Do this synchronously before the first IndexedDB await so an immediate
+    // reload cannot discard the latest launcher setting change.
+    try {
+      S.pendingFallbackToken = writeConfigFallback(null, S.launcherBaselineOverride);
+    }
+    catch (e) {
+      if (!S.persistent) return Promise.reject(e);
+      console.warn('[openlr2-web] settings emergency snapshot failed; IndexedDB remains available', e);
+    }
     if (!S.persistent) return Promise.resolve();
     if (S.syncInFlight) {
       S.syncQueued = true;
       return S.syncPromise || Promise.resolve();
     }
     S.syncInFlight = true;
-    S.syncPromise = syncNow().catch(function (e) {
-      console.warn('[openlr2-web] persistence sync failed', e);
-    }).then(function () {
-      S.syncInFlight = false;
-      S.lastSyncAt = Date.now();
-      if (S.syncQueued) {
+    S.syncPromise = (async function () {
+      // Include writes queued while an earlier IndexedDB transaction runs.
+      do {
         S.syncQueued = false;
-        setTimeout(function () { persist(); }, 250);
-      }
-    });
+        const committingToken = S.pendingFallbackToken;
+        await syncNow();
+        S.lastCommittedLauncherSettings = readLauncherSettings();
+        if (committingToken) clearConfigFallback(committingToken);
+      } while (S.syncQueued);
+      S.lastSyncAt = Date.now();
+    })().catch(function (e) {
+      console.warn('[openlr2-web] persistence sync failed', e);
+      throw e;
+    }).finally(function () { S.syncInFlight = false; });
     return S.syncPromise;
+  }
+
+  function persistLauncherSettings(values, baseline) {
+    S.launcherBaselineOverride = baseline || null;
+    const result = persist();
+    S.launcherBaselineOverride = null;
+    return result;
   }
 
   function hasRequiredAssets() {
@@ -576,7 +745,7 @@
   }
 
   function providerErrorGuidance(host, code) {
-    if (!/(^|\.)pixeldrain\.com$/i.test(host || '')) return '';
+    if (!/(^|\.)pixeldrain\.(?:com|net)$/i.test(host || '')) return '';
     const normalized = String(code || '').toLowerCase();
     if (normalized.endsWith('_captcha_required') || normalized === 'recaptcha_failed' || normalized === 'recpatcha_failed') {
       return ' Open the Pixeldrain file page and follow its CAPTCHA or access steps there; if the provider permits, download the archive manually and import it with OpenLR2 Web’s Import files action. This app will not bypass those checks.';
@@ -609,7 +778,8 @@
     return err;
   }
 
-  async function fetchPublicText(url) {
+  async function fetchPublicText(url, options) {
+    const opts = options || {};
     let parsed;
     try { parsed = new URL(String(url || '')); }
     catch (_) {
@@ -637,6 +807,7 @@
         mode: 'cors',
         redirect: 'follow',
         referrerPolicy: 'no-referrer',
+        signal: opts.signal,
       });
     } catch (e) {
       throw requestError(e, target || parsed, viaProxy, customProxy ? 'Configured proxy' : 'Optional local backend proxy');
@@ -771,11 +942,12 @@
     return out.buffer;
   }
 
-  async function fetchText(url) {
+  async function fetchText(url, options) {
     const input = String(url || '');
-    if (/^https?:\/\//i.test(input)) return await fetchPublicText(input);
+    if (/^https?:\/\//i.test(input)) return await fetchPublicText(input, options);
     try {
-      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'follow', referrerPolicy: 'no-referrer' });
+      const opts = options || {};
+      const res = await fetch(input, { credentials: 'omit', mode: 'same-origin', redirect: 'follow', referrerPolicy: 'no-referrer', signal: opts.signal });
       if (!res.ok) {
         const err = new Error('HTTP ' + res.status + ' for local URL');
         err.code = 'HTTP_ERROR';
@@ -1168,7 +1340,7 @@
     const lower = String(filename || '').toLowerCase();
     const baseName = sanitizeFolderName(filename || 'package');
     // Extract to a temporary folder first, then move into BMS/<name> only after success.
-    const tmpDir = 'LR2files/BMS/.import_' + baseName + '_' + Date.now();
+    const tmpDir = IMPORTED_BMS_ROOT + '/.import_' + baseName + '_' + Date.now();
     const res = await extractArchive(arrayBuffer, lower, {
       destDir: tmpDir,
       stripRoot: false,
@@ -1176,7 +1348,7 @@
     });
     // Determine actual folder structure: if archive had a single top-level dir and
     // no bms files directly at tmp root, strip that level when moving.
-    const destDir = 'LR2files/BMS/' + baseName;
+    const destDir = IMPORTED_BMS_ROOT + '/' + baseName;
     const entries = listDir(tmpDir);
     let sourceRoot = tmpDir;
     if (entries.length === 1 && isDir(tmpDir + '/' + entries[0])) {
@@ -1249,19 +1421,26 @@
   }
 
   async function restoreUserData(arrayBuffer) {
-    const res = await extractZip(arrayBuffer, {});
+    // A backup from another origin is an explicit migration. Restore only
+    // paths that are absent here so existing scores, keys, and settings stay
+    // intact when both profiles contain the same file.
+    const res = await extractZip(arrayBuffer, { skip: clean => exists(clean) });
     await persist();
-    return res;
+    return { ...res, restored: Math.max(0, res.files - res.skipped) };
   }
 
   // ---------------------------------------------------------------------
   // BMS library scan + MD5 cache (used by difficulty tables)
   // ---------------------------------------------------------------------
   const SCAN_CACHE_FILE = '.openlr2-web/chart-hashes.json';
+  const IMPORTED_BMS_ROOT = 'LR2files/BMS';
   const BMS_EXT = /\.(bms|bme|bml|pms|bmson)$/i;
+  const SCAN_YIELD_CHECK_EVERY = 25;
+  const SCAN_MAX_FILES_PER_SLICE = 100;
+  const SCAN_SLICE_BUDGET_MS = 8;
 
   function configuredJukeboxRoots() {
-    const fallback = ['LR2files/BMS'];
+    const fallback = [IMPORTED_BMS_ROOT];
     let xml;
     try { xml = new TextDecoder('shift_jis').decode(readFile('LR2files/Config/config.xml')); }
     catch (e) { return fallback; }
@@ -1309,7 +1488,9 @@
     const cache = loadScanCache();
     const results = new Map(); // md5 -> {path, size, mtime, sha256?}
     const seen = new Set();
-    const bmsRoots = configuredJukeboxRoots();
+    // Archives imported by the browser belong to its library even if the
+    // native jukebox shows only table folders or custom song locations.
+    const bmsRoots = new Set([...configuredJukeboxRoots(), IMPORTED_BMS_ROOT]);
     const files = [];
     const walked = new Set();
     async function walk(dir) {
@@ -1326,6 +1507,8 @@
     }
     for (const r of bmsRoots) await walk(r);
     let done = 0;
+    let lastYieldDone = 0;
+    let sliceStart = performance.now();
     for (const f of files) {
       seen.add(f.path);
       const cached = cache.files[f.path];
@@ -1343,9 +1526,13 @@
         results.set(md5, { path: f.path, size: f.size, mtime: f.mtime });
       }
       done++;
-      if (onProgress && done % 25 === 0) {
-        onProgress({ phase: 'scan', done, total: files.length, name: f.path });
+      if (done % SCAN_YIELD_CHECK_EVERY === 0 &&
+          (done - lastYieldDone >= SCAN_MAX_FILES_PER_SLICE ||
+           performance.now() - sliceStart >= SCAN_SLICE_BUDGET_MS)) {
+        if (onProgress) onProgress({ phase: 'scan', done, total: files.length, name: f.path });
         await new Promise(r => setTimeout(r, 0));
+        lastYieldDone = done;
+        sliceStart = performance.now();
       }
     }
     // Drop stale cache entries
@@ -1363,14 +1550,20 @@
   }
 
   let syncTimer = null;
+  function flushSettingsAndFiles() {
+    // The native main loop owns XML snapshots. Re-entering Wasm from this
+    // handler could run while Asyncify has suspended the engine stack.
+    return persist();
+  }
+
   function startAutoPersist() {
     if (!S.persistent || syncTimer) return;
     syncTimer = setInterval(function () {
-      if (!document.hidden) persist();
+      if (!document.hidden) persist().catch(function () {});
     }, 15000);
-    window.addEventListener('pagehide', function () { persist(); });
+    window.addEventListener('pagehide', function () { return flushSettingsAndFiles().catch(function () {}); });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) persist();
+      if (document.hidden) return flushSettingsAndFiles().catch(function () {});
     });
   }
 
@@ -1379,6 +1572,7 @@
     REQUIRED_ASSET_FILES,
     initPersistence,
     persist,
+    persistLauncherSettings,
     hasRequiredAssets,
     missingAssetFiles,
     exists,
@@ -1388,6 +1582,7 @@
     readText,
     writeFile,
     writeFileAtomic,
+    markDirty,
     unlink,
     removeRecursive,
     listDir,
@@ -1418,6 +1613,7 @@
     saveScanCache,
     findChartByHash,
     startAutoPersist,
+    flushSettingsAndFiles,
     get backendAvailable() { return S.backendAvailable; },
     get persistent() { return S.persistent; },
   };
