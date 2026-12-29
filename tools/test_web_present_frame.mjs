@@ -36,7 +36,7 @@ test('native preview frame replay and preview work budgets are deterministic', (
   assert.match(bms, /previewScanBudget\.afterItem\(sizeof\(NoteStruct\), emscripten_get_now\(\)\)/);
   assert.match(bms, /web_await_next_frame\(0\)[\s\S]*?previewToken\.isCurrent/);
   assert.match(bms, /if \(isWebPreview\)[\s\S]*?LoadSound\(aud, &gp->keysound/);
-  assert.match(bms, /PreviewWorkBudget previewLineBudget\(4, 256 \* 1024, 4\.0\)/);
+  assert.match(bms, /PreviewWorkBudget previewLineBudget\(128, 256 \* 1024, 4\.0\)/);
   assert.match(scene, /web_await_next_frame\(0\)/);
   assert.match(scene, /PreviewRequestToken previewToken/);
   assert.match(scene, /IsFileExist\(g->sSelect\.bmsList\[g->sSelect\.cur_song\]\.filepath\)[\s\S]*?ThreadProc_LoadPreview/);
