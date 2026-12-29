@@ -120,7 +120,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: 52416528232
+          run-id: 52424086530
           repository: OpenLR2Web/game
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble diagnostic runtime
@@ -180,7 +180,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: 52416528232
+          run-id: 52424086530
           repository: OpenLR2Web/game
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble diagnostic runtime
@@ -212,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
-            --profile fresh --play 5 --skip-bga-check \
+            --profile fresh --play 5 --skip-bga-check --preview-stress \
             --browser chromium --out "$RUNNER_TEMP/chromium-non-bga-diagnostic"
       - name: Upload Chromium diagnostics
         if: always()
