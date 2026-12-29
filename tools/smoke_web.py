@@ -287,6 +287,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         }
         if(variant==='forbidden') return new Response(JSON.stringify({error:'embed_not_allowed'}),
           {status:403,headers:{'Content-Type':'application/json'}});
+        if(variant==='server-error') return new Response(JSON.stringify({error:'invalid_song_list',upstreamStatus:502}),
+          {status:502,headers:{'Content-Type':'application/json'}});
         return new Response(JSON.stringify({fileName:'synthetic-table.zip',
           downloadURL:'https://pixeldrain.net/api/filesystem/AbCd1234/%E6%97%A5/sub/Example%20Track.7z',songs:[{md5}]}),
           {status:200,headers:{'Content-Type':'application/json'}});
@@ -434,6 +436,23 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
     result["table_cancelled_fallback_events"] = test_state()["events"]
     require(json.loads(read(page, "nowstate.json"))["state"] == "select", "fallback cancellation left song select")
+
+    # A permanent synthetic 502 schema error shows the Worker error code and
+    # upstream HTTP status in the real manual dialog without retrying.
+    page.evaluate("__nativeTableTest.variant='server-error'; __nativeStatusEvents.length=0")
+    resolver_before = len([e for e in test_state()["events"] if e["type"] == "resolver"])
+    page.keyboard.press("Enter", delay=180)
+    page.wait_for_selector("#lr2-native-table-download:not([hidden]) .lr2-native-table-choose:not([hidden])", timeout=20000)
+    result["table_502_fallback_error"] = page.locator(".lr2-native-table-download-label").text_content()
+    require("Resolver HTTP 502; upstream HTTP 502 (invalid_song_list)" in result["table_502_fallback_error"],
+            "HTTP 502 did not surface its safe resolver error and upstream status")
+    resolver_after = [e for e in test_state()["events"] if e["type"] == "resolver"]
+    require(len(resolver_after) == resolver_before + 1 and resolver_after[-1]["variant"] == "server-error",
+            "permanent metadata schema error was retried")
+    page.keyboard.press("Escape")
+    page.wait_for_function("hash=>LR2GingerRush.nativeChartStatus(hash)==='idle'", arg=table_md5, timeout=10000)
+    require(json.loads(read(page, "nowstate.json"))["state"] == "select",
+            "HTTP 502 fallback cancellation left song select")
 
     # Retry the denied provider, then import a different synthetic BMS locally.
     # Exact MD5 mismatch must keep the dialog open for another selection.
