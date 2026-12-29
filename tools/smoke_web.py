@@ -188,6 +188,12 @@ def verify_movie_orientation(page, args, result):
     rendered = []
     live = None
     for _ in range(40):
+        # Read/present the engine's current native backbuffer FBO immediately
+        # before sampling. This avoids depending on a preserved default buffer.
+        fbo_present = page.evaluate("""() => {
+          if (typeof Module === 'undefined' || typeof Module._web_present_frame !== 'function') return false;
+          Module._web_present_frame(); return true;
+        }""")
         shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
         rendered = [shot.getpixel(presented_pixel(x, y, shot.width, shot.height)) for x, y in logical_points]
         live = page.evaluate("""id => {
@@ -202,6 +208,10 @@ def verify_movie_orientation(page, args, result):
         for y in (24, 120, 240, 360, 456)
         for x in (32, 160, 320, 480, 608)
     }
+    nonblack_fraction = float(np.mean(np.any(np.asarray(shot) > 35, axis=2)))
+    present_scale = min(shot.width / 640.0, shot.height / 480.0)
+    present_offset = [(shot.width - 640.0*present_scale)/2.0,
+                      (shot.height - 480.0*present_scale)/2.0]
     reference = decoded_reference_frame(base64.b64decode(encoded), live["time"] or 0.0)
     reference_image = Image.frombytes("RGB", (live["width"], live["height"]), reference)
 
@@ -225,6 +235,8 @@ def verify_movie_orientation(page, args, result):
         "vertical_flip_sample_rgb_l1_error": vertical_flip_error,
         "canvas_screenshot": [shot.width, shot.height], "movie_mime": trace["mime"],
         "frame_uploads": live["uploaded"], "canvas_bga_sample_grid": screenshot_grid,
+        "native_fbo_present": fbo_present, "canvas_nonblack_fraction": nonblack_fraction,
+        "present_transform": {"scale": present_scale, "offset": present_offset},
     }
     result["movie_orientation"] = report
     page.screenshot(path=args.out / f"orientation-{args.movie_orientation}.png")
