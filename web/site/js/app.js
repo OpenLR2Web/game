@@ -596,11 +596,12 @@
   function openStorageCleanupModal() {
     openModal('Free up space', function (el) {
       const candidates = storageInventory();
+      const candidateSizes = new Map(candidates.map(function (item) { return [item.path, item.size]; }));
       if (!candidates.length) {
         el.innerHTML = '<p>No removable BMS song folders or imported skin and sound sets are stored in this browser profile.</p>';
         return;
       }
-      el.innerHTML = '<p>Choose BMS charts or folders and skins stored inside this browser profile. Score databases, replay files, configuration, and linked external folders are not included.</p>' +
+      el.innerHTML = '<p>Choose BMS song folders and imported skins or sound sets stored inside this browser profile. Score databases, replay files, configuration, individual chart files, and linked external folders are not included.</p>' +
         '<div class="row"><button class="lr2btn" id="space-all">Select all listed items</button><button class="lr2btn" id="space-none">Clear selection</button></div>' +
         '<div class="scrollbox" id="space-items"></div><p id="space-summary" aria-live="polite"></p><div class="error" id="space-error"></div>' +
         '<div class="row"><button class="lr2btn" id="space-delete" disabled>Delete selected items</button></div>';
@@ -653,7 +654,7 @@
           return !all.some(function (parent, parentIndex) { return parentIndex !== index && path.startsWith(parent.replace(/\/$/, '') + '/'); });
         });
         if (!paths.length) return;
-        const bytes = paths.reduce(function (total, path) { return total + sizeOf(path); }, 0);
+        const bytes = paths.reduce(function (total, path) { return total + (candidateSizes.get(path) || 0); }, 0);
         if (!window.confirm('Delete ' + paths.length + ' selected stored paths (' + formatBytes(bytes) + ' estimated)? This cannot be undone.')) return;
         deleteButton.disabled = true;
         try {
