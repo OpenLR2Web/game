@@ -2661,7 +2661,9 @@ int ParseBmsFile(gameplay *gp, CSTR filename, AUDIO *aud, ConfigStruct* cfg, BMS
 		}
 		fclose(hFile);
 		/* parse BMS file end*/
+#ifdef __EMSCRIPTEN__
 		if (previewCancelled) return 0;
+#endif
 
 		if (gp->soundonly && gp->isCourse == 0) {
 			gp->bmsobj.notes[gp->bmsobj.count].bmsTiming = stageStartMeasure;

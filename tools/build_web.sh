@@ -7,7 +7,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${1:-$ROOT/build-web}"
-EMSDK_ENV="${2:-/tmp/emsdk/emsdk_env.sh}"
+EMSDK_ENV="${2:-${EMSDK_ENV:-}}"
+if [[ -z "$EMSDK_ENV" && -n "${EMSDK:-}" ]]; then
+  EMSDK_ENV="$EMSDK/emsdk_env.sh"
+fi
+EMSDK_ENV="${EMSDK_ENV:-/tmp/emsdk/emsdk_env.sh}"
 
 if [[ -f "$EMSDK_ENV" ]]; then
   # shellcheck disable=SC1090
