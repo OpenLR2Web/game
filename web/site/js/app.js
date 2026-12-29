@@ -52,10 +52,13 @@
   }
 
   window.addEventListener('resize', resizeCanvas);
-  window.addEventListener('fullscreenchange', function () {
-    document.body.classList.toggle('is-fullscreen', !!document.fullscreenElement);
+  function syncFullscreenChrome() {
+    document.body.classList.toggle('is-fullscreen', !!(document.fullscreenElement || document.webkitFullscreenElement));
     setTimeout(resizeCanvas, 0);
-  });
+  }
+  document.addEventListener('fullscreenchange', syncFullscreenChrome);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenChrome);
+  syncFullscreenChrome();
   if (window.ResizeObserver) {
     new ResizeObserver(resizeCanvas).observe(stage);
   }
@@ -321,26 +324,38 @@
 
   function renderBootStart() {
     bootEl.classList.remove('hidden');
+    const previousActions = bootBody.querySelector('.boot-actions');
+    const stash = $('launcher-action-stash');
+    if (previousActions && stash) {
+      for (const id of ['btn-existing-folder', 'btn-tables', 'btn-files', 'btn-free-space']) {
+        const button = previousActions.querySelector('#' + id);
+        if (button) stash.appendChild(button);
+      }
+    }
     bootBody.innerHTML = '';
     const p = document.createElement('p');
-    p.innerHTML = 'LR2 files are installed in this browser. Launch the original OpenLR2 engine to play.';
+    p.textContent = 'LR2 files are installed in this browser.';
     bootBody.appendChild(p);
-    const row = document.createElement('div');
-    row.className = 'row';
+    const note = document.createElement('div');
+    note.className = 'note';
+    note.textContent = 'Select the "TABLES" in-game, select a difficulty folder (1-3 is recommended for new players), then select a chart and press Enter. Default 1P keys: Shift for scratch, then Z S X D C F V. Use the arrow keys to adjust speed in game. Gamepads and arcade controllers also work.';
+    bootBody.appendChild(note);
+    const actions = document.createElement('div');
+    actions.className = 'boot-actions';
     const start = document.createElement('button');
     start.className = 'lr2btn';
     start.id = 'boot-start';
-    start.style.fontWeight = 'bold';
-    start.style.padding = '4px 18px';
     start.textContent = 'Launch game';
-    row.appendChild(start);
-    bootBody.appendChild(row);
-    const note = document.createElement('div');
-    note.className = 'note';
-    note.innerHTML = '<strong>First time playing</strong><br>' +
-      'Open Manage tables, enable a table, then select a chart and press Enter. Default 1P keys: Shift for scratch, then Z S X D C F V. ' +
-      'Use the arrow keys to adjust speed in game. Gamepads and arcade controllers also work.';
-    bootBody.appendChild(note);
+    actions.appendChild(start);
+    for (const id of ['btn-existing-folder', 'btn-tables', 'btn-files', 'btn-free-space']) {
+      const button = $(id);
+      if (button) {
+        button.classList.add('lr2btn');
+        actions.appendChild(button);
+      }
+    }
+    if (stash) stash.hidden = true;
+    bootBody.appendChild(actions);
     start.addEventListener('click', function () {
       startEngine();
     });
@@ -354,11 +369,6 @@
     for (const id of ['btn-bms', 'btn-tables', 'btn-ginger', 'btn-backup', 'btn-restore', 'btn-free-space', 'btn-files']) {
       const b = $(id);
       if (b) b.disabled = !state.assetsInstalled && !state.engineStarted;
-    }
-    const launch = $('btn-launch');
-    if (launch) {
-      launch.disabled = !state.assetsInstalled || state.engineStarted || state.booting;
-      launch.textContent = state.engineStarted ? 'Game running' : 'Launch game';
     }
     const existing = $('btn-existing-folder');
     if (existing) existing.classList.toggle('hidden', typeof window.showDirectoryPicker !== 'function' || state.engineStarted);
@@ -377,8 +387,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.1';
-        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.1';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.2';
+        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.2';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },
@@ -656,13 +666,6 @@
   // Top bar actions
   // -------------------------------------------------------------------
   function wireTopbar() {
-    $('btn-launch').addEventListener('click', function () {
-      if (globalThis.LR2Storage.hasRequiredAssets()) startEngine();
-      else {
-        bootEl.classList.remove('hidden');
-        renderBootInstaller('', '');
-      }
-    });
     $('btn-existing-folder').addEventListener('click', function () {
       importExistingFolder().catch(function (e) {
         openModal('Import existing OpenLR2 folder', function (el) {
@@ -745,10 +748,17 @@
       });
     });
     $('btn-fullscreen').addEventListener('click', function () {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(function () {});
+      const active = document.fullscreenElement || document.webkitFullscreenElement;
+      if (active) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) {
+          try { Promise.resolve(exit.call(document)).catch(function () {}); } catch (e) {}
+        }
       } else {
-        document.documentElement.requestFullscreen().catch(function () {});
+        const enter = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+        if (enter) {
+          try { Promise.resolve(enter.call(document.documentElement)).catch(function () {}); } catch (e) {}
+        }
       }
     });
   }

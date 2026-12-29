@@ -19,17 +19,17 @@ class PreviewFixtureTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1] / "web/site"
         with tempfile.TemporaryDirectory() as temp:
             target = prepare(source, temp)
-            self.assertEqual(target.name, "preview-v0.9.1")
-            self.assertEqual(json.loads((target / "version.json").read_text())["version"], "0.9.1")
+            self.assertEqual(target.name, "preview-v0.9.2")
+            self.assertEqual(json.loads((target / "version.json").read_text())["version"], "0.9.2")
             index = (target / "index.html").read_text()
             for script in ("openlr2.js", "js/launcher.js", "js/gingerrush.js"):
-                self.assertIn(script + "?v=0.9.1-preview", index)
+                self.assertIn(script + "?v=0.9.2-preview", index)
             sw = (target / "sw.js").read_text()
-            self.assertIn("openlr2-web-preview-v0.9.1-", sw)
-            self.assertIn("openlr2.wasm?v=0.9.1-preview", sw)
+            self.assertIn("openlr2-web-preview-v0.9.2-", sw)
+            self.assertIn("openlr2.wasm?v=0.9.2-preview", sw)
             storage = (target / "js/storage.js").read_text()
-            self.assertIn("openlr2-web-fs-preview-v0.9.1", storage)
-            self.assertIn("openlr2-web-preview-cors-proxy-template-v1:0.9.1", storage)
+            self.assertIn("openlr2-web-fs-preview-v0.9.2", storage)
+            self.assertIn("openlr2-web-preview-cors-proxy-template-v1:0.9.2", storage)
 
     def test_stress_chart_is_large_silent_and_sorted_before_smoke_charts(self):
         path, chart, slots = build_preview_stress_chart()

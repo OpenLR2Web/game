@@ -11,27 +11,23 @@
 </head>
 <body>
 <div id="shell">
-  <div id="topbar">
+  <nav id="topbar" aria-label="Launcher controls">
     <span class="brand">OpenLR2</span>
-    <button id="btn-existing-folder" class="hidden">Use existing OpenLR2 folder</button>
-    <button id="btn-tables">Manage tables</button>
-    <button id="btn-launch" disabled>Launch game</button>
-    <button id="btn-files">Import skin archive</button>
-    <button id="btn-free-space">Free up space</button>
-    <details id="advanced-actions">
-      <summary>Advanced</summary>
-      <div class="advanced-menu">
-        <button id="btn-install" class="hidden">LR2 assets</button>
-        <button id="btn-bms">Import BMS</button>
-        <button id="btn-settings">Settings</button>
-        <button id="btn-ginger">Downloads</button>
-        <button id="btn-backup">Backup</button>
-        <button id="btn-restore">Restore</button>
-        <button id="btn-fullscreen">Fullscreen</button>
-      </div>
-    </details>
+    <button id="btn-install" class="hidden">LR2 assets</button>
+    <button id="btn-bms">Import BMS</button>
+    <button id="btn-settings">Settings</button>
+    <button id="btn-ginger">Downloads</button>
+    <button id="btn-backup">Backup</button>
+    <button id="btn-restore">Restore</button>
+    <button id="btn-fullscreen">Fullscreen</button>
     <span class="spacer"></span>
     <span id="status"></span>
+  </nav>
+  <div id="launcher-action-stash" class="hidden" aria-hidden="true">
+    <button id="btn-existing-folder" class="hidden">Use existing OpenLR2 folder</button>
+    <button id="btn-tables">Manage tables</button>
+    <button id="btn-files">Import skin archive</button>
+    <button id="btn-free-space">Free up space</button>
   </div>
   <div id="browser-performance-warning" class="browser-warning hidden" role="status" aria-live="polite"></div>
   <div id="stage">
@@ -53,14 +49,14 @@
 <script src="vendor/7z-wasm.js"></script>
 <script src="js/md5.js"></script>
 <script src="js/input.js"></script>
-<script src="js/audio.js?v=0.9.1"></script>
-<script src="js/movie.js?v=0.9.1"></script>
-<script src="js/storage.js?v=0.9.1"></script>
-<script src="js/launcher.js?v=0.9.1"></script>
+<script src="js/audio.js?v=0.9.2"></script>
+<script src="js/movie.js?v=0.9.2"></script>
+<script src="js/storage.js?v=0.9.2"></script>
+<script src="js/launcher.js?v=0.9.2"></script>
 <script src="js/tables.js"></script>
-<script src="js/gingerrush.js?v=0.9.1"></script>
-<script src="openlr2.js?v=0.9.1"></script>
+<script src="js/gingerrush.js?v=0.9.2"></script>
+<script src="openlr2.js?v=0.9.2"></script>
 <script src="js/perf.js"></script>
-<script src="js/app.js?v=0.9.1"></script>
+<script src="js/app.js?v=0.9.2"></script>
 </body>
 </html>
