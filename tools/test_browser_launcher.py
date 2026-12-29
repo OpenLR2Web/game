@@ -178,6 +178,9 @@ def main():
                 report["stage"] = "fullscreen and mobile layout"
                 page.locator("#btn-fullscreen").click()
                 page.wait_for_function("!!(document.fullscreenElement || document.webkitFullscreenElement)", timeout=10000)
+                # fullscreenElement is updated before fullscreenchange handlers
+                # necessarily run. Wait for the actual launcher chrome state.
+                page.wait_for_function("getComputedStyle(document.querySelector('#topbar')).display === 'none'", timeout=10000)
                 if page.locator("#topbar").evaluate("e => getComputedStyle(e).display") != "none":
                     raise RuntimeError("top bar remained visible in fullscreen")
                 page.keyboard.press("Escape")
@@ -186,6 +189,7 @@ def main():
                 if not escape_exited:
                     page.evaluate("document.exitFullscreen()")
                 page.wait_for_function("!(document.fullscreenElement || document.webkitFullscreenElement)", timeout=10000)
+                page.wait_for_function("getComputedStyle(document.querySelector('#topbar')).display !== 'none'", timeout=10000)
                 if not page.locator("#btn-fullscreen").is_visible():
                     raise RuntimeError("top bar did not return after fullscreen exit")
                 page.set_viewport_size({"width": 360, "height": 640})
