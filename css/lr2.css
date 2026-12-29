@@ -20,15 +20,17 @@ html, body {
   height: 100%;
 }
 #topbar {
-  flex: 0 0 30px;
+  flex: 0 0 auto;
+  min-height: 30px;
   display: flex;
   align-items: center;
+  align-content: center;
+  flex-wrap: wrap;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 4px 6px;
   background: #10161f;
   border-bottom: 1px solid #3a4d66;
   user-select: none;
-  white-space: nowrap;
   overflow: visible;
 }
 #topbar .brand {
@@ -52,40 +54,19 @@ html, body {
   cursor: pointer;
 }
 #topbar button:hover, .lr2btn:hover { background: #263a54; color: #fff; }
+#topbar button:focus-visible, .lr2btn:focus-visible { outline: 2px solid #9ad9ff; outline-offset: 2px; position: relative; z-index: 1; }
 #topbar button:active, .lr2btn:active { border-top-color: #2b3e56; border-left-color: #2b3e56; background: #121a26; }
 #topbar button:disabled, .lr2btn:disabled { color: #5d6c7c; border-color: #2c3948; cursor: default; background: #121820; }
 #topbar .spacer { flex: 1 1 auto; }
-#advanced-actions { position: relative; flex: 0 0 auto; }
-#advanced-actions > summary {
-  list-style: none;
-  cursor: pointer;
-  height: 22px;
-  padding: 2px 8px;
-  background: #1a2432;
-  color: #cfe2f5;
-  border: 1px solid #46607e;
-}
-#advanced-actions > summary::-webkit-details-marker { display: none; }
-#advanced-actions[open] > summary { background: #263a54; color: #fff; }
-.advanced-menu {
-  position: absolute;
-  right: 0;
-  top: 25px;
-  z-index: 20;
-  min-width: 145px;
-  padding: 4px;
-  border: 1px solid #46607e;
-  background: #10161f;
-  display: grid;
-  gap: 3px;
-}
-.advanced-menu button { width: 100%; text-align: left; }
 #status {
   color: #8fb5d6;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 34vw;
+  min-width: 0;
+  max-width: 38vw;
+  white-space: nowrap;
 }
+body.is-fullscreen #topbar { display: none; }
 .browser-warning {
   flex: 0 0 auto;
   padding: 6px 12px;
@@ -132,6 +113,9 @@ html, body {
   color: #d8e2ec;
 }
 .panel.wide { max-width: 860px; }
+.boot-actions { display: flex; justify-content: center; align-items: stretch; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.boot-actions button { flex: 1 1 135px; min-height: 32px; }
+.boot-actions #boot-start { flex: 1 1 100%; min-height: 36px; font-weight: bold; }
 .panel h1, .panel h2, .panel h3 {
   margin: 0 0 8px 0;
   font-weight: bold;
@@ -228,6 +212,16 @@ html, body {
 .storage-size { color: #9bb4cb; white-space: nowrap; }
 .kv { display: flex; gap: 8px; margin: 2px 0; }
 .kv .k { color: #8ca3b8; min-width: 96px; }
+@media (max-width: 560px) {
+  #topbar { gap: 3px; padding: 4px; }
+  #topbar .brand { flex-basis: 100%; margin: 0 0 1px; }
+  #topbar button { height: 26px; padding: 3px 6px; }
+  #topbar .spacer { display: none; }
+  #status { flex: 1 1 100%; max-width: none; min-height: 14px; }
+  .boot-actions { gap: 5px; }
+  .boot-actions button { flex-basis: calc(50% - 5px); }
+  .boot-actions #boot-start { flex-basis: 100%; }
+}
 #boot .panel { width: min(720px, calc(100% - 32px)); }
 #boot .title-logo {
   font-size: 26px;
