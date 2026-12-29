@@ -1258,7 +1258,6 @@ def run(page, url, archive):
                 break
             page.wait_for_timeout(250)
         require(state["state"] == "play", "play scene not reached")
-        result["native_bga_state"] = state.get("bga_state")
         # Main.cpp writes bmsList[0] metadata even when another song is active.
         # Verify the selected parser input and key-specific stock skin instead.
         # State enters Play before the chart's sound load completes. Wait for
@@ -1283,7 +1282,6 @@ def run(page, url, archive):
             # The native count-in precedes measure zero. Wait through it so
             # the base and layer have reached the actual gameplay compositor.
             page.wait_for_timeout(8000)
-            result["native_bga_state_after_start"] = json.loads(read(page, "nowstate.json")).get("bga_state")
             bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
             sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]

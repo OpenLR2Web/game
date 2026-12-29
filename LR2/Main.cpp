@@ -1202,15 +1202,6 @@ int main(int argc, char** argv) {
 				case SCENE_COURSERESULT:
 					ret += ',';
 					put_song_data(ret, g);
-					if (g.procSelecter == SCENE_PLAY) {
-						ret += ",\"bga_state\":{";
-						ret += "\"base\":" + std::to_string(g.gameplay.bgaLayer1);
-						ret += ",\"layer\":" + std::to_string(g.gameplay.bgaLayer2);
-						ret += ",\"poor\":" + std::to_string(g.gameplay.missLayer);
-						ret += ",\"base_handle\":" + std::to_string(g.gameplay.bgaHandle[1] != -1);
-						ret += ",\"layer_handle\":" + std::to_string(g.gameplay.bgaHandle[2] != -1);
-						ret += "}";
-					}
 					break;
 				}
 				ret += '}';

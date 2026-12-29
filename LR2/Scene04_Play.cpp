@@ -1397,6 +1397,7 @@ int ProcGame(game *g) {
 				}
 				break;
 			case 4:
+				ErrorLogFmtAdd("[Web BGA probe] base event %d handle %d\n", val, (0 <= val && val < SLOTS) ? g->gameplay.bgaHandle[val] : -999);
 				SetPlaySpeedRateMovieToGraph(g->gameplay.bgaHandle[val], g->gameplay.freqSpeedMultiplier);
 				if (g->gameplay.courseType == 1) {
 					g->gameplay.courseBgaLayer1[stage] = val;
@@ -1433,6 +1434,7 @@ int ProcGame(game *g) {
 			case 9:
 				break;
 			case 6:
+				ErrorLogFmtAdd("[Web BGA probe] poor event %d handle %d\n", val, (0 <= val && val < SLOTS) ? g->gameplay.bgaHandle[val] : -999);
 				if (g->gameplay.courseType == 1) {
 					g->gameplay.courseMissLayer[stage] = val;
 					g->gameplay.isBgaPlaying = 1;
@@ -1443,6 +1445,7 @@ int ProcGame(game *g) {
 				}
 				break;
 			case 7:
+				ErrorLogFmtAdd("[Web BGA probe] layer event %d handle %d\n", val, (0 <= val && val < SLOTS) ? g->gameplay.bgaHandle[val] : -999);
 				SetPlaySpeedRateMovieToGraph(g->gameplay.bgaHandle[val], g->gameplay.freqSpeedMultiplier);
 				if (g->gameplay.courseType == 1) {
 					g->gameplay.courseBgaLayer2[stage] = val;
