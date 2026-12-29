@@ -1055,13 +1055,33 @@ def run(page, url, archive):
                 "synthetic tone did not advance through the live DSP graph")
         result["scene"] = json.loads(read(page, "nowstate.json"))["state"]
         require(result["scene"] == "select", "native select")
+        if args.browser == "firefox":
+            # Measure the native select after startup, with the configured
+            # default preview setting, on the real Firefox renderer.
+            preview_enabled = page.evaluate("""() => {
+              const xml = new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+              return LR2LauncherSettings.readValues(xml, '')['select.preview'];
+            }""")
+            renderer = page.evaluate("""() => {
+              const gl = document.querySelector('canvas').getContext('webgl2');
+              const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+              return {vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl?.getParameter(gl.VENDOR),
+                renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER),
+                userAgent: navigator.userAgent};
+            }""")
+            page.evaluate("__lr2Perf.reset()")
+            page.wait_for_timeout(3000)
+            result["firefox_settled_select"] = {
+                "preview_setting": preview_enabled,
+                "renderer": renderer,
+                "frame_timing": page.evaluate("__lr2Perf.getStats()"),
+            }
         page.keyboard.press("ArrowDown")
         page.wait_for_timeout(1800)
         page.screenshot(path=args.out / f"start{attempt}.png")
         result["frames"] = page.evaluate("__lr2Perf.getStats().frames")
         # Rapid native row changes provoke preview cancellation/reparse. Sample
         # the actual WebGL canvas and reject a near-black flash during the work.
-        page.keyboard.press("ArrowDown", delay=60)
         canvas_box = page.locator("canvas").bounding_box()
         frame_samples = []
         for sample in range(12):
@@ -1270,9 +1290,22 @@ def run(page, url, archive):
             page.wait_for_timeout(10)
         require(page.evaluate("__lr2Perf.getStats().previewYields") > yield_baseline,
                 "stress parser produced no cooperative yield after its ParseBmsFile log")
-        cancel_serial_before = page.evaluate("__lr2Host.previewCancelSerial")
+        input_events_before = page.evaluate("""() => ({serial:__lr2Host.previewCancelSerial,
+          down:__lr2Host.keys[0xd0], focused:document.activeElement?.tagName || null})""")
+        cancel_serial_before = input_events_before["serial"]
         cancel_log_start = len(logs)
-        page.keyboard.press("ArrowDown", delay=60)
+        page.keyboard.down("ArrowDown")
+        page.wait_for_timeout(650)
+        down_during_yield = page.evaluate("""() => ({serial:__lr2Host.previewCancelSerial,
+          down:__lr2Host.keys[0xd0], latched:__lr2Host.latched[0xd0]})""")
+        page.keyboard.up("ArrowDown")
+        input_events_after = page.evaluate("""() => ({serial:__lr2Host.previewCancelSerial,
+          down:__lr2Host.keys[0xd0], latched:__lr2Host.latched[0xd0]})""")
+        result["preview_input_trace"] = {
+            "before": input_events_before,
+            "while_held": down_during_yield,
+            "after_release": input_events_after,
+        }
         selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
         selection_deadline = time.monotonic() + 1.5
         while time.monotonic() < selection_deadline:
