@@ -1469,7 +1469,7 @@ def run(page, url, archive):
             # Native play has an intro/count-in before measure zero; allow it
             # to reach the BGA track before inspecting the compositor pixels.
             page.wait_for_timeout(8000)
-            bga_shot = None
+            bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
             # PresentTextureToDefault fits the 640x480 backbuffer uniformly
             # inside the canvas and centers the unused dimension. Apply that
@@ -1481,17 +1481,17 @@ def run(page, url, archive):
                 return bga_shot.getpixel(presented_pixel(
                     logical_x, logical_y, bga_shot.width, bga_shot.height
                 ))
-            base_pixel = (0, 0, 0)
+            base_pixel = sample_bga(335, 135)
             # Video decode is asynchronous and headless Chromium can take more
             # than one second to upload the first frame after entering Play.
             # Poll the actual presented pixel instead of assuming a fixed wait
             # implies that the decoder and GPU have caught up.
             for _ in range(30):
-                bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
-                base_pixel = sample_bga(335, 135)
                 if max(base_pixel) > 35:
                     break
                 page.wait_for_timeout(500)
+                bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
+                base_pixel = sample_bga(335, 135)
             overlay_pixel = sample_bga(440, 240)
             result["bga_visual_pixels"] = {
                 "base": base_pixel,
