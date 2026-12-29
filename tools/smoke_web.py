@@ -1179,29 +1179,48 @@ def run(page, url, archive):
             } catch (_) {}
           }
         }""")
-        cdp = page.context.new_cdp_session(page)
         screencast_frames = []
-        def capture_native_frame(event):
-            if len(screencast_frames) < 600:
+        cdp = None
+        if args.browser == "chromium":
+            cdp = page.context.new_cdp_session(page)
+            def capture_native_frame(event):
+                if len(screencast_frames) < 600:
+                    screencast_frames.append({
+                        "at": time.monotonic(),
+                        "data": event["data"],
+                    })
+                cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+            cdp.on("Page.screencastFrame", capture_native_frame)
+            cdp.send("Page.startScreencast", {
+                "format": "png", "maxWidth": 320, "maxHeight": 240, "everyNthFrame": 1,
+            })
+
+        def sample_firefox_frames(duration_ms):
+            """Collect real canvas frames without relying on Chromium CDP."""
+            deadline = time.monotonic() + duration_ms / 1000
+            while time.monotonic() < deadline and len(screencast_frames) < 600:
+                shot = page.screenshot(type="png", animations="disabled")
                 screencast_frames.append({
                     "at": time.monotonic(),
-                    "data": event["data"],
+                    "data": base64.b64encode(shot).decode("ascii"),
                 })
-            cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
-        cdp.on("Page.screencastFrame", capture_native_frame)
-        cdp.send("Page.startScreencast", {
-            "format": "png", "maxWidth": 320, "maxHeight": 240, "everyNthFrame": 1,
-        })
+                page.wait_for_timeout(60)
         # The sorted fixture has exactly two rows: 000 PreviewStress and
         # 999 PreviewCancel. Move down and back up using actual native controls
         # so the engine refreshes the selected row and starts its 500 ms
         # preview debounce. A screen-coordinate click on a non-centre bar
         # changes the wheel viewport on some skins without selecting the row.
         page.keyboard.press("ArrowDown", delay=120)
-        page.wait_for_timeout(400)
+        if args.browser == "firefox":
+            sample_firefox_frames(400)
+        else:
+            page.wait_for_timeout(400)
         selected_cancel = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
         page.keyboard.press("ArrowUp", delay=120)
-        page.wait_for_timeout(650)
+        if args.browser == "firefox":
+            sample_firefox_frames(650)
+        else:
+            page.wait_for_timeout(650)
         selected_stress = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
         result["preview_native_selection_route"] = [selected_cancel, selected_stress]
         require(selected_cancel and selected_cancel["path"] == "LR2files/BMS/Smoke/999-PreviewCancel.bms",
@@ -1226,7 +1245,8 @@ def run(page, url, archive):
         page.wait_for_timeout(500)
         cancel_serial_after = page.evaluate("__lr2Host.previewCancelSerial")
         parse_finished = any("BMSを読み込みました。" in line for line in logs[preview_log_start:])
-        cdp.send("Page.stopScreencast")
+        if cdp is not None:
+            cdp.send("Page.stopScreencast")
         result["preview_route"] = route
         result["preview_selected_state"] = state_now()
         page.screenshot(path=args.out / "preview-stress-selected.png")
