@@ -6,7 +6,8 @@
   const fields = {
     main: [
       { section: 'play', tag: 'hs', label: 'Hi speed', type: 'number', def: 150, min: 10, max: 990, step: 1 },
-      { section: 'play', tag: 'bga', label: 'BGA display', type: 'select', def: 3, options: [[0, 'Off'], [1, 'On'], [2, 'Auto'], [3, 'Expand']] },
+      { section: 'play', tag: 'bga', label: 'BGA display', type: 'select', def: 3, options: [[0, 'Off'], [1, 'On'], [2, 'Auto'], [3, 'Extend']] },
+      { section: 'play', tag: 'bgasize', label: 'BGA size', type: 'select', def: 0, options: [[0, 'Normal'], [1, 'Extend']] },
       { section: 'play', tag: 'hsmin', label: 'Minimum hi speed', type: 'number', def: 10, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'hsmax', label: 'Maximum hi speed', type: 'number', def: 900, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'hsmargin', label: 'Hi speed adjustment step', type: 'number', def: 10, min: 1, max: 100, step: 1 },
@@ -214,7 +215,9 @@
     const values = readValues(docs.config, docs.openlr2);
     values['play.hs'] = '150';
     values['play.bga'] = '3';
+    values['play.bgasize'] = '1';
     values['play.hstype'] = '3';
+    values['select.sort'] = '1';
     const updated = applyValues(docs.config, docs.openlr2, values);
     saveConfig(module, storage, updated);
     return storage.persist();
@@ -364,6 +367,7 @@
         await (storage.persistLauncherSettings
           ? storage.persistLauncherSettings(values, previousValues)
           : storage.persist());
+        if (app.markProfileConfigured) app.markProfileConfigured();
       }
       const enqueueSave = createSettingsSaveQueue(saveSnapshot, function (state, cause) {
         if (state === 'saving') {

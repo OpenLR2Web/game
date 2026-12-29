@@ -16,6 +16,9 @@ test('native launcher field defaults match the config readers and enum choices',
   const defaults = Object.fromEntries(launcher.fields.main.concat(launcher.fields.openlr2).map(f => [f.section + '.' + f.tag, f.def]));
   assert.equal(defaults['play.hs'], 150);
   assert.equal(defaults['play.bga'], 3);
+  assert.equal(launcher.fields.main.find(f => f.tag === 'bga').options[3][1], 'Extend');
+  assert.equal(launcher.fields.main.find(f => f.tag === 'bgasize').def, 0, 'existing profiles keep the native missing-tag default');
+  assert.deepEqual(Array.from(launcher.fields.main.find(f => f.tag === 'bgasize').options, option => option[0]), [0, 1]);
   assert.equal(defaults['play.hstype'], 3);
   assert.equal(defaults['play.hsmin'], 10);
   assert.equal(defaults['play.hsmax'], 900);
@@ -27,7 +30,7 @@ test('native launcher field defaults match the config readers and enum choices',
   assert.deepEqual(Array.from(launcher.fields.main.find(f => f.tag === 'gauge').options, x => x[0]), [0, 1, 2, 3, 4, 5]);
 });
 
-test('fresh asset install applies the three starter defaults and keeps unrelated config fields', async () => {
+test('fresh asset install applies title sort, BGA Extend, speed defaults and keeps unrelated config fields', async () => {
   const files = new Map([
     ['LR2files/Config/config.xml', new TextEncoder().encode(mainTemplate)],
     ['LR2files/Config/openlr2-config.xml', new TextEncoder().encode(openTemplate)],
@@ -48,9 +51,20 @@ test('fresh asset install applies the three starter defaults and keeps unrelated
   const open = new TextDecoder('shift_jis').decode(files.get('LR2files/Config/openlr2-config.xml'));
   assert.equal(launcher.readTag(config, 'play', 'hs', ''), '150');
   assert.equal(launcher.readTag(config, 'play', 'bga', ''), '3');
+  assert.equal(launcher.readTag(config, 'play', 'bgasize', ''), '1');
+  assert.equal(launcher.readTag(config, 'select', 'sort', ''), '1');
   assert.equal(launcher.readTag(open, 'play', 'hstype', ''), '3');
   assert.equal(launcher.readTag(config, 'select', 'preview', ''), '1', 'starter setup leaves the imported preview preference alone');
   assert.equal(launcher.readTag(config, 'play', 'gauge', ''), '0', 'other native settings are unchanged');
+});
+
+test('saving an existing profile preserves its native sort and BGA choices', () => {
+  const existing = '<config><select><sort>4</sort></select><play><bga>2</bga><bgasize>0</bgasize></play></config>';
+  const values = launcher.readValues(existing, openTemplate);
+  const saved = launcher.applyValues(existing, openTemplate, values).config;
+  assert.equal(launcher.readTag(saved, 'select', 'sort', ''), '4');
+  assert.equal(launcher.readTag(saved, 'play', 'bga', ''), '2');
+  assert.equal(launcher.readTag(saved, 'play', 'bgasize', ''), '0');
 });
 
 test('fresh native config disables previews without replacing saved preferences', () => {
@@ -245,7 +259,8 @@ test('fixed archive button calls the preset ZIP installer flow with cancellable 
 test('fresh defaults only run when neither native config file existed before asset install', () => {
   const installer = appSource.slice(appSource.indexOf('function renderBootInstaller'), appSource.indexOf('function renderBootStart'));
   assert.match(installer, /const freshProfile = !globalThis\.LR2Storage\.exists\('LR2files\/Config\/config\.xml'\)[\s\S]*?!globalThis\.LR2Storage\.exists\('LR2files\/Config\/openlr2-config\.xml'\)/);
-  assert.match(installer, /if \(freshProfile && globalThis\.LR2LauncherSettings[\s\S]*?applyFreshDefaults/);
+  assert.match(installer, /if \(freshProfile && !state\.profileConfigured && globalThis\.LR2LauncherSettings[\s\S]*?applyFreshDefaults/);
+  assert.match(source, /if \(app\.markProfileConfigured\) app\.markProfileConfigured\(\)/);
 });
 
 test('free-up-space inventory is restricted to BMS, theme, and sound paths', () => {
@@ -276,11 +291,16 @@ test('free-up-space inventory is restricted to BMS, theme, and sound paths', () 
     ['LR2files/BMS/pack', { isDir: true }],
     ['LR2files/BMS/pack/chart.bms', { size: 20, isDir: false }],
     ['LR2files/BMS/pack/sub/second.bme', { size: 8, isDir: false }],
+    ['LR2files/BMS/direct.bms', { size: 4, isDir: false }],
     ['LR2files/BMS/pack/sub', { isDir: true }],
     ['LR2files/Theme', { isDir: true }],
+    ['LR2files/Theme/LR2', { isDir: true }],
+    ['LR2files/Theme/LR2/Select/select.csv', { size: 77, isDir: false }],
     ['LR2files/Theme/custom', { isDir: true }],
     ['LR2files/Theme/custom/select.lr2skin', { size: 45, isDir: false }],
     ['LR2files/Sound', { isDir: true }],
+    ['LR2files/Sound/lr2', { isDir: true }],
+    ['LR2files/Sound/lr2/decide.wav', { size: 66, isDir: false }],
     ['LR2files/Sound/fixture.lr2ss', { size: 12, isDir: false }],
     ['LR2files/Config/config.xml', { size: 99, isDir: false }],
     ['LR2files/Database/Score/player.db', { size: 999, isDir: false }],
@@ -288,6 +308,10 @@ test('free-up-space inventory is restricted to BMS, theme, and sound paths', () 
   const mockStorage = {
     statInfo: path => paths.get(path) || null,
     isDir: path => !!paths.get(path)?.isDir,
+    isProtectedAssetPath(path) {
+      const value = String(path).replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/$/, '').toLowerCase();
+      return ['lr2files/theme/lr2', 'lr2files/sound/lr2'].some(stock => value === stock || value.startsWith(stock + '/') || stock.startsWith(value + '/'));
+    },
     listDir: path => Array.from(paths.keys()).filter(key => {
       const rest = key.startsWith(path + '/') ? key.slice(path.length + 1) : '';
       return rest && !rest.includes('/');
@@ -295,14 +319,16 @@ test('free-up-space inventory is restricted to BMS, theme, and sound paths', () 
   };
   appContext.globalThis.LR2Storage = mockStorage;
   appContext.LR2Storage = mockStorage;
-  assert.deepEqual(mockStorage.listDir('LR2files/BMS'), ['pack']);
+  assert.deepEqual(mockStorage.listDir('LR2files/BMS'), ['pack', 'direct.bms']);
   const inventory = (appContext.globalThis.LR2App || appContext.LR2App).storageInventory();
   assert.deepEqual(Array.from(inventory, item => item.path), [
-    'LR2files/BMS/pack', 'LR2files/BMS/pack/chart.bms', 'LR2files/BMS/pack/sub',
-    'LR2files/BMS/pack/sub/second.bme', 'LR2files/Sound/fixture.lr2ss', 'LR2files/Theme/custom',
+    'LR2files/BMS/pack', 'LR2files/BMS/pack/sub',
+    'LR2files/Sound/fixture.lr2ss', 'LR2files/Theme/custom',
   ]);
-  assert.equal(inventory.reduce((sum, item) => sum + item.size, 0), 121);
+  assert.equal(inventory.reduce((sum, item) => sum + item.size, 0), 93);
   assert.ok(inventory.every(item => /^(?:LR2files\/BMS|LR2files\/Theme|LR2files\/Sound)\//.test(item.path)));
+  assert.ok(inventory.every(item => item.kind !== 'chart'));
+  assert.ok(inventory.every(item => !item.path.toLowerCase().includes('/lr2/')));
 });
 
 test('launcher update bumps matching service-worker cache and app version', () => {
