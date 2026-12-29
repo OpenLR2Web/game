@@ -99,7 +99,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run fresh native gameplay and thumbnail regression
         run: |
-          python -m unittest tools/test_browser_fixture.py
+          python -m unittest discover -s tools -p 'test_browser_fixture.py'
           python tools/generate_browser_fixture.py synthetic-lr2-fixture.zip
           python tools/smoke_web.py synthetic-lr2-fixture.zip --profile fresh --play 5 --table-play --out "$RUNNER_TEMP/bga-visual-smoke"
       - name: Upload visual diagnostics
