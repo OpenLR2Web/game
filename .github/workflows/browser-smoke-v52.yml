@@ -220,6 +220,7 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Test decoder and native WMV2/WMV3 BGA paths
         run: |
+          node --test tools/test_web_movie_path.mjs
           node --test tools/test_legacy_av_decoder.mjs
           python -m unittest discover -s tools -p 'test_browser_fixture.py'
           python tools/generate_browser_fixture.py synthetic-wmv2.zip

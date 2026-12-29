@@ -97,14 +97,17 @@ def bmp_bga(background, patch=None):
 
 
 def wmv2_bga():
-    # WMV8 is WMV2 inside ASF. Encode a silent, flat blue BGA locally so the
-    # real native LoadGraph -> worker -> FFmpeg -> WebGL upload path is tested.
+    # WMV8 is WMV2 inside ASF. Keep an audio stream containing only silence to
+    # verify that the video decoder selects the video stream from mixed ASF.
     with tempfile.TemporaryDirectory(prefix="openlr2-wmv2-") as tmp:
-        path = Path(tmp) / "bga-base.wmv"
+        path = Path(tmp) / "bga-base.WMV"
         command = [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-fflags", "+bitexact",
-            "-f", "lavfi", "-i", "color=c=0x1c48d8:s=256x256:r=12:d=1",
-            "-an", "-c:v", "wmv2", "-b:v", "240k", "-g", "1", "-threads", "1",
+            "-f", "lavfi", "-i", "color=c=0x1c48d8:s=640x480:r=12:d=1.5",
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+            "-map", "0:v:0", "-map", "1:a:0", "-t", "1.5",
+            "-c:v", "wmv2", "-b:v", "360k", "-g", "1", "-threads", "1",
+            "-c:a", "wmav2", "-b:a", "32k",
             "-metadata", "creation_time=2000-01-01T00:00:00Z", "-flags:v", "+bitexact",
             "-f", "asf", str(path),
         ]
@@ -155,7 +158,7 @@ def make_fixture(destination, video_bga=None):
             + b"</keyconfig>\n"
         ),
         "LR2files/Sound/lr2/decide.wav": blank,
-        "LR2files/BMS/Smoke/bga-base.wmv": Path(video_bga).read_bytes() if video_bga else wmv2_bga(),
+        "LR2files/BMS/Smoke/bga-base.WMV": Path(video_bga).read_bytes() if video_bga else wmv2_bga(),
         "LR2files/BMS/Smoke/bga-overlay.bmp": bmp_bga((0, 0, 0), (80, 96, (232, 36, 24))),
         "LR2files/BMS/Smoke/bga-poor.bmp": bmp_bga((232, 176, 24)),
         "LR2files/Theme/BrowserFixture/soundset-a.bmp": bmp_bga((24, 210, 54)),
