@@ -54,9 +54,32 @@ async function decode(path, expected, testSeek = false, expectedWidth = 96, expe
     assert.ok(module._legacy_av_time() + 0.001 >= 0.65, `${path}: seek stopped before the requested time`);
     const soughtFrame = module.HEAPU8.subarray(module._legacy_av_frame_ptr(), module._legacy_av_frame_ptr() + expectedWidth * expectedHeight * 4);
     assert.ok(soughtFrame.some((x, i) => x !== firstFrame[i]), `${path}: seek returned an unchanged frame`);
+    let litPixels = 0;
+    for (let i = 0; i < soughtFrame.length; i += 4)
+      if (soughtFrame[i] > 16 || soughtFrame[i + 1] > 16 || soughtFrame[i + 2] > 16) litPixels++;
+    assert.ok(litPixels > expectedWidth * expectedHeight / 20,
+      `${path}: seek landed on a mostly black frame (${litPixels} visible pixels)`);
   }
   module._legacy_av_close();
   return true;
+}
+async function verifyVariableTimestamps(path) {
+  const module = await createDecoder({ wasmBinary: wasm });
+  const bytes = new Uint8Array(readFileSync(path));
+  const ptr = module._malloc(bytes.byteLength);
+  module.HEAPU8.set(bytes, ptr);
+  assert.equal(module._legacy_av_open(ptr, bytes.byteLength), 1, `${path}: ${errorText(module)}`);
+  module._free(ptr);
+  const times = [];
+  for (let i = 0; i < 12; i++) {
+    assert.equal(module._legacy_av_next(), 1, `${path}: missing timed frame ${i}`);
+    times.push(module._legacy_av_time());
+  }
+  module._legacy_av_close();
+  const deltas = times.slice(1).map((time, i) => time - times[i]);
+  assert.ok(deltas.every(delta => delta > 0), `${path}: timestamps must increase`);
+  assert.ok(Math.max(...deltas) > Math.min(...deltas) * 2,
+    `${path}: variable frame gap was flattened (${deltas.join(', ')})`);
 }
 async function expectFrameReject(path) {
   const module = await createDecoder({ wasmBinary: wasm });
@@ -173,6 +196,7 @@ try {
     ['divx3-avi', 'msmpeg4v3', 'avi', ['-vtag', 'DIV3', '-b:v', '240k']],
     ['cinepak-avi', 'cinepak', 'avi', []],
     ['wmv2-asf', 'wmv2', 'asf', ['-b:v', '240k']],
+    ['wmv2-vfr-asf', 'wmv2', 'asf', ['-vf', 'setpts=if(gte(N\\,6)\\,PTS+0.25/TB\\,PTS)', '-fps_mode', 'vfr', '-b:v', '240k']],
     ['wmv1-asf', 'wmv1', 'asf', ['-b:v', '240k']],
     ['h264-mp4', 'libx264', 'mp4', ['-preset', 'ultrafast', '-threads', '1', '-pix_fmt', 'yuv420p']],
     ['hevc-mp4', 'libx265', 'mp4', ['-preset', 'ultrafast', '-x265-params', 'pools=1:frame-threads=1:log-level=error', '-pix_fmt', 'yuv420p']],
@@ -186,6 +210,7 @@ try {
     if (name === 'mjpeg-avi') mjpegPath = path;
     if (name === 'mpeg2-avi') mpeg2AviPath = path;
     if (name === 'vp8-webm') vp8Path = path;
+    if (name === 'wmv2-vfr-asf') await verifyVariableTimestamps(path);
   }
   const wmv3Fixture = join(root, 'tools/fixtures/wmv3-silent.wmv');
   await decode(wmv3Fixture, true, true, 960, 544);
