@@ -200,7 +200,8 @@ def verify_movie_orientation(page, args, result):
           const r = window.__legacyMovieTrace.records[id];
           return r && {time:r.time, width:r.width, height:r.height, uploaded:r.uploadSuccess};
         }""", trace["id"])
-        if live and any(max(pixel) > 35 for pixel in rendered):
+        overlay_marker = shot.getpixel(presented_pixel(440, 240, shot.width, shot.height))
+        if live and overlay_marker[0] > overlay_marker[2] * 2:
             break
         page.wait_for_timeout(100)
     screenshot_grid = {
@@ -235,6 +236,7 @@ def verify_movie_orientation(page, args, result):
         "vertical_flip_sample_rgb_l1_error": vertical_flip_error,
         "canvas_screenshot": [shot.width, shot.height], "movie_mime": trace["mime"],
         "frame_uploads": live["uploaded"], "canvas_bga_sample_grid": screenshot_grid,
+        "overlay_readiness_pixel": overlay_marker,
         "native_fbo_present": fbo_present, "canvas_nonblack_fraction": nonblack_fraction,
         "present_transform": {"scale": present_scale, "offset": present_offset},
     }
@@ -1114,10 +1116,11 @@ def run(page, url, archive):
             else:
                 bga_base = "bga-base.bmp"
             if args.movie_orientation:
-                # Keep the movie as the only active BGA source. The ordinary
-                # compositor fixture's later overlay/poor events can replace
-                # the base before the orientation sample is captured.
-                chart_lines.extend([f"#BMP01 {bga_base}", "#00004:01"])
+                # The synthetic red layer is a visual readiness marker for the
+                # known native BGA viewport. Omit the later poor event so it
+                # cannot replace the base movie before the orientation sample.
+                chart_lines.extend([f"#BMP01 {bga_base}", "#BMP02 bga-overlay.bmp",
+                                    "#00004:01", "#00107:02"])
             else:
                 chart_lines.extend([
                     f"#BMP01 {bga_base}", "#BMP02 bga-overlay.bmp", "#BMP03 bga-poor.bmp",
