@@ -1,8 +1,8 @@
-name: Browser build 0.9.0 native smoke
+name: Browser build 0.9.5 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09, fix/rc-0.9.3-bga-extend-regression, feature/mpeg1-orientation-smoke]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09, fix/rc-0.9.3-bga-extend-regression, feature/mpeg1-orientation-smoke, fix/v0.9.5-movie-orientation]
   workflow_dispatch:
     inputs:
       focused_bga:
@@ -32,7 +32,8 @@ permissions:
 
 jobs:
   native-movie-orientation:
-    if: (github.event_name == 'workflow_dispatch' && inputs.focused_orientation) || (github.ref == 'refs/heads/feature/mpeg1-orientation-smoke' && github.event_name == 'push' && contains(github.event.head_commit.message, '[mpeg-orientation]'))
+    needs: build-and-regressions
+    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.focused_orientation) || (github.ref == 'refs/heads/feature/mpeg1-orientation-smoke' && github.event_name == 'push' && contains(github.event.head_commit.message, '[mpeg-orientation]')) || (github.ref == 'refs/heads/fix/v0.9.5-movie-orientation' && github.event_name == 'push' && needs.build-and-regressions.result == 'success'))
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -46,12 +47,12 @@ jobs:
           sudo apt-get install --no-install-recommends -y ffmpeg
           python -m pip install -r tools/requirements-browser.txt
           python -m playwright install --with-deps chromium
-      - name: Download the exact verified native 0.9.3 runtime
+      - name: Download the exact runtime built by this candidate run
         uses: actions/download-artifact@v4
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: 52539094700
+          run-id: ${{ inputs.runtime_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble the verified runtime
         run: |
