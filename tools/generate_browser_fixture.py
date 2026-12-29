@@ -115,7 +115,27 @@ def wmv2_bga():
         return path.read_bytes()
 
 
-def make_fixture(destination, video_bga=None, synthetic_wmv2=False):
+def asymmetric_video(codec, container):
+    """Create a static, silent four-quadrant movie for native orientation tests."""
+    extension = {"mpeg1video": ".mpg", "wmv2": ".WMV"}[codec]
+    with tempfile.TemporaryDirectory(prefix="openlr2-orientation-") as tmp:
+        path = Path(tmp) / ("orientation" + extension)
+        filters = (
+            "drawbox=x=iw/2:y=0:w=iw/2:h=ih/2:color=green:t=fill,"
+            "drawbox=x=0:y=ih/2:w=iw/2:h=ih/2:color=blue:t=fill,"
+            "drawbox=x=iw/2:y=ih/2:w=iw/2:h=ih/2:color=yellow:t=fill"
+        )
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-fflags", "+bitexact",
+            "-f", "lavfi", "-i", "color=c=red:s=640x480:r=12:d=2",
+            "-vf", filters, "-an", "-c:v", codec, "-g", "1", "-threads", "1",
+            "-pix_fmt", "yuv420p", "-flags:v", "+bitexact", "-f", container, str(path),
+        ]
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+        return path.read_bytes()
+
+
+def make_fixture(destination, video_bga=None, synthetic_wmv2=False, orientation_codec=None):
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     blank = wav_silence()
@@ -177,7 +197,13 @@ def make_fixture(destination, video_bga=None, synthetic_wmv2=False):
         ),
         "LR2files/Config/browser-fixture.txt": b"Original generated flat geometry and silence only.\n",
     }
-    if video_bga:
+    if orientation_codec:
+        codec, container, filename = {
+            "mpeg1": ("mpeg1video", "mpeg", "bga-base.mpg"),
+            "wmv2": ("wmv2", "asf", "bga-base.WMV"),
+        }[orientation_codec]
+        entries["LR2files/BMS/Smoke/" + filename] = asymmetric_video(codec, container)
+    elif video_bga:
         entries["LR2files/BMS/Smoke/bga-base.WMV"] = Path(video_bga).read_bytes()
     elif synthetic_wmv2:
         entries["LR2files/BMS/Smoke/bga-base.WMV"] = wmv2_bga()
@@ -201,5 +227,7 @@ if __name__ == "__main__":
                         help="include a local silent ASF/WMV BGA clip for native codec tests")
     parser.add_argument("--synthetic-wmv2-bga", action="store_true",
                         help="include an original generated silent WMV2 clip for native codec tests")
+    parser.add_argument("--orientation-codec", choices=("mpeg1", "wmv2"),
+                        help="include an original static asymmetric silent video for orientation checks")
     args = parser.parse_args()
-    print(make_fixture(args.output, args.video_bga, args.synthetic_wmv2_bga))
+    print(make_fixture(args.output, args.video_bga, args.synthetic_wmv2_bga, args.orientation_codec))

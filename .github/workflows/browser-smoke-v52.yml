@@ -2,7 +2,7 @@ name: Browser build 0.9.0 native smoke
 
 on:
   push:
-    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09, fix/rc-0.9.3-bga-extend-regression]
+    branches: [ci/browser-smoke-v52, ci/browser-smoke-feature-v52, source-v1.0.54-tables, source-v1.0.55-normal1-lossless, source-v1.0.56-gingerrush-links, source-v1.0.57-table-play, source-v0.9.0-preview, source-v0.9.0-audio-fx, feature/v0.9-bga-skin-thumbnails, feature/wmv8-wmv9, fix/resolver-errors-v09, fix/rc-0.9.3-bga-extend-regression, feature/mpeg1-orientation-smoke]
   workflow_dispatch:
     inputs:
       focused_bga:
@@ -12,6 +12,11 @@ on:
         default: false
       focused_wmv:
         description: Reuse a completed native runtime for focused WMV2 and WMV3 BGA checks
+        required: false
+        type: boolean
+        default: false
+      focused_orientation:
+        description: Reuse the verified 0.9.3 runtime for asymmetric MPEG-1, WMV2, and WMV3 orientation checks
         required: false
         type: boolean
         default: false
@@ -26,8 +31,56 @@ permissions:
   contents: write
 
 jobs:
+  native-movie-orientation:
+    if: (github.event_name == 'workflow_dispatch' && inputs.focused_orientation) || (github.ref == 'refs/heads/feature/mpeg1-orientation-smoke' && github.event_name == 'push' && contains(github.event.head_commit.message, '[mpeg-orientation]'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FFmpeg and Chromium test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          python -m pip install -r tools/requirements-browser.txt
+          python -m playwright install --with-deps chromium
+      - name: Download the exact verified native 0.9.3 runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v0.9.0-native-smoke
+          path: artifact
+          run-id: 52539094700
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Assemble the verified runtime
+        run: |
+          set -euo pipefail
+          for file in openlr2.js openlr2.wasm openlr2.data; do
+            matches=$(find artifact -name "$file" -type f)
+            test "$(wc -l <<<"$matches")" -eq 1
+            cp "$matches" "web/site/$file"
+          done
+      - name: Run native asymmetric orientation comparisons
+        run: |
+          set -euo pipefail
+          python tools/generate_browser_fixture.py /tmp/orientation-mpeg1.zip --orientation-codec mpeg1
+          python tools/smoke_web.py /tmp/orientation-mpeg1.zip --profile fresh --play 5 --movie-orientation mpeg1 --out /tmp/orientation-mpeg1
+          python tools/generate_browser_fixture.py /tmp/orientation-wmv2.zip --orientation-codec wmv2
+          python tools/smoke_web.py /tmp/orientation-wmv2.zip --profile fresh --play 5 --movie-orientation wmv2 --out /tmp/orientation-wmv2
+          python tools/generate_browser_fixture.py /tmp/orientation-wmv3.zip --video-bga tools/fixtures/wmv3-silent.wmv
+          python tools/smoke_web.py /tmp/orientation-wmv3.zip --profile fresh --play 5 --movie-orientation wmv3 --out /tmp/orientation-wmv3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-movie-orientation-diagnostics
+          path: |
+            /tmp/orientation-mpeg1/
+            /tmp/orientation-wmv2/
+            /tmp/orientation-wmv3/
+
   build-and-regressions:
-    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]') && !contains(github.event.head_commit.message, '[bga-reuse]') && !contains(github.event.head_commit.message, '[wmv-reuse]') && !contains(github.event.head_commit.message, '[firefox-diagnostic]') && !(github.event_name == 'workflow_dispatch' && (inputs.focused_bga || inputs.focused_wmv))"
+    if: "!contains(github.event.head_commit.message, '[matrix-v57]') && !contains(github.event.head_commit.message, '[publish-v57]') && !contains(github.event.head_commit.message, '[bga-reuse]') && !contains(github.event.head_commit.message, '[wmv-reuse]') && !contains(github.event.head_commit.message, '[firefox-diagnostic]') && !contains(github.event.head_commit.message, '[mpeg-orientation]') && !(github.event_name == 'workflow_dispatch' && (inputs.focused_bga || inputs.focused_wmv || inputs.focused_orientation))"
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
