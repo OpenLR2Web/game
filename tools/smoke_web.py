@@ -1236,7 +1236,10 @@ def run(page, url, archive):
             page.wait_for_timeout(8000)
             bga_shot = Image.open(io.BytesIO(page.locator("#canvas").screenshot())).convert("RGB")
             canvas_size = page.locator("#canvas").evaluate("c => ({w:c.width,h:c.height})")
-            sx, sy = bga_shot.width / canvas_size["w"], bga_shot.height / canvas_size["h"]
+            # Fixture skin coordinates are 640x480. Canvas intrinsic size is
+            # DPR-scaled and follows the stage's aspect ratio, so mapping only
+            # screenshot pixels to canvas pixels samples the wrong location.
+            sx, sy = bga_shot.width / 640.0, bga_shot.height / 480.0
             base_pixel = bga_shot.getpixel((int(335 * sx), int(135 * sy)))
             overlay_pixel = bga_shot.getpixel((int(440 * sx), int(240 * sy)))
             result["bga_visual_pixels"] = {
@@ -1245,6 +1248,7 @@ def run(page, url, archive):
                 "canvas_intrinsic": canvas_size,
                 "screenshot_pixels": {"width": bga_shot.width, "height": bga_shot.height},
                 "logical_points": {"base": [335, 135], "overlay": [440, 240]},
+                "raster_scale": {"x": sx, "y": sy},
                 "sample_grid": {
                     f"{x},{y}": bga_shot.getpixel((int(x * sx), int(y * sy)))
                     for x, y in ((335, 135), (440, 240), (330, 125), (555, 355))
