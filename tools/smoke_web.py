@@ -518,7 +518,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
             "first resumed gameplay did not parse the imported chart")
     resolvers = [e["md5"] for e in result["table_success_events"] if e["type"] == "resolver"]
     variants = [e["variant"] for e in result["table_success_events"] if e["type"] == "resolver"]
-    require(resolvers == [table_md5] * 4, "native Play did not resolve the exact selected MD5 on each explicit retry")
+    require(resolvers == [table_md5] * 5, "native Play did not resolve the exact selected MD5 on each explicit retry")
     require(variants == ["cancel", "forbidden", "server-error", "forbidden", "success"],
             "native Play did not exercise cancellation, permanent HTTP 502, HTTP 403, and permitted metadata retry in order")
     link = page.locator("#lr2-native-table-download .lr2-native-table-source").get_attribute("href")
