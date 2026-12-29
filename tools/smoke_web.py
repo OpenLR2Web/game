@@ -382,10 +382,11 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         throw Error('synthetic table metadata did not preserve selected MD5');
       await LR2Tables.syncTableFolders();
       const nativeTableId = String(imported.table.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
-      const tableDir = LR2Storage.listDir('LR2files/CustomFolder/TABLES')
+      const additionalRoot = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL';
+      const tableDir = LR2Storage.listDir(additionalRoot)
         .find(name => name.endsWith('_' + nativeTableId));
-      if (!tableDir) throw Error('synthetic imported native table folder missing');
-      return 'LR2files/CustomFolder/TABLES/' + tableDir + '/';
+      if (!tableDir) throw Error('synthetic imported Additional table folder missing');
+      return additionalRoot + '/' + tableDir + '/';
     }""", {"md5": table_md5})
     open_settings(page)
     # Keep only the synthetic table root in the native jukebox. The physical
