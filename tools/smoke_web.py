@@ -1157,11 +1157,27 @@ def run(page, url, archive):
         # same settled input window here before opening the selected folder.
         page.wait_for_timeout(900)
         route = [state_now()]
-        # The first Enter opens the native Smoke folder. The selected stress
-        # row then starts preview parsing while the scene remains in select.
-        page.keyboard.press("Enter", delay=150)
-        page.wait_for_timeout(1600)
-        route.append(state_now())
+        # Enter the native Smoke folder by observing the selected chart path,
+        # rather than assuming a fixed delay opened the child list. Gecko can
+        # still have the folder row selected after the same timed sequence
+        # used by Chromium.
+        folder_navigation = []
+        selected_before_navigation = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+        for transition in range(4):
+            if selected_before_navigation and selected_before_navigation["path"] == PREVIEW_STRESS_PATH:
+                break
+            page.keyboard.press("Enter", delay=150)
+            selection_deadline = time.monotonic() + 3.0
+            while time.monotonic() < selection_deadline:
+                page.wait_for_timeout(100)
+                selected_before_navigation = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+                if selected_before_navigation and selected_before_navigation["path"] == PREVIEW_STRESS_PATH:
+                    break
+            folder_navigation.append(selected_before_navigation)
+        result["preview_native_folder_navigation"] = folder_navigation
+        require(selected_before_navigation and selected_before_navigation["path"] == PREVIEW_STRESS_PATH,
+                f"native Enter did not enter the synthetic folder after four transitions: {selected_before_navigation}")
+        route.append({"state": state_now()["state"], "selected": selected_before_navigation})
         # Measure only the settled song-select interaction and preview. The
         # one-time engine/DB startup is measured separately above; it must not
         # contaminate preview frame or long-task timings.
