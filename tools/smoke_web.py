@@ -493,10 +493,15 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         name:'Browser Native Smoke', symbol:'☆', data_url:'data.json'
       })], 'header.json', {type:'application/json'});
       const entries = [{level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture'}];
-      // Exercise the wheel's query execution with a predicate above 1024 bytes.
+      // Preserve the original long-command case alongside a large-index regression.
       for (let i = 0; i < 36; ++i) {
         entries.push({level:'1', md5:'f' + i.toString(16).padStart(31,'0'), title:'ZZ fixture ' + i});
       }
+      const largeEntries = [];
+      for (let i = 0; i < 13336; ++i) {
+        largeEntries.push({level:'12', md5:i.toString(16).padStart(32,'0'), title:'Large synthetic ' + i});
+      }
+      entries.push(...largeEntries);
       const data = new File([JSON.stringify(entries)], 'data.json', {type:'application/json'});
       const imported = await LR2Tables.importTableFromFiles([header, data]);
       if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
@@ -507,8 +512,13 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const tableDir = LR2Storage.listDir(additionalRoot)
         .find(name => name.endsWith('_' + nativeTableId));
       if (!tableDir) throw Error('synthetic imported Additional table folder missing');
-      return additionalRoot + '/' + tableDir + '/';
+      return {root: additionalRoot + '/' + tableDir + '/',
+        largeToken: 'openlr2_' + nativeTableId + '_1', largeCount: largeEntries.length};
     }""", {"md5": table_md5})
+    result["large_table_fixture"] = table_root
+    table_token = table_root["largeToken"]
+    large_expected = table_root["largeCount"]
+    table_root = table_root["root"]
     open_settings(page)
     # Keep only the synthetic table root in the native jukebox. The physical
     # BMS directory remains available for the baseline flow and later imports.
@@ -596,8 +606,22 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         (table_root + "%",),
     ).fetchall()
 
-    require(any(len(row[4] or '') > 1024 for row in result["table_folder_rows"]),
-            "native wheel fixture did not register a long predicate")
+    large_membership = rows.execute(
+        "select count(*) from openlr2_table_membership where token = ?", (table_token,)
+    ).fetchone()[0]
+    require(large_membership == large_expected,
+            f"native membership index lost large-level hashes: {large_membership}/{large_expected}")
+    large_folder_command = next(
+        (row[4] for row in result["table_folder_rows"] if table_token in (row[4] or "")), None
+    )
+    require(large_folder_command and len(large_folder_command) < 512,
+            "native large-level folder command is missing or not compact")
+    large_wheel_count = rows.execute(
+        "select count(*) from song where " + large_folder_command
+    ).fetchone()[0]
+    result["large_table_native_wheel_count"] = large_wheel_count
+    require(large_wheel_count == large_expected,
+            f"native wheel query lost large-level charts: {large_wheel_count}/{large_expected}")
 
     def test_state():
         return page.evaluate("globalThis.__nativeTableTest")
