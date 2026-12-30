@@ -77,7 +77,7 @@ def main() -> int:
         server.server_close()
 
     args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(json.dumps({"result_file": str(args.out), "pixelParity": result.get("pixelParity"), "browser": result.get("browser")}))
+    print(json.dumps({"result_file": str(args.out), "pixelParity": result.get("pixelParity"), "pixelReferencePass": result.get("pixelReferencePass"), "browser": result.get("browser"), "renderer": result.get("renderer"), "environment": result.get("environment")}))
     return 0 if result.get("pixelParity") and result.get("pixelReferencePass") else 2
 
 
