@@ -18,6 +18,11 @@ on:
         required: true
         type: string
         default: '15'
+      microbench_only:
+        description: Run only the synthetic WebGL1 present microbenchmark
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -26,6 +31,7 @@ permissions:
 jobs:
   linux-browser-pair:
     name: Linux ${{ matrix.browser }} (headed)
+    if: ${{ !inputs.microbench_only }}
     runs-on: ubuntu-22.04
     timeout-minutes: 35
     strategy:
@@ -88,6 +94,7 @@ jobs:
 
   windows-firefox:
     name: Windows Firefox
+    if: ${{ !inputs.microbench_only }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -141,4 +148,32 @@ jobs:
         with:
           name: settled-select-windows-firefox-${{ github.run_id }}
           path: ${{ runner.temp }}/settled-firefox/
+          if-no-files-found: warn
+
+  webgl1-microbench:
+    name: Headless Chromium and Firefox WebGL1 microbench
+    if: ${{ inputs.microbench_only }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright and Firefox only
+        run: |
+          python -m pip install playwright
+          python -m playwright install firefox
+      - name: Run Chromium and Firefox on the same runner
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/webgl1-bench"
+          python tools/run_webgl1_present_bench.py --browser chromium --out "$RUNNER_TEMP/webgl1-bench/chromium.json"
+          python tools/run_webgl1_present_bench.py --browser firefox --out "$RUNNER_TEMP/webgl1-bench/firefox.json"
+      - name: Upload measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webgl1-present-benchmark-${{ github.run_id }}
+          path: ${{ runner.temp }}/webgl1-bench/
           if-no-files-found: warn
