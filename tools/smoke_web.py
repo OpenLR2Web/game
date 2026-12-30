@@ -1380,7 +1380,7 @@ def run(page, url, archive):
             page.wait_for_function("""([id, expected]) => {
               const input = document.querySelector(`#table-catalog-list input[data-catalog-id='${id}']`);
               return !!input && !input.disabled && input.checked === expected;
-            }""", [table_id, checked])
+            }""", arg=[table_id, checked])
         require(checkbox("table-33").is_checked(), "Normal 1 is not enabled by default")
         require(checkbox("new-generation").is_checked(), "NEW GENERATION Normal 2 is not enabled by default")
         require(not checkbox("bms-7").is_checked(), "Insane 1 should be opt-in by default")
