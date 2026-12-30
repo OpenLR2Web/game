@@ -997,6 +997,6 @@ test('slow IndexedDB cursor restoration finishes before launcher edits and autos
   state.storage.writeFile('LR2files/Config/config.xml', newConfig);
   await new Promise(resolve => setTimeout(resolve, 70));
   assert.equal(state.storage.persistent, true);
-  assert.equal(state.intervals.length, 1, 'autosave starts only after restoration is complete');
   assert.equal(new TextDecoder().decode(state.storage.readFile('LR2files/Config/config.xml')), new TextDecoder().decode(newConfig));
+  assert.equal(state.intervals.length, 1, 'autosave starts only after restoration is complete');
 });
