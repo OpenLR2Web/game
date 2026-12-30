@@ -66,11 +66,11 @@ jobs:
           set -euo pipefail
           if [ '${{ matrix.browser }}' = firefox ]; then
             xvfb-run -a python tools/smoke_web.py synthetic-lr2-fixture.zip \
-              --profile fresh --play 5 --skip-bga-check --preview-stress \
+              --profile fresh --play 5 --skip-bga-check --scheduler-baseline \
               --browser firefox --headed --out "$RUNNER_TEMP/firefox-preview"
           else
             python tools/smoke_web.py synthetic-lr2-fixture.zip \
-              --profile fresh --play 5 --skip-bga-check --preview-stress \
+              --profile fresh --play 5 --skip-bga-check --scheduler-baseline \
               --browser chromium --out "$RUNNER_TEMP/chromium-preview"
           fi
       - name: Upload browser diagnostics
@@ -125,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
-            --profile fresh --play 5 --skip-bga-check --preview-stress \
+            --profile fresh --play 5 --skip-bga-check --scheduler-baseline \
             --browser firefox --out "$RUNNER_TEMP/firefox-preview"
       - name: Upload macOS Firefox diagnostics
         if: always()

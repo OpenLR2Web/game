@@ -75,6 +75,7 @@ parser.add_argument("--native-table-matrix", type=Path, help="validate published
 parser.add_argument("--table-first-import", action="store_true", help="resolve and import the first archive without a previous attempt")
 parser.add_argument("--bga-mode", type=int, choices=(1, 3), help="test-only native BGA mode override, applied after fresh-default checks")
 parser.add_argument("--bga-size", type=int, choices=(0, 1), help="test-only native BGA size override, applied after fresh-default checks")
+parser.add_argument("--scheduler-baseline", action="store_true")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 start = time.monotonic()
@@ -142,6 +143,57 @@ def chart_package(title):
         info.external_attr = 0o100644 << 16
         archive.writestr(info, chart, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     return md5, chart, stream.getvalue()
+
+
+def measure_scheduler_baselines(page, duration_ms=2500):
+    """Measure browser callback pacing without the native engine in the same process."""
+    page.goto("about:blank")
+    return page.evaluate("""async durationMs => {
+      const summarize = gaps => {
+        const sorted = gaps.slice().sort((a, b) => a - b);
+        const at = p => sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)] : null;
+        return {callbacks: gaps.length + 1,
+          meanGapMs: gaps.length ? Number((gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length).toFixed(2)) : null,
+          p50GapMs: at(.5), p95GapMs: at(.95), maxGapMs: sorted.length ? sorted[sorted.length - 1] : null};
+      };
+      const sample = draw => new Promise(resolve => {
+        let canvas = null, gl = null, renderer = null;
+        if (draw) {
+          document.body.style.margin = '0';
+          canvas = document.createElement('canvas');
+          canvas.width = 640; canvas.height = 480;
+          canvas.style.cssText = 'display:block;width:100vw;height:100vh';
+          document.body.appendChild(canvas);
+          gl = canvas.getContext('webgl2', {alpha:false, antialias:false, powerPreference:'default'});
+          if (gl) {
+            const ext = gl.getExtension('WEBGL_debug_renderer_info');
+            renderer = {vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+              renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+              version: gl.getParameter(gl.VERSION), contextAttributes: gl.getContextAttributes()};
+          }
+        }
+        const gaps = [];
+        let previous = null, callbacks = 0;
+        const endAt = performance.now() + durationMs;
+        const frame = now => {
+          callbacks++;
+          if (previous !== null) gaps.push(now - previous);
+          previous = now;
+          if (gl) {
+            gl.clearColor((callbacks % 2) ? .04 : .08, .18, .32, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+          }
+          if (performance.now() < endAt) requestAnimationFrame(frame);
+          else resolve({timing: summarize(gaps), renderer});
+        };
+        requestAnimationFrame(frame);
+      });
+      const plainPage = await sample(false);
+      const webglCanvas = await sample(true);
+      return {durationMs, visibilityState: document.visibilityState,
+        devicePixelRatio, viewport: {width: innerWidth, height: innerHeight},
+        plainPage, webglCanvas};
+    }""", duration_ms)
 
 
 def require(condition, reason):
@@ -2208,6 +2260,8 @@ try:
                 chromium_sandbox=os.environ.get("OPENLR2_CHROMIUM_SANDBOX", "1") != "0",
             )
         page = browser.new_page()
+        if args.scheduler_baseline:
+            result["scheduler_baseline"] = measure_scheduler_baselines(page)
         try:
             run(
                 page,
