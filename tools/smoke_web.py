@@ -1550,8 +1550,13 @@ def run(page, url, archive):
                 "buffer_id": initial_voice["bufferId"], "group": initial_voice["group"],
                 "loop": initial_voice["loop"], "duration_ms": initial_voice["durationMs"],
                 "position_before_ms": initial_voice["positionMs"], "position_after_ms": advanced,
+                "context_state": result["audio_runtime"]["state"],
             }
-            require(advanced != initial_voice["positionMs"], "native BGM source timeline did not advance")
+            if args.settled_perf:
+                result["audio_timeline"]["advanced"] = advanced != initial_voice["positionMs"]
+                result["audio_timeline"]["note"] = "observational only; browser audio policy is outside the frame-pacing diagnostic"
+            else:
+                require(advanced != initial_voice["positionMs"], "native BGM source timeline did not advance")
         elif args.table_play:
             # Baseline-only CI proves the looping SELECT BGM. Feature smoke
             # must still decode local buffers and later decodes the table chart.
