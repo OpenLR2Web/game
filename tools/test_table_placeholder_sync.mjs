@@ -6,6 +6,7 @@ const source = fs.readFileSync(new URL('../web/site/js/tables.js', import.meta.u
 const installed = '11111111111111111111111111111111';
 const missing = '22222222222222222222222222222222';
 const fiveKeyMissing = '44444444444444444444444444444444';
+const largeHashes = Array.from({ length: 13336 }, (_, i) => i.toString(16).padStart(32, '0'));
 const files = new Map();
 const manifest = {
   version: 1,
@@ -19,6 +20,9 @@ const manifest = {
   }, {
     id: '5keys-aery', catalogId: '5keys-aery', name: '5KEYS AERY', symbol: '⑤', mode: 5,
     levels: [{ name: '⑤15+', entries: [{ md5: fiveKeyMissing, title: 'Aery synthetic silent fixture', level: '⑤15+' }] }],
+  }, {
+    id: 'large-level', name: 'Large synthetic level', symbol: 'L', mode: 7,
+    levels: [{ name: '☆12', entries: largeHashes.map(md5 => ({ md5, title: 'Synthetic ' + md5, level: '☆12' })) }],
   }],
 };
 const storage = {
@@ -52,12 +56,16 @@ assert.ok(generated >= 1);
 const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL/OPENLR2_TABLE_1000_synthetic';
 const folder = new TextDecoder().decode(files.get(tableDir + '/LEVEL_000.lr2folder'));
 assert.match(new TextDecoder().decode(files.get(tableDir + '/folderinfo.txt')), /Synthetic silent fixture/);
-assert.match(folder, new RegExp(installed));
-assert.match(folder, new RegExp(missing));
+assert.match(folder, /openlr2_table_membership/, 'folder uses compact native membership lookup');
+assert.ok(folder.length < 512, 'folder command stays bounded for large levels');
+const largeFolderPath = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL/OPENLR2_TABLE_1002_large-level/LEVEL_000.lr2folder';
+const largeFolder = new TextDecoder().decode(files.get(largeFolderPath));
+assert.match(largeFolder, /openlr2_table_membership/);
+assert.ok(largeFolder.length < 512, '13,336 hashes do not expand the command line');
 const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
 const rows = utf8Text.trim().split('\r\n');
 assert.equal(rows[0], '#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8');
-assert.equal(rows.length, 5);
+assert.equal(rows.length, 13341, 'placeholder export includes all large-level entries');
 assert.equal(rows[1].split('\t')[0], installed, 'locally imported charts still need a native fallback row');
 const columns = rows[2].split('\t');
 assert.equal(columns[0], missing);
@@ -68,4 +76,10 @@ assert.equal(columns[6], '-1', 'missing chart judge metadata is represented as u
 assert.equal(rows[3].split('\t')[6], '3', 'known source judge metadata is preserved');
 const fiveKeyRow = rows.find(row => row.startsWith(fiveKeyMissing + '\t')).split('\t');
 assert.equal(fiveKeyRow[5], '5', '5KEYS AERY placeholder keeps native 5-key mode');
+const membershipText = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-membership.tsv'));
+const membershipRows = membershipText.trim().split('\r\n');
+assert.equal(membershipRows[0], '#OPENLR2_TABLE_MEMBERSHIP\t1\tUTF-8');
+const largeMembership = membershipRows.slice(1).filter(row => row.endsWith('\topenlr2_large-level_0'));
+assert.equal(largeMembership.length, 13336, 'all 13,336 hashes are written to the native membership index');
+assert.equal(new Set(largeMembership.map(row => row.split('\t')[0])).size, 13336, 'large membership has no omitted or duplicated hashes');
 console.log('native table placeholder export: synthetic checks passed');

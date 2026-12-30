@@ -63,6 +63,47 @@ std::vector<std::string> WebSortedDirEntries(const std::string& dir) {
 
 void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 	if (!sql) return;
+	const char* membershipFile = "LR2files/CustomFolder/TABLES/.openlr2-table-membership.tsv";
+	SQL_Run("CREATE TABLE IF NOT EXISTS openlr2_table_membership(hash TEXT NOT NULL,token TEXT NOT NULL,PRIMARY KEY(hash,token))", sql);
+	SQL_Run("CREATE INDEX IF NOT EXISTS openlr2_table_membership_token_idx ON openlr2_table_membership(token,hash)", sql);
+	SQL_Run("BEGIN", sql);
+	SQL_Run("DELETE FROM openlr2_table_membership", sql);
+	std::ifstream membershipInput(membershipFile, std::ios::binary);
+	if (membershipInput) {
+		static const std::string membershipHeader = "#OPENLR2_TABLE_MEMBERSHIP\t1\tUTF-8";
+		std::string membershipLine;
+		if (std::getline(membershipInput, membershipLine)) {
+			if (!membershipLine.empty() && membershipLine.back() == '\r') membershipLine.pop_back();
+			if (membershipLine == membershipHeader) {
+				sqlite3_stmt* membershipInsert = nullptr;
+				if (sqlite3_prepare_v2(sql,
+					"INSERT OR IGNORE INTO openlr2_table_membership(hash,token) VALUES(?1,?2)",
+					-1, &membershipInsert, nullptr) == SQLITE_OK) {
+					while (std::getline(membershipInput, membershipLine)) {
+						if (!membershipLine.empty() && membershipLine.back() == '\r') membershipLine.pop_back();
+						const size_t tab = membershipLine.find('\t');
+						if (tab != 32 || tab == std::string::npos) continue;
+						const std::string_view hash(membershipLine.data(), tab);
+						const std::string_view token(membershipLine.data() + tab + 1, membershipLine.size() - tab - 1);
+						if (token.empty() || !std::ranges::all_of(hash, [](unsigned char c) { return std::isxdigit(c) != 0; }) ||
+							!std::ranges::all_of(token, [](unsigned char c) {
+								return std::isalnum(c) != 0 || c == '_' || c == '-';
+							})) continue;
+						sqlite3_reset(membershipInsert);
+						sqlite3_clear_bindings(membershipInsert);
+						sqlite3_bind_text(membershipInsert, 1, membershipLine.data(), static_cast<int>(tab), SQLITE_TRANSIENT);
+						sqlite3_bind_text(membershipInsert, 2, membershipLine.data() + tab + 1,
+							static_cast<int>(membershipLine.size() - tab - 1), SQLITE_TRANSIENT);
+						if (sqlite3_step(membershipInsert) != SQLITE_DONE) {
+							ErrorLogFmtAdd("OpenLR2 table membership insert failed: %s\n", sqlite3_errmsg(sql));
+						}
+					}
+					sqlite3_finalize(membershipInsert);
+				}
+			}
+		}
+	}
+	SQL_Run("COMMIT", sql);
 	const char* file = "LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv";
 	std::ifstream input(file, std::ios::binary);
 	SQL_Run("DELETE FROM song WHERE path LIKE 'OPENLR2_TABLE_PENDING/%'", sql);
