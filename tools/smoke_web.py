@@ -1486,13 +1486,46 @@ def run(page, url, archive):
           const group = audio.inspectState().groups.find(g => g.id === groupId);
           for (const id of ids) audio.removeDsp(groupId, id);
           audio.stop(voiceId); audio.release(bufferId);
+          const chainId = audio.createGroup('two-effect rendered signal');
+          audio.attachDsp(chainId, 601, 3, true, false);
+          audio.setDspParameter(601, 0, 1400);
+          const second = audio.attachDsp(chainId, 602, 3, true, false);
+          audio.setDspParameter(602, 0, 650);
+          const meter = audio.context.createAnalyser();
+          meter.fftSize = 1024;
+          second.output.connect(meter);
+          const measure = () => {
+            const samples = new Float32Array(meter.fftSize);
+            meter.getFloatTimeDomainData(samples);
+            return Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+          };
+          const chainVoice = audio.play(bufferId, false, 0.8, chainId);
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const activeRms = measure();
+          audio.setDspState(602, true, true);
+          second.output.connect(meter);
+          await new Promise(resolve => setTimeout(resolve, 80));
+          const bypassRms = measure();
+          audio.setDspState(602, true, false);
+          second.output.connect(meter);
+          await new Promise(resolve => setTimeout(resolve, 80));
+          const resumedRms = measure();
+          const chainVoiceState = audio.inspectState().voices.find(v => v.id === chainVoice);
+          audio.stop(chainVoice); audio.removeDsp(chainId, 601); audio.removeDsp(chainId, 602);
           return { types: group.effects.map(effect => effect.type), active: !!voice?.active,
-            positionMs: voice?.positionMs || 0, group: group.name };
+            positionMs: voice?.positionMs || 0, group: group.name,
+            twoEffectSignal: { activeRms, bypassRms, resumedRms, voiceActive: !!chainVoiceState?.active } };
         }""")
         require(result["audio_dsp_smoke"]["types"] == [32,3,5,6,17,8,14,9],
                 "native browser DSP graph did not create the configured EQ and effects")
         require(result["audio_dsp_smoke"]["active"] and result["audio_dsp_smoke"]["positionMs"] > 20,
                 "synthetic tone did not advance through the live DSP graph")
+        two_effect = result["audio_dsp_smoke"]["twoEffectSignal"]
+        require(two_effect["voiceActive"] and two_effect["activeRms"] > 0.001,
+                "two-effect chain did not render the synthetic tone")
+        require(two_effect["bypassRms"] < two_effect["activeRms"] * 0.25 and
+                two_effect["resumedRms"] > two_effect["activeRms"] * 0.25,
+                "two-effect output did not silence and resume when the second effect was bypassed")
         result["scene"] = json.loads(read(page, "nowstate.json"))["state"]
         require(result["scene"] == "select", "native select")
         page.keyboard.press("ArrowDown")
