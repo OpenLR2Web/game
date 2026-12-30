@@ -19,6 +19,8 @@
     view: { x: 0, y: 0, w: 640, h: 480 },
     pads: [null, null, null, null],
     textEvents: [],
+    imeComposing: false,
+    imeComposition: '',
     displayHz: 60,
     inputBlocked: false,
     previewCancelSerial: 0,
@@ -65,6 +67,8 @@
     host.buttons = 0;
     host.wheel = 0;
     host.textEvents.length = 0;
+    host.imeComposing = false;
+    host.imeComposition = '';
   };
   globalThis.__lr2HostResetKeys();
 
@@ -80,11 +84,27 @@
   }
   host.keyDown = function () {};
 
+  window.addEventListener('compositionstart', function () {
+    host.imeComposing = true;
+    host.imeComposition = '';
+  });
+  window.addEventListener('compositionupdate', function (ev) {
+    host.imeComposing = true;
+    host.imeComposition = String(ev.data || '');
+  });
+  window.addEventListener('compositionend', function (ev) {
+    const committed = String(ev.data || '');
+    host.imeComposing = false;
+    host.imeComposition = '';
+    if (committed) host.textEvents.push({ t: 'c', s: committed });
+  });
+
   window.addEventListener('keydown', function (ev) {
     if (host.inputBlocked) return;
     const target = ev.target;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
-    const code = CODE_MAP[ev.code] || (ev.keyCode === 144 ? 0x45 : ev.keyCode === 19 ? 0xc5 : 0);
+    const composing = !!ev.isComposing || host.imeComposing;
+    const code = composing ? 0 : (CODE_MAP[ev.code] || (ev.keyCode === 144 ? 0x45 : ev.keyCode === 19 ? 0xc5 : 0));
     // F11 is left to the browser/fullscreen button; avoid capturing it for LR2.
     if (ev.code === 'F11') return;
     if (code) {
@@ -98,7 +118,7 @@
       if (ev.code === 'Backspace' || ev.code === 'F5') ev.preventDefault();
     }
     // Text input events for LR2's MakeKeyInput fields.
-    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    if (!composing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       const textKey = ev.key;
       if (textKey && textKey.length === 1) {
         host.textEvents.push({ t: 'c', s: textKey });

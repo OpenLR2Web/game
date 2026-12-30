@@ -159,6 +159,14 @@ EM_JS(int, js_poll_text_events, (unsigned char* out, int outSize), {
     if (consumed > 0) h.textEvents.splice(0, consumed);
     return pos;
 });
+EM_JS(int, js_get_ime_composition_utf8, (unsigned char* out, int outSize), {
+    const h = globalThis.__lr2Host;
+    if (!h || !h.imeComposing || !h.imeComposition) return 0;
+    const bytes = new TextEncoder().encode(String(h.imeComposition));
+    const n = Math.min(bytes.length, Math.max(0, outSize));
+    HEAPU8.set(bytes.subarray(0, n), out);
+    return n;
+});
 EM_ASYNC_JS(void, web_await_next_frame, (int presentCurrent), {
     const t0 = performance.now();
     if (presentCurrent) {
@@ -1907,13 +1915,15 @@ int DrawKeyInputString(int x, int y, int InputHandle, int DrawCandidateList)
 
 const IMEINPUTDATA* GetIMEInputData()
 {
-    g_imeString.clear();
-    const KeyInputState* st = nullptr;
-    auto it = g_keyInputs.find(g_activeKeyInput);
-    if (it != g_keyInputs.end()) st = &it->second;
-    if (st) g_imeString = st->text;
+    unsigned char composition[4096];
+    const int compositionLength = js_get_ime_composition_utf8(composition, sizeof(composition));
+    if (compositionLength > 0) {
+        g_imeString.assign(reinterpret_cast<const char*>(composition), static_cast<size_t>(compositionLength));
+    } else {
+        g_imeString.clear();
+    }
     g_imeData.InputString = g_imeString.c_str();
-    g_imeData.CursorPosition = st ? GetKeyInputCursorPosition(g_activeKeyInput) : 0;
+    g_imeData.CursorPosition = static_cast<int>(g_imeString.size());
     g_imeData.ClauseData = nullptr;
     g_imeData.ClauseNum = 0;
     g_imeData.SelectClause = -1;
