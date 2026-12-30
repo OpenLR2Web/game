@@ -1249,6 +1249,9 @@ def run(page, url, archive):
     result["webgl2"] = page.evaluate(
         "!!document.createElement('canvas').getContext('webgl2')"
     )
+    result["webgl1"] = page.evaluate(
+        "!!document.createElement('canvas').getContext('webgl')"
+    )
     if args.profile != "fresh":
         open_settings(page)
         page.get_by_text("Save native settings", exact=True).click()
@@ -1594,7 +1597,12 @@ def run(page, url, archive):
             "silent BMS scan",
         )
         result["stage"] = "WebGL frames"
-        require(result["webgl2"], "WebGL2 unavailable")
+        # The native LR2 renderer requests WebGL1. The release smoke retains
+        # its WebGL2 capability check; only the focused profiler uses WebGL1.
+        require(
+            result["webgl1"] if args.settled_perf else result["webgl2"],
+            "WebGL1 unavailable for native LR2 renderer" if args.settled_perf else "WebGL2 unavailable",
+        )
         page.keyboard.press("Enter", delay=450)
         page.wait_for_function("() => (window.__lr2Perf.getStats()?.frames||0)>10")
         result["audio"] = page.evaluate("__lr2Audio.state")
