@@ -94,7 +94,7 @@ jobs:
             python tools/smoke_web.py synthetic-lr2-fixture.zip \
               --profile fresh --play 5 --skip-bga-check --allow-empty-local-bgm \
               --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds || '10' }}' \
-              --perf-phase-seconds '${{ inputs.phase_seconds || '15' }}' --browser firefox \
+              --perf-phase-seconds '${{ inputs.phase_seconds || '15' }}' --browser firefox --headed \
               --out "$RUNNER_TEMP/settled-firefox"
           fi
       - name: Upload settled phase screenshots and JSON

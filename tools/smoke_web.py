@@ -264,6 +264,7 @@ def settled_perf_capture(page, settle_seconds, phase_seconds):
         hardwareConcurrency:navigator.hardwareConcurrency,devicePixelRatio,
         viewport:{width:innerWidth,height:innerHeight},canvas:canvas?{width:canvas.width,height:canvas.height,
           cssWidth:canvas.getBoundingClientRect().width,cssHeight:canvas.getBoundingClientRect().height}:null,
+        visibilityState:document.visibilityState,hasFocus:document.hasFocus(),
         renderer,attributes,scene:LR2App?.module?JSON.parse(new TextDecoder().decode(LR2Storage.readFile('nowstate.json'))).state:null};
     }""")
     return {"settleSeconds": settle_seconds, "phaseSeconds": phase_seconds,
@@ -1168,6 +1169,7 @@ def run(page, url, archive):
       const poll = setInterval(() => { if (bind()) clearInterval(poll); }, 10);
     })()""")
     page.goto(url)
+    page.bring_to_front()
     page.wait_for_selector("#boot-import")
     zip_link = page.locator("#boot-body a[target='_blank']")
     require(zip_link.count() == 1, "launcher does not show the prominent local LR2 ZIP source link")
