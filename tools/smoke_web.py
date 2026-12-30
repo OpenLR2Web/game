@@ -1395,6 +1395,9 @@ def run(page, url, archive):
         require(not checkbox("new-generation").is_visible(), "catalog search did not filter unrelated results")
         checkbox("bms-7").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('bms-7')")
+        page.wait_for_function(
+            "document.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
+        )
         # The checkbox state updates synchronously, while native metadata fetch
         # completion is asynchronous and slower on macOS Firefox. Wait for the
         # selected table's one header and one data request before snapshotting.
@@ -1420,9 +1423,15 @@ def run(page, url, archive):
                 "catalog rename did not follow the stable table ID")
         checkbox("bms-7").uncheck()
         page.wait_for_function("!LR2Tables.enabledCatalogIds().includes('bms-7')")
+        page.wait_for_function(
+            "document.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
+        )
         page.locator("#table-catalog-search").fill("Insane 2")
         checkbox("new-generation-2").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('new-generation-2')")
+        page.wait_for_function(
+            "document.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
+        )
         # Let the selected synthetic metadata create its native folder set.
         page.wait_for_function("LR2Tables.manifest.tables.some(t=>t.catalogId==='new-generation-2' && (t.levels||[]).length===4)")
         special = page.evaluate("""() => {
