@@ -1,0 +1,178 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenLR2 WebGL1 present benchmark</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #17191d; color: #eee; }
+  main { max-width: 980px; margin: 20px auto; padding: 0 16px; }
+  canvas { display: block; width: min(100%, 800px); height: auto; background: #000; border: 1px solid #555; }
+  button { font: inherit; padding: 8px 14px; margin: 10px 8px 10px 0; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #22262c; padding: 12px; min-height: 80px; }
+  .note { color: #bbb; }
+</style>
+<main>
+  <h1>OpenLR2 WebGL1 present benchmark</h1>
+  <p class="note">Local only. Uses synthetic colored pixels, makes no network requests, stores nothing, and does not read files. Run once after the browser settles. Results include only browser/version, canvas/context details, timing summaries, GL call counts, and four synthetic pixel samples.</p>
+  <button id="run">Run 5 short phases</button><button id="copy" disabled>Copy anonymized results</button>
+  <canvas id="canvas" width="1280" height="689"></canvas>
+  <pre id="output">Ready. Click Run to begin.</pre>
+</main>
+<script>
+(() => {
+  'use strict';
+  const out = document.querySelector('#output');
+  const canvas = document.querySelector('#canvas');
+  const gl = canvas.getContext('webgl', {
+    alpha: false, depth: false, stencil: false, antialias: false,
+    premultipliedAlpha: false, preserveDrawingBuffer: false,
+    powerPreference: 'high-performance'
+  });
+  if (!gl) {
+    out.textContent = 'WebGL1 context unavailable. Check about:support / browser graphics settings.';
+    document.querySelector('#run').disabled = true;
+    return;
+  }
+  const VERT = `attribute vec2 aPos; attribute vec2 aUV; uniform vec2 uTargetSize; varying vec2 vUV;
+    void main(){vec2 p=vec2(aPos.x/uTargetSize.x*2.0-1.0,1.0-aPos.y/uTargetSize.y*2.0);gl_Position=vec4(p,0.0,1.0);vUV=aUV;}`;
+  const FRAG = `precision mediump float; varying vec2 vUV; uniform sampler2D uTex; uniform vec4 uColor;
+    uniform float uMode; uniform float uUseTrans; uniform vec3 uTransColor; uniform float uInvert;
+    void main(){vec4 o;if(uMode>1.5){float a=texture2D(uTex,vUV).a;o=vec4(uColor.rgb,a*uColor.a);}
+    else if(uMode>0.5)o=uColor;else{vec4 c=texture2D(uTex,vUV);o=vec4(c.rgb*uColor.rgb,c.a*uColor.a);
+    if(uUseTrans>0.5){vec3 d=abs(c.rgb-uTransColor);if(max(d.r,max(d.g,d.b))<0.02)discard;}}
+    if(uInvert>0.5)o.rgb=vec3(1.0)-o.rgb;gl_FragColor=o;}`;
+  function shader(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+  gl.bindAttribLocation(prog, 0, 'aPos'); gl.bindAttribLocation(prog, 1, 'aUV');
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  const loc = n => gl.getUniformLocation(prog, n);
+  const U = { target:loc('uTargetSize'), color:loc('uColor'), mode:loc('uMode'), trans:loc('uUseTrans'),
+    transColor:loc('uTransColor'), invert:loc('uInvert'), tex:loc('uTex') };
+  gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(U.tex, 0);
+  const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, 6 * 4 * 4, gl.DYNAMIC_DRAW);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST);
+  const targetTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, targetTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const source = new Uint8Array(640 * 480 * 4);
+  for (let y=0; y<480; y++) for (let x=0; x<640; x++) {
+    const i=(y*640+x)*4;
+    // Typed-array upload is lower-row first. Keep its rendered orientation
+    // identical to the top-left-coordinate FBO draws used below.
+    const c = y>=240 ? (x<320 ? [240,20,30] : [20,220,40]) : (x<320 ? [30,60,240] : [240,220,30]);
+    source[i]=c[0]; source[i+1]=c[1]; source[i+2]=c[2]; source[i+3]=255;
+  }
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,640,480,0,gl.RGBA,gl.UNSIGNED_BYTE,source);
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,targetTex,0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error('Synthetic 640x480 render target incomplete');
+  gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const scale=Math.min(canvas.width/640,canvas.height/480), viewW=640*scale, viewH=480*scale;
+  const viewX=(canvas.width-viewW)/2, viewY=(canvas.height-viewH)/2;
+  const full = [viewX,viewY,0,1, viewX+viewW,viewY,1,1, viewX+viewW,viewY+viewH,1,0, viewX,viewY+viewH,0,0];
+  const six = (v) => new Float32Array([v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9],v[10],v[11],v[0],v[1],v[2],v[3],v[8],v[9],v[10],v[11],v[12],v[13],v[14],v[15]]);
+  const full6=six(full);
+  function setQuad(buf, targetW, targetH) {
+    gl.uniform2f(U.target,targetW,targetH); gl.uniform4f(U.color,1,1,1,1);
+    gl.uniform1f(U.mode,0); gl.uniform1f(U.trans,0); gl.uniform3f(U.transColor,0,0,0); gl.uniform1f(U.invert,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferSubData(gl.ARRAY_BUFFER,0,buf);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(0,2,gl.FLOAT,false,16,0); gl.vertexAttribPointer(1,2,gl.FLOAT,false,16,8);
+    gl.drawArrays(gl.TRIANGLES,0,6); gl.disableVertexAttribArray(0); gl.disableVertexAttribArray(1);
+  }
+  function present(redundantTextureState=true) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,canvas.width,canvas.height);
+    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,targetTex);
+    if (redundantTextureState) {
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    }
+    setQuad(full6,canvas.width,canvas.height);
+  }
+  function renderTarget() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.viewport(0,0,640,480);
+    gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.clearColor(0.04,0.04,0.04,1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindTexture(gl.TEXTURE_2D,null);
+    // Four generated flat-color quads, same shader/vertex path, no assets.
+    const colors=[[240/255,20/255,30/255],[20/255,220/255,40/255],[30/255,60/255,240/255],[240/255,220/255,30/255]];
+    const rects=[[0,0,320,240],[320,0,320,240],[0,240,320,240],[320,240,320,240]];
+    for(let i=0;i<4;i++){
+      const [x,y,w,h]=rects[i], [r,g,b]=colors[i];
+      const q=six([x,y,0,1,x+w,y,1,1,x+w,y+h,1,0,x,y+h,0,0]);
+      gl.uniform2f(U.target,640,480); gl.uniform4f(U.color,r,g,b,1); gl.uniform1f(U.mode,1);
+      gl.uniform1f(U.trans,0); gl.uniform3f(U.transColor,0,0,0); gl.uniform1f(U.invert,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo); gl.bufferSubData(gl.ARRAY_BUFFER,0,q);
+      gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(0,2,gl.FLOAT,false,16,0);gl.vertexAttribPointer(1,2,gl.FLOAT,false,16,8);
+      gl.drawArrays(gl.TRIANGLES,0,6);gl.disableVertexAttribArray(0);gl.disableVertexAttribArray(1);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  }
+  const stats = values => {
+    if(!values.length)return null; const s=values.slice().sort((a,b)=>a-b), p=q=>s[Math.min(s.length-1,Math.floor((s.length-1)*q))];
+    return {mean:+(s.reduce((a,b)=>a+b,0)/s.length).toFixed(3),p50:+p(.5).toFixed(3),p95:+p(.95).toFixed(3),max:+p(1).toFixed(3)};
+  };
+  function pixels() {
+    const pts=[[viewX+viewW*.25,viewY+viewH*.25],[viewX+viewW*.75,viewY+viewH*.25],
+      [viewX+viewW*.25,viewY+viewH*.75],[viewX+viewW*.75,viewY+viewH*.75]], data=[];
+    for(const [x,y] of pts){const p=new Uint8Array(4);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);data.push(Array.from(p));}
+    return data;
+  }
+  function browserName(){const u=navigator.userAgent;return (u.match(/Firefox\/[\d.]+/)||u.match(/(?:Chrome|Chromium)\/[\d.]+/)||['unknown browser'])[0];}
+  function renderer(){try{const e=gl.getExtension('WEBGL_debug_renderer_info');return e?{vendor:gl.getParameter(e.UNMASKED_VENDOR_WEBGL),renderer:gl.getParameter(e.UNMASKED_RENDERER_WEBGL)}:{renderer:gl.getParameter(gl.RENDERER),vendor:gl.getParameter(gl.VENDOR)}}catch{return {renderer:'unavailable'}}}
+  const phases=[];
+  function reportPartial() {
+    window.__openlrBenchProgress=phases.slice();
+    out.textContent=JSON.stringify({browser:browserName(),environment:{dpr:devicePixelRatio,canvas:{backing:[canvas.width,canvas.height],css:[canvas.clientWidth,canvas.clientHeight]},renderer:renderer(),context:gl.getContextAttributes()},phases},null,2);
+    document.querySelector('#copy').disabled=!phases.length;
+  }
+  async function runPhase(name, op, durationMs=1200) {
+    const cpu=[], gaps=[]; let count=0,last=0,stopAt=0,pixelSample=null;
+    await new Promise(resolve=>requestAnimationFrame(function frame(t){
+      if(!stopAt)stopAt=t+durationMs;
+      if(last)gaps.push(t-last);last=t;
+      const a=performance.now();op();cpu.push(performance.now()-a);count++;
+      if(t<stopAt)requestAnimationFrame(frame);else { pixelSample=pixels(); resolve(); }
+    }));
+    const row={name,frames:count,cpuMs:stats(cpu),rafGapMs:stats(gaps),pixels:pixelSample};
+    phases.push(row); reportPartial(); await new Promise(r=>setTimeout(r,80)); return row;
+  }
+  let finalResult=null;
+  document.querySelector('#run').addEventListener('click',async()=>{
+    document.querySelector('#run').disabled=true; phases.length=0; out.textContent='Starting synthetic WebGL1 benchmark…';
+    try {
+      await runPhase('clear-default',()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);});
+      renderTarget();
+      await runPhase('exact-present-path',()=>present(true));
+      await runPhase('present-with-filter-state-cached',()=>present(false));
+      await runPhase('render-target-4-quads-plus-present',()=>{renderTarget();present(false);});
+      let n=0; await runPhase('texture-upload-plus-present',()=>{gl.bindTexture(gl.TEXTURE_2D,targetTex);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,640,480,gl.RGBA,gl.UNSIGNED_BYTE,source);present(false);if(++n===1){} });
+      const expected=[[30,60,240,255],[240,220,30,255],[240,20,30,255],[20,220,40,255]];
+      const allParity=phases.slice(2).every(p=>JSON.stringify(p.pixels)===JSON.stringify(phases[1].pixels));
+      const expectedPass=JSON.stringify(phases[1].pixels)===JSON.stringify(expected);
+      finalResult={version:1,claim:'timing comparison only; no hardware equivalence claim',browser:browserName(),renderer:renderer(),environment:{dpr:devicePixelRatio,canvas:{backing:[canvas.width,canvas.height],css:[canvas.clientWidth,canvas.clientHeight]},context:gl.getContextAttributes()},phases,pixelParity:allParity,expectedCornerOrder:expected,notes:'The engine final-present path has no per-frame readPixels/finish. Readback above is one sample after each phase only. The target scene and upload are synthetic.'};
+      finalResult.pixelReferencePass=expectedPass;
+      phases.push({name:'result',pixelParity:allParity,expectedCornerOrder:expected});reportPartial();
+      window.__openlrBenchResult=finalResult;
+    } catch(e){out.textContent+='\nERROR: '+String(e&&e.stack||e);}
+    finally{document.querySelector('#run').disabled=false;}
+  });
+  document.querySelector('#copy').addEventListener('click',async()=>{
+    if(!finalResult)return;
+    const safe={...finalResult};
+    try{await navigator.clipboard.writeText(JSON.stringify(safe,null,2));out.textContent+='\nCopied results to clipboard.';}
+    catch{out.textContent+='\nClipboard unavailable. Select and copy the JSON above.';}
+  });
+})();
+</script>
