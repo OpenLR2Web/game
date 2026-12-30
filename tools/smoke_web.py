@@ -252,6 +252,68 @@ def settled_perf_capture(page, settle_seconds, phase_seconds):
             page.wait_for_timeout(min(220, int(remaining * 1000)))
     phases.append(page.evaluate("__settledPerf.end()"))
     page.screenshot(path=args.out / "settled-perf-scroll.png")
+    page.evaluate("""() => {
+      const groups = {
+        draw: ['drawArrays','drawElements','drawRangeElements','drawArraysInstanced','drawElementsInstanced'],
+        upload: ['texImage2D','texSubImage2D','compressedTexImage2D','compressedTexSubImage2D',
+          'compressedTexImage3D','compressedTexSubImage3D','bufferData','bufferSubData'],
+        readback: ['readPixels','getBufferSubData'],
+        syncState: ['finish','flush','getParameter','getError','checkFramebufferStatus','clientWaitSync','waitSync','fenceSync']
+      };
+      const owners = new Map(Object.entries(groups).flatMap(([group,names])=>names.map(name=>[name,group])));
+      const state = {active:false,methods:Object.create(null),begin(){this.active=true;this.methods=Object.create(null);},
+        end(){this.active=false;const out={};for(const [name,v] of Object.entries(this.methods)){
+          const samples=v.samples.slice().sort((a,b)=>a-b);
+          const at=p=>samples.length?samples[Math.min(samples.length-1,Math.ceil(samples.length*p)-1)]:0;
+          out[name]={group:v.group,calls:v.calls,totalMs:v.totalMs,meanMs:v.calls?v.totalMs/v.calls:0,
+            p50Ms:at(.5),p95Ms:at(.95),maxMs:v.maxMs,uploadBytes:v.uploadBytes};
+        }
+        const categories={};for(const [name,v] of Object.entries(out)){
+          const c=categories[v.group]||={calls:0,totalMs:0,uploadBytes:0};
+          c.calls+=v.calls;c.totalMs+=v.totalMs;c.uploadBytes+=v.uploadBytes;
+        }
+        return {patchedMethods:this.patchedMethods,categories,methods:out};}
+      };
+      const prototypes=[];
+      for(const ctor of [window.WebGLRenderingContext,window.WebGL2RenderingContext]){
+        if(ctor&&ctor.prototype&&!prototypes.includes(ctor.prototype))prototypes.push(ctor.prototype);
+      }
+      let patched=0;
+      for(const proto of prototypes)for(const name of owners.keys()){
+        const descriptor=Object.getOwnPropertyDescriptor(proto,name);
+        if(!descriptor||typeof descriptor.value!=='function'||descriptor.value.__lr2TimedGl)continue;
+        const original=descriptor.value,group=owners.get(name);
+        const wrapped=function(...input){
+          if(!state.active)return original.apply(this,input);
+          const t0=performance.now();let result;
+          try{result=original.apply(this,input);return result;}
+          finally{
+            const elapsed=performance.now()-t0;
+            const metric=state.methods[name]||={group,calls:0,totalMs:0,maxMs:0,uploadBytes:0,samples:[]};
+            metric.calls++;metric.totalMs+=elapsed;metric.maxMs=Math.max(metric.maxMs,elapsed);
+            if(metric.samples.length<30000)metric.samples.push(elapsed);
+            if(group==='upload'){
+              for(const arg of input)if(ArrayBuffer.isView(arg)){metric.uploadBytes+=arg.byteLength;break;}
+            }
+          }
+        };
+        Object.defineProperty(wrapped,'__lr2TimedGl',{value:true});
+        try{Object.defineProperty(proto,name,{...descriptor,value:wrapped});patched++;}catch(_){}
+      }
+      state.patchedMethods=patched;
+      window.__webglDiag=state;
+    }""")
+    page.evaluate("__settledPerf.begin('scroll-webgl-instrumented'); __webglDiag.begin()")
+    deadline = time.monotonic() + phase_seconds
+    while time.monotonic() < deadline:
+        page.keyboard.press("ArrowDown", delay=30)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            page.wait_for_timeout(min(220, int(remaining * 1000)))
+    gl_profile = page.evaluate("__webglDiag.end()")
+    phases.append(page.evaluate("__settledPerf.end()"))
+    phases[-1]["webglCalls"] = gl_profile
+    page.screenshot(path=args.out / "settled-perf-scroll-webgl-instrumented.png")
     info = page.evaluate("""() => {
       const canvas=document.querySelector('canvas');
       let renderer=null, attributes=null;
@@ -268,7 +330,7 @@ def settled_perf_capture(page, settle_seconds, phase_seconds):
         renderer,attributes,scene:LR2App?.module?JSON.parse(new TextDecoder().decode(LR2Storage.readFile('nowstate.json'))).state:null};
     }""")
     return {"settleSeconds": settle_seconds, "phaseSeconds": phase_seconds,
-            "overlayVisibility": ["visible", "hidden", "hidden"],
+            "overlayVisibility": ["visible", "hidden", "hidden", "hidden"],
             "environment": info, "phases": phases}
 
 
@@ -1611,11 +1673,22 @@ def run(page, url, archive):
             result["stage"] = "settled native select performance"
             result["settled_select_performance"] = settled_perf_capture(
                 page, args.perf_settle_seconds, args.perf_phase_seconds)
+            result["settled_select_performance"]["previewSetting"] = page.evaluate("""() => {
+              const path='LR2files/Config/config.xml';
+              const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile(path));
+              return LR2LauncherSettings.readTag(xml,'select','preview','');
+            }""")
+            require(result["settled_select_performance"]["previewSetting"] == "0",
+                    "settled select profiling requires preview to remain disabled")
             result["scene_after_settled_perf"] = json.loads(read(page, "nowstate.json"))["state"]
             require(result["scene_after_settled_perf"] == "select",
                     "native select left its scene during settled performance sampling")
             require(result["settled_select_performance"]["phases"][2]["arrowDownKeydowns"] >= 20,
                     "scroll performance phase did not deliver enough native ArrowDown inputs")
+            require(result["settled_select_performance"]["phases"][3]["arrowDownKeydowns"] >= 20,
+                    "instrumented scroll phase did not deliver enough native ArrowDown inputs")
+            require(result["settled_select_performance"]["phases"][3]["webglCalls"]["patchedMethods"] > 0,
+                    "no WebGL methods could be instrumented")
             result["pass"] = True
             return
         page.keyboard.press("ArrowDown")
