@@ -665,21 +665,41 @@
     for (const { item, index } of ordered) {
       if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), cached: cached.has(item.id) });
       let table = cached.get(item.id);
+      let sourcesBeforeFetch = null;
+      let fetchFailed = false;
       if (!table || catalogNeedsRefresh || table.catalogDataUrl !== (item.dataLocalUrl || item.sourceDataUrl || '')) {
+        if (table) {
+          sourcesBeforeFetch = {
+            catalogSourceUrl: table.catalogSourceUrl,
+            catalogHeaderUrl: table.catalogHeaderUrl,
+            catalogDataUrl: table.catalogDataUrl,
+          };
+        }
         try { table = await fetchCatalogTable(item); }
         catch (e) {
+          fetchFailed = true;
           failed.push({ id: item.id, name: item.name, reason: e && e.message ? e.message : String(e) });
           if (!table) { completed++; continue; }
         }
       }
-      if (table) selectedTables.push(annotateCatalogTable(table, item, index));
+      if (table) {
+        const annotated = annotateCatalogTable(table, item, index);
+        // Keep the last successfully fetched source identity when a refresh
+        // fails. Otherwise the stale body is stamped with the new URL and
+        // future boots never retry it.
+        if (fetchFailed && sourcesBeforeFetch) Object.assign(annotated, sourcesBeforeFetch);
+        selectedTables.push(annotated);
+      }
       completed++;
       if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), failed: failed.length });
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     const otherTables = manifest.tables.filter(t => !t.catalogId);
     manifest.tables = selectedTables.concat(otherTables);
-    manifest.catalogVersion = CATALOG_VERSION;
+    // A failed selected table keeps the previous catalog version so the next
+    // boot retries the catalog refresh instead of treating a partial update as
+    // complete.
+    if (!failed.length) manifest.catalogVersion = CATALOG_VERSION;
     saveManifest();
     await syncTableFolders(onProgress);
     return { tables: selectedTables.length, failed, cached: false, count: ordered.length, catalogIds: ordered.map(x => x.item.id) };
