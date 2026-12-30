@@ -90,7 +90,7 @@ async function loadStorage(fetchImpl, localData = new Map(), nativeSave = null, 
   const context = {
     globalThis: {}, TextEncoder, TextDecoder, URL, URLSearchParams, Uint8Array, ArrayBuffer, DataView,
     Map, Set, Date, JSON, Math, Number, String, RegExp, Object, Promise,
-    performance: { now: () => 0 }, setTimeout, clearTimeout,
+    performance: { now: () => 0 }, setTimeout: options.setTimeout || setTimeout, clearTimeout,
     setInterval(fn, ms) { intervals.push({ fn, ms }); return intervals.length; },
     window: { addEventListener(type, fn) { listeners.window[type] = fn; } },
     document: { addEventListener(type, fn) { listeners.document[type] = fn; }, hidden: false, currentScript: { src: 'https://pages.example/OpenLR2-Web/js/storage.js' } },
@@ -922,4 +922,81 @@ test('default Beta 3 skin and sound trees cannot be removed by path aliases', as
   assert.equal(storage.removeRecursive('LR2files/Theme/Imported Player Skin'), true);
   assert.equal(storage.exists('LR2files/Theme/Imported Player Skin/custom.lr2skin'), false);
   assert.ok(FS.analyzePath('/persist/LR2files/Theme/LR2/Select/select.csv').exists);
+});
+
+test('atomic replacement keeps prior config and score bytes when temp write or rename fails', async () => {
+  const state = await loadStorage(null, new Map(), null, { details: true });
+  const targets = [
+    ['LR2files/Config/config.xml', new Uint8Array([1, 2, 3])],
+    ['LR2files/Database/Score/player.db', new Uint8Array([83, 81, 76, 0, 255])],
+  ];
+  for (const [path, original] of targets) {
+    state.storage.writeFile(path, original);
+    const write = state.FS.writeFile.bind(state.FS);
+    state.FS.writeFile = (target, bytes) => {
+      if (target === '/persist/' + path + '.openlr2tmp') throw new Error('synthetic temp write failure');
+      return write(target, bytes);
+    };
+    assert.throws(() => state.storage.writeFileAtomic(path, new Uint8Array([9, 8, 7])), /synthetic temp write failure/);
+    assert.deepEqual(Array.from(state.storage.readFile(path)), Array.from(original), 'temp write failure must retain original bytes: ' + path);
+    state.FS.writeFile = write;
+    const rename = state.FS.rename.bind(state.FS);
+    state.FS.rename = (from, to) => {
+      if (to === '/persist/' + path) throw new Error('synthetic rename failure');
+      return rename(from, to);
+    };
+    assert.throws(() => state.storage.writeFileAtomic(path, new Uint8Array([9, 8, 7])), /synthetic rename failure/);
+    assert.deepEqual(Array.from(state.storage.readFile(path)), Array.from(original), 'failed replacement must retain original bytes: ' + path);
+    state.FS.rename = rename;
+  }
+});
+
+test('slow IndexedDB cursor restoration finishes before launcher edits and autosave become available', async () => {
+  const oldConfig = new TextEncoder().encode('<config><select><sort>1</sort></select></config>');
+  const delayedIndexedDB = {
+    open() {
+      const request = { result: null };
+      const db = {
+        objectStoreNames: { contains: () => true },
+        transaction() {
+          const tx = { error: null, oncomplete: null, onerror: null, onabort: null };
+          tx.objectStore = () => ({
+            openCursor() {
+              const req = { result: null, onsuccess: null, onerror: null };
+              setTimeout(() => {
+                req.result = {
+                  value: { path: 'LR2files/Config/config.xml', data: oldConfig.slice().buffer },
+                  continue() {
+                    setTimeout(() => {
+                      req.result = null;
+                      req.onsuccess();
+                      if (tx.oncomplete) tx.oncomplete();
+                    }, 5);
+                  },
+                };
+                req.onsuccess();
+              }, 40);
+              return req;
+            },
+          });
+          return tx;
+        },
+      };
+      setTimeout(() => { request.result = db; request.onsuccess(); }, 0);
+      return request;
+    },
+  };
+  const state = await loadStorage(null, new Map(), null, {
+    details: true,
+    indexedDB: delayedIndexedDB,
+    // Reproduce the old 8 second safety timeout without waiting eight seconds.
+    setTimeout(fn, ms, ...args) { return setTimeout(fn, ms === 8000 ? 5 : ms, ...args); },
+  });
+  state.storage.startAutoPersist();
+  const newConfig = new TextEncoder().encode('<config><select><sort>2</sort></select></config>');
+  state.storage.writeFile('LR2files/Config/config.xml', newConfig);
+  await new Promise(resolve => setTimeout(resolve, 70));
+  assert.equal(state.storage.persistent, true);
+  assert.equal(state.intervals.length, 1, 'autosave starts only after restoration is complete');
+  assert.equal(new TextDecoder().decode(state.storage.readFile('LR2files/Config/config.xml')), new TextDecoder().decode(newConfig));
 });
