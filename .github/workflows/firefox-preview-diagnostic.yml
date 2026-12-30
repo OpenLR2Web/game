@@ -46,16 +46,13 @@ jobs:
           import shutil
 
           artifact = Path('artifact')
-          fixtures = list(artifact.rglob('synthetic-lr2-fixture.zip'))
-          if len(fixtures) != 1:
-              raise SystemExit(f'expected exactly one synthetic fixture, found {len(fixtures)}')
-          shutil.copy2(fixtures[0], 'synthetic-lr2-fixture.zip')
           for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
               matches = list(artifact.rglob(name))
               if len(matches) != 1:
                   raise SystemExit(f'expected exactly one {name}, found {len(matches)}')
               shutil.copy2(matches[0], Path('web/site') / name)
           PY
+          python tools/generate_browser_fixture.py synthetic-lr2-fixture.zip
       - name: Install browser smoke tools
         run: |
           python -m pip install -r tools/requirements-browser.txt
@@ -106,16 +103,13 @@ jobs:
           import shutil
 
           artifact = Path('artifact')
-          fixtures = list(artifact.rglob('synthetic-lr2-fixture.zip'))
-          if len(fixtures) != 1:
-              raise SystemExit(f'expected exactly one synthetic fixture, found {len(fixtures)}')
-          shutil.copy2(fixtures[0], 'synthetic-lr2-fixture.zip')
           for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
               matches = list(artifact.rglob(name))
               if len(matches) != 1:
                   raise SystemExit(f'expected exactly one {name}, found {len(matches)}')
               shutil.copy2(matches[0], Path('web/site') / name)
           PY
+          python tools/generate_browser_fixture.py synthetic-lr2-fixture.zip
       - name: Install Firefox smoke tools
         run: |
           python -m pip install -r tools/requirements-browser.txt
