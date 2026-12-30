@@ -48,6 +48,18 @@ parser.add_argument(
     help="load a large synthetic silent BMS in the stock select scene and sample presented frames",
 )
 parser.add_argument(
+    "--settled-perf", action="store_true",
+    help="measure native select idle and repeated-scroll performance after startup has settled; implies synthetic table setup via --table-play",
+)
+parser.add_argument(
+    "--perf-settle-seconds", type=int, default=10,
+    help="unmeasured native select settle window before settled performance sampling",
+)
+parser.add_argument(
+    "--perf-phase-seconds", type=int, default=15,
+    help="duration of each settled idle/scroll measurement phase",
+)
+parser.add_argument(
     "--table-play", action="store_true",
     help="drive a missing native table chart through cancel, hash mismatch, correct import, resume, and reload",
 )
@@ -76,6 +88,10 @@ parser.add_argument("--table-first-import", action="store_true", help="resolve a
 parser.add_argument("--bga-mode", type=int, choices=(1, 3), help="test-only native BGA mode override, applied after fresh-default checks")
 parser.add_argument("--bga-size", type=int, choices=(0, 1), help="test-only native BGA size override, applied after fresh-default checks")
 args = parser.parse_args()
+if args.settled_perf and not args.table_play:
+    parser.error("--settled-perf requires --table-play so the native wheel contains the synthetic large-table fixture")
+if args.settled_perf and args.preview_stress:
+    parser.error("--settled-perf must be measured separately from preview stress")
 args.out.mkdir(parents=True, exist_ok=True)
 start = time.monotonic()
 result = {"profile": args.profile, "pass": False, "stage": "fixture"}
@@ -147,6 +163,112 @@ def chart_package(title):
 def require(condition, reason):
     if not condition:
         raise RuntimeError(reason)
+
+
+def settled_perf_capture(page, settle_seconds, phase_seconds):
+    """Collect separate native ScreenFlip and browser rAF intervals.
+
+    The first window is idle. The second sends ordinary ArrowDown pulses while
+    the native select scene is open. Startup and the settle window are excluded.
+    """
+    require(settle_seconds >= 5, "settled performance needs at least five unmeasured settle seconds")
+    require(phase_seconds >= 10, "settled performance phases must be at least ten seconds")
+    page.wait_for_timeout(settle_seconds * 1000)
+    page.evaluate("""() => {
+      const api = window.__lr2Perf;
+      if (!api || typeof api.record !== 'function') throw Error('native perf hook is unavailable');
+      if (window.__settledPerf) return;
+      const state = {active:false, native:[], gaps:[], tasks:[], lastRaf:0,
+        keyDowns:0, phases:[], oldRecord:api.record.bind(api)};
+      api.record = (t0, present, wait, isFlip) => {
+        if (state.active && isFlip !== false) {
+          const previous = state.native[state.native.length - 1];
+          const t2 = t0 + present + wait;
+          state.native.push({t0, present, wait, t2,
+            work: previous ? Math.max(0, t0 - previous.t2) : 0,
+            total: previous ? Math.max(0, t2 - previous.t2) : present + wait});
+        }
+        state.oldRecord(t0, present, wait, isFlip);
+      };
+      document.addEventListener('keydown', event => {
+        if (state.active && event.code === 'ArrowDown') state.keyDowns++;
+      }, true);
+      try {
+        new PerformanceObserver(list => {
+          if (state.active) for (const entry of list.getEntries()) {
+            if (entry.duration >= 50) state.tasks.push({start:entry.startTime,duration:entry.duration});
+          }
+        }).observe({entryTypes:['longtask']});
+      } catch (_) {}
+      const frame = now => {
+        if (state.active && state.lastRaf) state.gaps.push(now - state.lastRaf);
+        if (state.active) state.lastRaf = now;
+        else state.lastRaf = 0;
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      const percentile = (values, p) => {
+        if (!values.length) return 0;
+        const sorted = [...values].sort((a,b)=>a-b);
+        return sorted[Math.min(sorted.length-1, Math.ceil(sorted.length*p)-1)];
+      };
+      const mean = values => values.length ? values.reduce((a,b)=>a+b,0)/values.length : 0;
+      const summary = name => {
+        const work = state.native.map(x=>x.work).slice(1);
+        const present = state.native.map(x=>x.present);
+        const wait = state.native.map(x=>x.wait);
+        const total = state.native.map(x=>x.total).slice(1);
+        const gaps = state.gaps;
+        return {name, nativeFrames:state.native.length, rafCallbacks:gaps.length,
+          nativeWorkMs:{mean:mean(work),p50:percentile(work,.5),p95:percentile(work,.95),p99:percentile(work,.99),max:work.length?Math.max(...work):0},
+          nativePresentMs:{mean:mean(present),p50:percentile(present,.5),p95:percentile(present,.95)},
+          nativeRafWaitMs:{mean:mean(wait),p50:percentile(wait,.5),p95:percentile(wait,.95)},
+          screenFlipPeriodMs:{mean:mean(total),p50:percentile(total,.5),p95:percentile(total,.95)},
+          browserRafGapMs:{mean:mean(gaps),p50:percentile(gaps,.5),p95:percentile(gaps,.95),p99:percentile(gaps,.99),max:gaps.length?Math.max(...gaps):0},
+          longTasks50ms:state.tasks.length,longTaskMaxMs:state.tasks.length?Math.max(...state.tasks.map(x=>x.duration)):0,
+          arrowDownKeydowns:state.keyDowns};
+      };
+      state.begin = name => {state.active=true;state.native=[];state.gaps=[];state.tasks=[];state.keyDowns=0;state.lastRaf=0;state.name=name;};
+      state.end = () => {state.active=false;const result=summary(state.name);state.phases.push(result);return result;};
+      state.summary = () => state.phases;
+      window.__settledPerf = state;
+    }""")
+    phases = []
+    page.evaluate("__settledPerf.begin('idle')")
+    page.wait_for_timeout(phase_seconds * 1000)
+    phases.append(page.evaluate("__settledPerf.end()"))
+    page.screenshot(path=args.out / "settled-perf-idle-overlay-on.png")
+    page.evaluate("document.querySelector('#lr2-perf').style.visibility='hidden'")
+    page.evaluate("__settledPerf.begin('idle-overlay-off')")
+    page.wait_for_timeout(phase_seconds * 1000)
+    phases.append(page.evaluate("__settledPerf.end()"))
+    page.screenshot(path=args.out / "settled-perf-idle-overlay-off.png")
+    page.evaluate("__settledPerf.begin('scroll')")
+    deadline = time.monotonic() + phase_seconds
+    while time.monotonic() < deadline:
+        page.keyboard.press("ArrowDown", delay=30)
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            page.wait_for_timeout(min(220, int(remaining * 1000)))
+    phases.append(page.evaluate("__settledPerf.end()"))
+    page.screenshot(path=args.out / "settled-perf-scroll.png")
+    info = page.evaluate("""() => {
+      const canvas=document.querySelector('canvas');
+      let renderer=null, attributes=null;
+      try { const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+        if(gl){const ext=gl.getExtension('WEBGL_debug_renderer_info');
+          renderer=ext?{vendor:gl.getParameter(ext.UNMASKED_VENDOR_WEBGL),name:gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)}:null;
+          attributes=gl.getContextAttributes();}}
+      catch(_){}
+      return {userAgent:navigator.userAgent,platform:navigator.platform,
+        hardwareConcurrency:navigator.hardwareConcurrency,devicePixelRatio,
+        viewport:{width:innerWidth,height:innerHeight},canvas:canvas?{width:canvas.width,height:canvas.height,
+          cssWidth:canvas.getBoundingClientRect().width,cssHeight:canvas.getBoundingClientRect().height}:null,
+        renderer,attributes,scene:LR2App?.module?JSON.parse(new TextDecoder().decode(LR2Storage.readFile('nowstate.json'))).state:null};
+    }""")
+    return {"settleSeconds": settle_seconds, "phaseSeconds": phase_seconds,
+            "overlayVisibility": ["visible", "hidden", "hidden"],
+            "environment": info, "phases": phases}
 
 
 def decoded_reference_frame(payload, timestamp):
@@ -1471,6 +1593,17 @@ def run(page, url, archive):
                 "synthetic tone did not advance through the live DSP graph")
         result["scene"] = json.loads(read(page, "nowstate.json"))["state"]
         require(result["scene"] == "select", "native select")
+        if args.settled_perf:
+            result["stage"] = "settled native select performance"
+            result["settled_select_performance"] = settled_perf_capture(
+                page, args.perf_settle_seconds, args.perf_phase_seconds)
+            result["scene_after_settled_perf"] = json.loads(read(page, "nowstate.json"))["state"]
+            require(result["scene_after_settled_perf"] == "select",
+                    "native select left its scene during settled performance sampling")
+            require(result["settled_select_performance"]["phases"][2]["arrowDownKeydowns"] >= 20,
+                    "scroll performance phase did not deliver enough native ArrowDown inputs")
+            result["pass"] = True
+            return
         page.keyboard.press("ArrowDown")
         page.wait_for_timeout(1800)
         page.screenshot(path=args.out / f"start{attempt}.png")
