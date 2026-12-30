@@ -52,16 +52,23 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
+          import hashlib
           import shutil
           artifact = Path('artifact')
           fixtures = list(artifact.rglob('synthetic-lr2-fixture.zip'))
-          if len(fixtures) != 1:
-              raise SystemExit(f'expected one synthetic fixture, found {len(fixtures)}')
+          if not fixtures:
+              raise SystemExit('synthetic fixture was not found in the runtime artifact')
+          fixture_digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in fixtures}
+          if len(fixture_digests) != 1:
+              raise SystemExit(f'conflicting synthetic fixtures found: {[str(p) for p in fixtures]}')
           shutil.copy2(fixtures[0], 'synthetic-lr2-fixture.zip')
           for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
               matches = list(artifact.rglob(name))
-              if len(matches) != 1:
-                  raise SystemExit(f'expected one {name}, found {len(matches)}')
+              if not matches:
+                  raise SystemExit(f'{name} was not found in the runtime artifact')
+              digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in matches}
+              if len(digests) != 1:
+                  raise SystemExit(f'conflicting copies of {name} found: {[str(p) for p in matches]}')
               shutil.copy2(matches[0], Path('web/site') / name)
           PY
       - name: Install browser tools
@@ -120,16 +127,23 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
+          import hashlib
           import shutil
           artifact = Path('artifact')
           fixtures = list(artifact.rglob('synthetic-lr2-fixture.zip'))
-          if len(fixtures) != 1:
-              raise SystemExit(f'expected one synthetic fixture, found {len(fixtures)}')
+          if not fixtures:
+              raise SystemExit('synthetic fixture was not found in the runtime artifact')
+          fixture_digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in fixtures}
+          if len(fixture_digests) != 1:
+              raise SystemExit(f'conflicting synthetic fixtures found: {[str(p) for p in fixtures]}')
           shutil.copy2(fixtures[0], 'synthetic-lr2-fixture.zip')
           for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data'):
               matches = list(artifact.rglob(name))
-              if len(matches) != 1:
-                  raise SystemExit(f'expected one {name}, found {len(matches)}')
+              if not matches:
+                  raise SystemExit(f'{name} was not found in the runtime artifact')
+              digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in matches}
+              if len(digests) != 1:
+                  raise SystemExit(f'conflicting copies of {name} found: {[str(p) for p in matches]}')
               shutil.copy2(matches[0], Path('web/site') / name)
           PY
       - name: Install browser tools
