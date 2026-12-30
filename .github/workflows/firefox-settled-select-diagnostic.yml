@@ -1,6 +1,8 @@
 name: Settled song-select browser diagnostics
 
 on:
+  push:
+    branches: [diagnostic/v095-settled-firefox]
   workflow_dispatch:
     inputs:
       runtime_run_id:
@@ -41,7 +43,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: ${{ inputs.runtime_run_id }}
+          run-id: ${{ inputs.runtime_run_id || '52581144433' }}
           repository: OpenLR2Web/game
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble exact v0.9.5 browser runtime and synthetic fixture
@@ -78,14 +80,14 @@ jobs:
           if [[ '${{ matrix.os }}' == ubuntu-* ]]; then
             xvfb-run -a python tools/smoke_web.py synthetic-lr2-fixture.zip \
               --profile fresh --play 5 --skip-bga-check --allow-empty-local-bgm \
-              --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds }}' \
-              --perf-phase-seconds '${{ inputs.phase_seconds }}' --browser firefox --headed \
+              --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds || '10' }}' \
+              --perf-phase-seconds '${{ inputs.phase_seconds || '15' }}' --browser firefox --headed \
               --out "$RUNNER_TEMP/settled-firefox"
           else
             python tools/smoke_web.py synthetic-lr2-fixture.zip \
               --profile fresh --play 5 --skip-bga-check --allow-empty-local-bgm \
-              --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds }}' \
-              --perf-phase-seconds '${{ inputs.phase_seconds }}' --browser firefox \
+              --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds || '10' }}' \
+              --perf-phase-seconds '${{ inputs.phase_seconds || '15' }}' --browser firefox \
               --out "$RUNNER_TEMP/settled-firefox"
           fi
       - name: Upload settled phase screenshots and JSON
@@ -109,7 +111,7 @@ jobs:
         with:
           name: browser-build-v0.9.0-native-smoke
           path: artifact
-          run-id: ${{ inputs.runtime_run_id }}
+          run-id: ${{ inputs.runtime_run_id || '52581144433' }}
           repository: OpenLR2Web/game
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Assemble exact v0.9.5 browser runtime and synthetic fixture
@@ -138,8 +140,8 @@ jobs:
         run: |
           python tools/smoke_web.py synthetic-lr2-fixture.zip \
             --profile fresh --play 5 --skip-bga-check --allow-empty-local-bgm \
-            --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds }}' \
-            --perf-phase-seconds '${{ inputs.phase_seconds }}' --browser chromium \
+            --table-play --settled-perf --perf-settle-seconds '${{ inputs.settle_seconds || '10' }}' \
+            --perf-phase-seconds '${{ inputs.phase_seconds || '15' }}' --browser chromium \
             --out "$RUNNER_TEMP/settled-chromium"
       - name: Upload settled phase screenshots and JSON
         if: always()
