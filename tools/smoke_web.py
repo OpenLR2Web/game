@@ -1091,7 +1091,9 @@ def run_native_table_matrix(page, logs, result, metadata_dir):
 
 def run(page, url, archive):
     page.on("console", lambda m: logs.append(m.text))
-    page.on("console", lambda m: print(m.text[:180], flush=True))
+    # Synthetic table titles contain Japanese/Unicode. Keep Windows hosted
+    # runner's cp1252 stdout from aborting the diagnostic callback.
+    page.on("console", lambda m: print(m.text[:180].encode("ascii", "backslashreplace").decode("ascii"), flush=True))
     page.on("pageerror", lambda e: logs.append("PAGEERROR " + str(e) + str(e.stack)))
     page.on(
         "response",
@@ -2449,7 +2451,7 @@ except Exception as error:
     result["error"] = str(error)
 finally:
     result["seconds"] = round(time.monotonic() - start, 2)
-    (args.out / "console.log").write_text("\n".join(logs))
+    (args.out / "console.log").write_text("\n".join(logs), encoding="utf-8")
     (args.out / "result.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result))
 raise SystemExit(0 if result["pass"] else 1)
