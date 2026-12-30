@@ -50,6 +50,8 @@ def main() -> int:
             context = browser.new_context(viewport={"width": 1280, "height": 720}, device_scale_factor=1)
             page = context.new_page()
             page.goto(url, wait_until="load", timeout=10_000)
+            if page.locator("#run").is_disabled():
+                raise RuntimeError(page.locator("#output").inner_text())
             page.locator("#run").click()
             announced = 0
             deadline = time.monotonic() + 20

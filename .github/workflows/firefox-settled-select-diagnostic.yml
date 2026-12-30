@@ -151,7 +151,7 @@ jobs:
           if-no-files-found: warn
 
   webgl1-microbench:
-    name: Headless Chromium and Firefox WebGL1 microbench
+    name: Headed Chromium and Firefox WebGL1 microbench
     if: ${{ inputs.microbench_only }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -168,8 +168,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/webgl1-bench"
-          python tools/run_webgl1_present_bench.py --browser chromium --out "$RUNNER_TEMP/webgl1-bench/chromium.json"
-          python tools/run_webgl1_present_bench.py --browser firefox --out "$RUNNER_TEMP/webgl1-bench/firefox.json"
+          xvfb-run -a python tools/run_webgl1_present_bench.py --browser chromium --headed --out "$RUNNER_TEMP/webgl1-bench/chromium.json"
+          xvfb-run -a python tools/run_webgl1_present_bench.py --browser firefox --headed --out "$RUNNER_TEMP/webgl1-bench/firefox.json"
       - name: Upload measurements
         if: always()
         uses: actions/upload-artifact@v4
