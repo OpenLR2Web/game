@@ -1396,7 +1396,7 @@ def run(page, url, archive):
         checkbox("bms-7").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('bms-7')")
         page.wait_for_function(
-            "document.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
+            "document.querySelector('#table-catalog-search')?.parentElement.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
         )
         # The checkbox state updates synchronously, while native metadata fetch
         # completion is asynchronous and slower on macOS Firefox. Wait for the
@@ -1424,13 +1424,13 @@ def run(page, url, archive):
         checkbox("bms-7").uncheck()
         page.wait_for_function("!LR2Tables.enabledCatalogIds().includes('bms-7')")
         page.wait_for_function(
-            "document.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
+            "document.querySelector('#table-catalog-search')?.parentElement.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
         )
         page.locator("#table-catalog-search").fill("Insane 2")
         checkbox("new-generation-2").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('new-generation-2')")
         page.wait_for_function(
-            "document.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
+            "document.querySelector('#table-catalog-search')?.parentElement.querySelector('[role=status]')?.textContent.startsWith('Selection saved.')"
         )
         # Let the selected synthetic metadata create its native folder set.
         page.wait_for_function("LR2Tables.manifest.tables.some(t=>t.catalogId==='new-generation-2' && (t.levels||[]).length===4)")
