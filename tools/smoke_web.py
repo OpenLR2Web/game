@@ -1326,6 +1326,13 @@ def run(page, url, archive):
         require(not checkbox("new-generation").is_visible(), "catalog search did not filter unrelated results")
         checkbox("bms-7").check()
         page.wait_for_function("LR2Tables.enabledCatalogIds().includes('bms-7')")
+        # The checkbox state updates synchronously, while native metadata fetch
+        # completion is asynchronous and slower on macOS Firefox. Wait for the
+        # selected table's one header and one data request before snapshotting.
+        for _ in range(150):
+            if sum("/bms-7/" in url for url in result["catalog_metadata_requests"]) >= 2:
+                break
+            page.wait_for_timeout(100)
         result["table_selection_after_opt_in"] = page.evaluate("LR2Tables.enabledCatalogIds()")
         # Change only the catalog display name while the stable ID and saved
         # checkbox remain the same; this models a catalog-side rename.
