@@ -1495,7 +1495,7 @@ def run(page, url, archive):
           const voice = audio.inspectState().voices.find(v => v.id === voiceId);
           const group = audio.inspectState().groups.find(g => g.id === groupId);
           for (const id of ids) audio.removeDsp(groupId, id);
-          audio.stop(voiceId); audio.release(bufferId);
+          audio.stop(voiceId);
           const chainId = audio.createGroup('two-effect rendered signal');
           audio.attachDsp(chainId, 601, 3, true, false);
           audio.setDspParameter(601, 0, 1400);
@@ -1522,6 +1522,7 @@ def run(page, url, archive):
           const resumedRms = measure();
           const chainVoiceState = audio.inspectState().voices.find(v => v.id === chainVoice);
           audio.stop(chainVoice); audio.removeDsp(chainId, 601); audio.removeDsp(chainId, 602);
+          audio.release(bufferId);
           return { types: group.effects.map(effect => effect.type), active: !!voice?.active,
             positionMs: voice?.positionMs || 0, group: group.name,
             twoEffectSignal: { activeRms, bypassRms, resumedRms, voiceActive: !!chainVoiceState?.active } };
