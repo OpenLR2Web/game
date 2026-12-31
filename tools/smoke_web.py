@@ -1137,34 +1137,59 @@ def run(page, url, archive):
         }""")
         require(sort_config == "2", f"fresh native config sort is not Title (expected 2): {sort_config}")
         charts = {
-          "LR2files/BMS/ZuluPath.bms": "#PLAYER 1\\n#TITLE Alpha\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 10\\n#RANK 2\\n#00111:0100\\n",
-          "LR2files/BMS/AlphaPath.bms": "#PLAYER 1\\n#TITLE Zulu\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 1\\n#RANK 2\\n#00111:0100\\n",
+          "LR2files/BMS/SortSmoke/ZuluPath.bms": "#PLAYER 1\\n#TITLE Alpha\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 10\\n#RANK 2\\n#00111:0100\\n",
+          "LR2files/BMS/SortSmoke/AlphaPath.bms": "#PLAYER 1\\n#TITLE Zulu\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 1\\n#RANK 2\\n#00111:0100\\n",
         }
         page.evaluate("""charts => {
+          const configPath='LR2files/Config/config.xml';
+          const openPath='LR2files/Config/openlr2-config.xml';
+          const decoder=new TextDecoder('shift_jis');
+          const config=decoder.decode(LR2Storage.readFile(configPath));
+          const open=LR2Storage.exists(openPath)?decoder.decode(LR2Storage.readFile(openPath)):'';
+          const values=LR2LauncherSettings.readValues(config,open);
+          values.jukeboxPaths='LR2files/BMS/SortSmoke/';
+          values['select.sort']='2';
+          values['select.key']='0';
+          values['select.preview']='0';
+          LR2LauncherSettings.saveConfig(LR2App.module,LR2Storage,LR2LauncherSettings.applyValues(config,open,values));
           LR2Storage.removeRecursive('LR2files/BMS');
           for (const [path,text] of Object.entries(charts)) LR2Storage.writeFile(path,new TextEncoder().encode(text));
+          LR2Storage.unlink('LR2files/Database/song.db');
+          LR2Storage.unlink('nowstate.json');
           return LR2Storage.persist();
         }""", charts)
         result["sort_fixture"] = {"titleOrder": ["Alpha", "Zulu"], "levels": [10, 1],
                                   "reversePathOrder": True, "config": sort_config}
+        page.reload()
+        page.wait_for_selector("#boot-start", timeout=30000)
         wait_for_native_select(page, logs, result, "fresh title-sort fixture")
-        page.wait_for_timeout(1200)
-        start_offset = len(logs)
-        parsed = []
+        sort_rows = db(read(page, "LR2files/Database/song.db")).execute(
+            "select title,level,path from song where path like 'LR2files/BMS/SortSmoke/%' order by title"
+        ).fetchall()
+        result["native_sort_database_rows"] = sort_rows
+        require(len(sort_rows) == 2, f"native sort fixture indexed {len(sort_rows)} charts: {sort_rows}")
+        # The native diagnostic publishes its current selected song even with
+        # automatic preview disabled. Open the configured synthetic root if
+        # needed, then inspect native selection order without playing a chart.
+        navigation = []
+        selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
         for _ in range(3):
-            page.keyboard.press("Enter", delay=450)
-            deadline = time.monotonic() + 8
-            while time.monotonic() < deadline:
-                parsed = [line.split("ParseBmsFile(", 1)[1].split(")", 1)[0]
-                          for line in logs[start_offset:] if "ParseBmsFile(" in line]
-                if parsed:
-                    break
-                page.wait_for_timeout(100)
-            if parsed:
+            if selected and selected["path"].endswith(("/ZuluPath.bms", "/AlphaPath.bms")):
                 break
-        result["first_native_sorted_chart"] = parsed[-1] if parsed else None
-        require(parsed and parsed[-1].endswith("/ZuluPath.bms"),
-                f"native first chart was not Alpha under fresh Title sort: {parsed}")
+            page.keyboard.press("Enter", delay=150)
+            page.wait_for_timeout(1200)
+            selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+            navigation.append(selected)
+        result["native_sort_navigation"] = navigation
+        result["first_native_sorted_chart"] = selected
+        require(selected and selected["path"].endswith("/ZuluPath.bms") and selected["title"] == "Alpha",
+                f"native first selection was not the Alpha-title chart under Title sort: {selected}")
+        page.keyboard.press("ArrowDown", delay=120)
+        page.wait_for_timeout(700)
+        second = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+        result["second_native_sorted_chart"] = second
+        require(second and second["path"].endswith("/AlphaPath.bms") and second["title"] == "Zulu",
+                f"native second selection was not the Zulu-title chart under Title sort: {second}")
         result["pass"] = True
         result["stage"] = "native title sort verified"
         return
