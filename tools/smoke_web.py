@@ -1145,7 +1145,8 @@ def run(page, url, archive):
           for (const [path,text] of Object.entries(charts)) LR2Storage.writeFile(path,new TextEncoder().encode(text));
           return LR2Storage.persist();
         }""", charts)
-        result["sort_fixture"] = {titleOrder:["Alpha", "Zulu"], levels:[10, 1], reversePathOrder:true, config:sort_config}
+        result["sort_fixture"] = {"titleOrder": ["Alpha", "Zulu"], "levels": [10, 1],
+                                  "reversePathOrder": True, "config": sort_config}
         wait_for_native_select(page, logs, result, "fresh title-sort fixture")
         page.wait_for_timeout(1200)
         start_offset = len(logs)
