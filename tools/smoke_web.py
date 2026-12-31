@@ -648,12 +648,14 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     navigation_keys = ["Enter", "Enter", "Home", "Enter"]
     for attempt, key in enumerate(navigation_keys):
         before = json.loads(read(page, "nowstate.json"))
+        input_serial_before = page.evaluate("globalThis.__lr2Host.previewCancelSerial")
         page.keyboard.press(key, delay=150)
         page.wait_for_timeout(1600)
         if any(e["type"] == "resolver" for e in test_state()["events"]):
             break
         state = json.loads(read(page, "nowstate.json"))
-        navigation.append({"key": key, "before": before, "after": state})
+        navigation.append({"key": key, "before": before, "after": state,
+            "inputSerialDelta": (page.evaluate("globalThis.__lr2Host.previewCancelSerial") - input_serial_before) & 0xffffffff})
         require(state["state"] == "select", f"native table navigation left song select: {state}")
     else:
         result["table_navigation_states"] = navigation
@@ -661,6 +663,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
         result["table_wheel_debug"] = page.evaluate("""() => {
           const c=document.querySelector('#canvas'),r=c.getBoundingClientRect();
           return {activeElement:document.activeElement?.id||document.activeElement?.tagName,
+            inputBlocked:globalThis.__lr2Host?.inputBlocked,
+            inputSerial:globalThis.__lr2Host?.previewCancelSerial,
             canvas:{left:r.left,top:r.top,width:r.width,height:r.height,bitmapWidth:c.width,bitmapHeight:c.height},
             view:globalThis.__lr2Host.view};
         }""")
