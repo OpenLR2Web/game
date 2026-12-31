@@ -1137,8 +1137,8 @@ def run(page, url, archive):
         }""")
         require(sort_config == "2", f"fresh native config sort is not Title (expected 2): {sort_config}")
         charts = {
-          "LR2files/BMS/SortSmoke/ZuluPath.bms": "#PLAYER 1\\n#TITLE Alpha\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 10\\n#RANK 2\\n#00111:0100\\n",
-          "LR2files/BMS/SortSmoke/AlphaPath.bms": "#PLAYER 1\\n#TITLE Zulu\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 1\\n#RANK 2\\n#00111:0100\\n",
+          "LR2files/BMS/SortSmoke/ZuluPath.bms": "#PLAYER 1\n#TITLE Alpha\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 10\n#RANK 2\n#00111:0100\n",
+          "LR2files/BMS/SortSmoke/AlphaPath.bms": "#PLAYER 1\n#TITLE Zulu\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n",
         }
         page.evaluate("""charts => {
           const configPath='LR2files/Config/config.xml';
@@ -1168,6 +1168,10 @@ def run(page, url, archive):
         ).fetchall()
         result["native_sort_database_rows"] = sort_rows
         require(len(sort_rows) == 2, f"native sort fixture indexed {len(sort_rows)} charts: {sort_rows}")
+        require(sort_rows == [
+                    ("Alpha", 10, "LR2files/BMS/SortSmoke/ZuluPath.bms"),
+                    ("Zulu", 1, "LR2files/BMS/SortSmoke/AlphaPath.bms"),
+                ], f"native sort fixture chart metadata was not parsed exactly: {sort_rows}")
         # The native diagnostic publishes its current selected song even with
         # automatic preview disabled. Open the configured synthetic root if
         # needed, then inspect native selection order without playing a chart.
