@@ -106,6 +106,12 @@
   function connectGroupGraph(g) {
     if (!g || !g.gain || !audio.ctx) return;
     try { g.gain.disconnect(); } catch (e) {}
+    // Each DSP output can still hold an external connection from the previous
+    // graph. Remove those edges before rebuilding so an inserted or bypassed
+    // DSP cannot keep a parallel dry path to its parent.
+    for (const dsp of g.dsps.values()) {
+      try { dsp.output.disconnect(); } catch (e) {}
+    }
     let previous = g.gain;
     for (const dsp of g.dsps.values()) {
       if (!dsp.active || dsp.bypass || dsp.type === 13) continue;
@@ -582,7 +588,7 @@
     if (activeLegacyAudioWorkers >= maxLegacyAudioWorkers) return null;
     let worker;
     try {
-      worker = new Worker(new URL('js/legacy_audio_worker.js?v=0.9.5', document.baseURI));
+      worker = new Worker(new URL('js/legacy_audio_worker.js?v=0.9.6', document.baseURI));
     } catch (e) { return null; }
     activeLegacyAudioWorkers++;
     const copy = arrayBuffer.slice(0);

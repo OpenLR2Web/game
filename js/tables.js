@@ -665,21 +665,41 @@
     for (const { item, index } of ordered) {
       if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), cached: cached.has(item.id) });
       let table = cached.get(item.id);
+      let sourcesBeforeFetch = null;
+      let fetchFailed = false;
       if (!table || catalogNeedsRefresh || table.catalogDataUrl !== (item.dataLocalUrl || item.sourceDataUrl || '')) {
+        if (table) {
+          sourcesBeforeFetch = {
+            catalogSourceUrl: table.catalogSourceUrl,
+            catalogHeaderUrl: table.catalogHeaderUrl,
+            catalogDataUrl: table.catalogDataUrl,
+          };
+        }
         try { table = await fetchCatalogTable(item); }
         catch (e) {
+          fetchFailed = true;
           failed.push({ id: item.id, name: item.name, reason: e && e.message ? e.message : String(e) });
           if (!table) { completed++; continue; }
         }
       }
-      if (table) selectedTables.push(annotateCatalogTable(table, item, index));
+      if (table) {
+        const annotated = annotateCatalogTable(table, item, index);
+        // Keep the last successfully fetched source identity when a refresh
+        // fails. Otherwise the stale body is stamped with the new URL and
+        // future boots never retry it.
+        if (fetchFailed && sourcesBeforeFetch) Object.assign(annotated, sourcesBeforeFetch);
+        selectedTables.push(annotated);
+      }
       completed++;
       if (onProgress) onProgress({ done: completed, total: ordered.length, name: catalogDisplayName(item), failed: failed.length });
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     const otherTables = manifest.tables.filter(t => !t.catalogId);
     manifest.tables = selectedTables.concat(otherTables);
-    manifest.catalogVersion = CATALOG_VERSION;
+    // A failed selected table keeps the previous catalog version so the next
+    // boot retries the catalog refresh instead of treating a partial update as
+    // complete.
+    if (!failed.length) manifest.catalogVersion = CATALOG_VERSION;
     saveManifest();
     await syncTableFolders(onProgress);
     return { tables: selectedTables.length, failed, cached: false, count: ordered.length, catalogIds: ordered.map(x => x.item.id) };
@@ -779,8 +799,15 @@
     return out;
   }
 
-  function buildLr2FolderText(table, title, sub, hashes) {
-    const cmd = 'song.hash IN (' + hashes.map(h => "'" + h + "'").join(',') + ')';
+  function tableMembershipToken(table, levelIdx) {
+    const id = String(table.id || 'table').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+    return 'openlr2_' + id + '_' + String(levelIdx);
+  }
+
+  function buildLr2FolderText(table, title, sub, hashes, membershipToken) {
+    const cmd = membershipToken
+      ? "song.hash IN (SELECT hash FROM openlr2_table_membership WHERE token='" + membershipToken + "')"
+      : 'song.hash IN (' + hashes.map(h => "'" + h + "'").join(',') + ')';
     return [
       '#COMMAND ' + cmd,
       '#MAXTRACKS 0',
@@ -824,6 +851,7 @@
     };
     let generated = 0;
     const placeholders = new Map();
+    const memberships = new Set();
     const primaryRoot = TABLES_DIR + '/OPENLR2_TABLE_000_PRIMARY';
     const additionalRoot = TABLES_DIR + '/OPENLR2_TABLE_999_ADDITIONAL';
     writeFolderInfo(primaryRoot, 'Supported tables', 'GingerRush primary list');
@@ -845,11 +873,13 @@
       let levelIdx = 0;
       for (const lv of orderedLevels(table)) {
         const hashes = new Set();
+        const token = tableMembershipToken(table, levelIdx);
         for (const e of lv.entries || []) {
           const resolved = resolveHash(e);
           const md5 = resolved || (/^[0-9a-f]{32}$/i.test(e.md5 || '') ? e.md5.toLowerCase() : '');
           if (!md5) continue;
           hashes.add(md5);
+          memberships.add(md5 + '\t' + token);
           const clean = function (v) { return sanitizeLine(v, 120).replace(/[|\t]/g, ' '); };
           const levelText = String(e.level != null ? e.level : lv.key != null ? lv.key : '0');
           const levelNumber = String(nativeNumericLevel(levelText));
@@ -867,12 +897,10 @@
           const title = nativeLevelName(table, lv);
           const localCount = Array.from(hashes).filter(h => charts.has(h)).length;
           const sub = lv.name + ' - ' + localCount + ' installed of ' + (lv.entries || []).length;
-          const text = buildLr2FolderText(table, title, sub, arr);
-          if (text.length < 100000) {
-            const name = 'LEVEL_' + String(levelIdx).padStart(3, '0') + '.lr2folder';
-            storage().writeFileAtomic(tableDir + '/' + name, encodeCp932(text));
-            generated++;
-          }
+          const text = buildLr2FolderText(table, title, sub, arr, token);
+          const name = 'LEVEL_' + String(levelIdx).padStart(3, '0') + '.lr2folder';
+          storage().writeFileAtomic(tableDir + '/' + name, encodeCp932(text));
+          generated++;
         }
         levelIdx++;
       }
@@ -882,6 +910,8 @@
     // include them too. Play resolves the exact MD5 to the local file.
     const placeholderText = ['#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8', ...placeholders.values()].join('\r\n') + '\r\n';
     storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-placeholders.tsv', new TextEncoder().encode(placeholderText));
+    const membershipText = ['#OPENLR2_TABLE_MEMBERSHIP\t1\tUTF-8', ...memberships].join('\r\n') + '\r\n';
+    storage().writeFileAtomic(TABLES_DIR + '/.openlr2-table-membership.tsv', new TextEncoder().encode(membershipText));
     await storage().persist();
     // Native LR2 reads this file on startup; do not force a reload here.
     return generated;

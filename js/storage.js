@@ -142,12 +142,9 @@
     try {
       S.FS.writeFile(tmp, data);
       // Rename over an existing file is supported by Emscripten's rename.
-      try {
-        S.FS.rename(tmp, full);
-      } catch (e) {
-        try { S.FS.unlink(full); } catch (e2) {}
-        S.FS.rename(tmp, full);
-      }
+      // Never unlink the destination as a fallback. A second rename failure
+      // after unlink would destroy the last good config or score file.
+      S.FS.rename(tmp, full);
       markDirty(relOrAbs);
     } catch (e) {
       try { S.FS.unlink(tmp); } catch (e2) {}
@@ -491,8 +488,9 @@
         restoreConfigFallback();
         finish();
       });
-      // Safety timeout: do not hang startup if IndexedDB is blocked.
-      setTimeout(finish, 8000);
+      // Startup remains gated on completion of cursor restoration. Resolving
+      // early here let a late cursor overwrite settings edited in the launcher
+      // and skipped startAutoPersist because S.persistent was still false.
     });
   }
 
