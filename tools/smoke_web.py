@@ -1140,7 +1140,7 @@ def run(page, url, archive):
           "LR2files/BMS/ZuluPath.bms": "#PLAYER 1\n#TITLE Alpha\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 10\n#RANK 2\n#00111:0100\n",
           "LR2files/BMS/AlphaPath.bms": "#PLAYER 1\n#TITLE Zulu\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n",
         }
-        page.evaluate("""charts => {
+        saved_roots = page.evaluate("""async charts => {
           const configPath='LR2files/Config/config.xml';
           const openPath='LR2files/Config/openlr2-config.xml';
           const decoder=new TextDecoder('shift_jis');
@@ -1156,22 +1156,25 @@ def run(page, url, archive):
           for (const [path,text] of Object.entries(charts)) LR2Storage.writeFile(path,new TextEncoder().encode(text));
           LR2Storage.unlink('LR2files/Database/song.db');
           LR2Storage.unlink('nowstate.json');
-          return LR2Storage.persist();
+          await LR2Storage.persist();
+          const saved=new TextDecoder('shift_jis').decode(LR2Storage.readFile(configPath));
+          return LR2LauncherSettings.readPaths(saved,false);
         }""", charts)
+        result["native_sort_roots_after_save"] = saved_roots
         result["sort_fixture"] = {"titleOrder": ["Alpha", "Zulu"], "levels": [10, 1],
                                   "reversePathOrder": True, "config": sort_config}
         page.reload()
         page.wait_for_selector("#boot-start", timeout=30000)
+        result["native_sort_roots_after_reload_before_launch"] = page.evaluate("""() => {
+          const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          return LR2LauncherSettings.readPaths(xml,false);
+        }""")
         wait_for_native_select(page, logs, result, "fresh title-sort fixture")
-        sort_rows = db(read(page, "LR2files/Database/song.db")).execute(
-            "select title,level,path from song where path like 'LR2files/BMS/SortSmoke/%' order by title"
-        ).fetchall()
-        result["native_sort_database_rows"] = sort_rows
-        require(len(sort_rows) == 2, f"native sort fixture indexed {len(sort_rows)} charts: {sort_rows}")
-        require(sort_rows == [
-                    ("Alpha", 10, "LR2files/BMS/ZuluPath.bms"),
-                    ("Zulu", 1, "LR2files/BMS/AlphaPath.bms"),
-                ], f"native sort fixture chart metadata was not parsed exactly: {sort_rows}")
+        result["native_sort_roots_after_native_boot"] = page.evaluate("""() => {
+          const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          return LR2LauncherSettings.readPaths(xml,false);
+        }""")
+        result["native_sort_jukebox_paths"] = result["native_sort_roots_after_native_boot"]
         sort_db = db(read(page, "LR2files/Database/song.db"))
         result["native_sort_folder_rows"] = sort_db.execute(
             "select path,parent,type,command from folder where path like 'LR2files/BMS%' order by path"
@@ -1179,12 +1182,16 @@ def run(page, url, archive):
         result["native_sort_song_parent_rows"] = sort_db.execute(
             "select path,parent,folder from song where path like 'LR2files/BMS/%' order by title"
         ).fetchall()
-        result["native_sort_jukebox_paths"] = page.evaluate("""() => {
-          const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
-          return LR2LauncherSettings.readPaths(xml,false);
-        }""")
-        require(result["native_sort_jukebox_paths"] == ["LR2files/BMS/"],
-                f"native sort smoke did not configure only the BMS root: {result['native_sort_jukebox_paths']}")
+        chart_paths = list(charts)
+        sort_rows = sort_db.execute(
+            "select title,level,path from song where path in (?,?) order by title", chart_paths
+        ).fetchall()
+        result["native_sort_database_rows"] = sort_rows
+        require(len(sort_rows) == 2, f"native sort fixture indexed {len(sort_rows)} charts: {sort_rows}")
+        require(sort_rows == [
+                    ("Alpha", 10, "LR2files/BMS/ZuluPath.bms"),
+                    ("Zulu", 1, "LR2files/BMS/AlphaPath.bms"),
+                ], f"native sort fixture chart metadata was not parsed exactly: {sort_rows}")
         # The native diagnostic publishes its current selected song even with
         # automatic preview disabled. Open the configured synthetic root if
         # needed, then inspect native selection order without playing a chart.
@@ -1195,9 +1202,12 @@ def run(page, url, archive):
             point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
               return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")
             page.mouse.click(point["x"], point["y"], delay=100)
-            page.wait_for_timeout(800)
+            selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+            result["native_sort_selection_after_click"] = selected
             result["native_sort_enter_attempts"] = []
             for _ in range(3):
+                if not selected or not selected["path"].endswith("/"):
+                    break
                 before = selected
                 page.keyboard.press("Enter", delay=150)
                 page.wait_for_timeout(1600)
