@@ -25,7 +25,7 @@ const ASSETS = [
   'js/md5.js',
   'js/storage.js?v=0.9.7',
   'js/launcher.js?v=0.9.7',
-  'js/tables.js',
+  'js/tables.js?v=0.9.7',
   'js/gingerrush.js?v=0.9.7',
   'vendor/fflate.js',
   'vendor/7z-wasm.js',

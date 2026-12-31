@@ -355,7 +355,7 @@ test('launcher update bumps matching service-worker cache and app version', () =
   const sw = fs.readFileSync(new URL('../web/site/sw.js', import.meta.url), 'utf8');
   const index = fs.readFileSync(new URL('../web/site/index.html', import.meta.url), 'utf8');
   assert.ok(sw.includes("const CACHE_NAME = 'openlr2-web-" + version + "';"));
-  for (const script of ['js/storage.js', 'js/launcher.js', 'js/audio.js', 'js/app.js']) {
+  for (const script of ['js/storage.js', 'js/launcher.js', 'js/tables.js', 'js/audio.js', 'js/app.js']) {
     assert.ok(index.includes(script + '?v=' + version));
   }
 });
