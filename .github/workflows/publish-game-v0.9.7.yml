@@ -1,0 +1,166 @@
+name: Publish OpenLR2 Web 0.9.7
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: source
+          fetch-depth: 0
+
+      - name: Check exact tested 0.9.7 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C source merge-base --is-ancestor 6ac3fe570c153eae09e9fa0b9d677623be09a7c4 HEAD
+          test "$(git -C source show HEAD:web/site/version.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" = 0.9.7
+          ! git -C source ls-tree -r --name-only HEAD | grep -E '(^|/)synthetic-lr2-fixture\.zip$'
+
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+          fetch-depth: 0
+
+      - name: Refuse unexpected production Pages head
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=ae73a331daf525bccee89ba386b64690a8726da9
+          actual=$(git -C pages rev-parse HEAD)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Refusing deployment: gh-pages is $actual, expected $expected" >&2
+            exit 1
+          fi
+          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.6
+
+      - name: Find successful full native and Windows builds for this exact source
+        id: checks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions"
+          native_runs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$api/workflows/browser-smoke-v52.yml/runs?head_sha=$GITHUB_SHA&per_page=100")
+          native_id=$(jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | sort_by(.run_number) | reverse | .[] | .id' <<<"$native_runs" | while read -r id; do
+            jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/$id/jobs")
+            if jq -e '.jobs[] | select(.name == "build-and-regressions" and .conclusion == "success")' <<<"$jobs" >/dev/null; then printf '%s\n' "$id"; break; fi
+          done)
+          build_runs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$api/workflows/build.yml/runs?head_sha=$GITHUB_SHA&per_page=100")
+          build_id=$(jq -r --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success")] | sort_by(.run_number) | reverse | .[] | .id' <<<"$build_runs" | while read -r id; do
+            jobs=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/$id/jobs")
+            if jq -e '[.jobs[] | select((.name | contains("windows-vs-x64")) and .conclusion == "success")] | length > 0' <<<"$jobs" >/dev/null && \
+               jq -e '[.jobs[] | select((.name | contains("windows-vs-x86")) and .conclusion == "success")] | length > 0' <<<"$jobs" >/dev/null; then printf '%s\n' "$id"; break; fi
+          done)
+          test -n "$native_id"
+          test -n "$build_id"
+          echo "native_id=$native_id" >> "$GITHUB_OUTPUT"
+          echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
+          echo "Using successful native run $native_id and Windows build $build_id for $GITHUB_SHA"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-build-v0.9.0-native-smoke
+          path: artifact
+          run-id: ${{ steps.checks.outputs.native_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage versioned browser source and tested runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, shutil, sys
+          sys.path.insert(0, 'source/tools')
+          from prepare_preview_site import PUBLIC_FILES
+          origin = Path('source/web/site')
+          target = Path('pages')
+          for relative in PUBLIC_FILES:
+              source = origin / relative
+              if not source.is_file():
+                  raise SystemExit(f'missing public release file: {relative}')
+              output = target / relative
+              output.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(source, output)
+          artifact = Path('artifact')
+          for name in ('openlr2.js', 'openlr2.wasm', 'openlr2.data',
+                       'legacy_mpeg_decoder.js', 'legacy_mpeg_decoder.wasm'):
+              matches = list(artifact.rglob(name))
+              if len(matches) != 1:
+                  raise SystemExit(f'expected one tested {name}, found {len(matches)}')
+              output = target / name
+              shutil.copy2(matches[0], output)
+              print(f'{name} sha256={hashlib.sha256(output.read_bytes()).hexdigest()}')
+          if (target / 'synthetic-lr2-fixture.zip').exists():
+              raise SystemExit('synthetic fixture must not be published')
+          PY
+          test "$(python3 -c 'import json;print(json.load(open("pages/version.json"))["version"])')" = 0.9.7
+          grep -q "openlr2.js?v=0.9.7" pages/index.html
+          grep -q "openlr2.wasm?v=0.9.7" pages/sw.js
+          grep -q "openlr2.data?v=0.9.7" pages/sw.js
+          grep -q "legacy_mpeg_decoder.wasm?v=0.9.7" pages/sw.js
+          grep -q "register('sw.js', { scope: './' })" pages/js/app.js
+
+      - name: Commit and fast-forward production Pages
+        id: push
+        env:
+          GIT_AUTHOR_NAME: Doki
+          GIT_AUTHOR_EMAIL: dokishep@gmail.com
+          GIT_COMMITTER_NAME: Doki
+          GIT_COMMITTER_EMAIL: dokishep@gmail.com
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C pages config user.name "$GIT_AUTHOR_NAME"
+          git -C pages config user.email "$GIT_AUTHOR_EMAIL"
+          git -C pages add -A
+          git -C pages commit -m 'Publish OpenLR2 Web 0.9.7 to game Pages'
+          test "$(git -C pages rev-parse HEAD^)" = ae73a331daf525bccee89ba386b64690a8726da9
+          git -C pages push origin HEAD:gh-pages
+          echo "pages_sha=$(git -C pages rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify live 0.9.7 files and /game service-worker scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://openlr2web.github.io/game
+          version_ready=false
+          for i in {1..150}; do
+            if curl -fsS "$base/version.json?verify=$GITHUB_SHA-$i" -o /tmp/live-version-busted.json; then
+              live_version=$(python3 -c 'import json;print(json.load(open("/tmp/live-version-busted.json"))["version"])')
+              if [[ "$live_version" == 0.9.7 ]]; then version_ready=true; break; fi
+            fi
+            sleep 2
+          done
+          test "$version_ready" = true
+          curl -fsS "$base/version.json" -o /tmp/live-version-plain.json
+          cmp pages/version.json /tmp/live-version-busted.json
+          cmp pages/version.json /tmp/live-version-plain.json
+          for file in index.html js/app.js js/legacy_mpeg_decoder.js js/legacy_mpeg_decoder.wasm openlr2.js openlr2.wasm openlr2.data sw.js; do
+            curl -fsS "$base/$file" -o "/tmp/plain-$(basename "$file")"
+            curl -fsS "$base/$file?verify=$GITHUB_SHA-$RANDOM" -o "/tmp/busted-$(basename "$file")"
+            cmp "pages/$file" "/tmp/plain-$(basename "$file")"
+            cmp "pages/$file" "/tmp/busted-$(basename "$file")"
+          done
+          grep -q "register('sw.js', { scope: './' })" /tmp/plain-app.js
+          grep -q "openlr2-web-0.9.7" /tmp/plain-sw.js
+          grep -q "openlr2.wasm?v=0.9.7" /tmp/plain-sw.js
+          grep -q "openlr2.data?v=0.9.7" /tmp/plain-sw.js
+          ! curl -fsS "$base/synthetic-lr2-fixture.zip?verify=$GITHUB_SHA" -o /dev/null
+          echo "Verified plain and cache-busted /game release files and ./ service-worker scope."
