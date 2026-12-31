@@ -457,6 +457,9 @@
       id,
       name,
       symbol,
+      // Imported table headers may carry an explicit native key mode. Keep
+      // only the modes supported by the LR2 table placeholder exporter.
+      mode: [5, 7, 14].includes(Number(header.mode)) ? Number(header.mode) : undefined,
       levelOrder: Array.isArray(levelOrder) ? levelOrder.slice() : null,
       sourceUrl: info.sourceUrl || '',
       headerUrl: info.headerUrl || '',

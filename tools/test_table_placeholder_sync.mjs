@@ -89,4 +89,12 @@ assert.equal(membershipRows[0], '#OPENLR2_TABLE_MEMBERSHIP\t1\tUTF-8');
 const largeMembership = membershipRows.slice(1).filter(row => row.endsWith('\topenlr2_large-level_0'));
 assert.equal(largeMembership.length, 13336, 'all 13,336 hashes are written to the native membership index');
 assert.equal(new Set(largeMembership.map(row => row.split('\t')[0])).size, 13336, 'large membership has no omitted or duplicated hashes');
+const importedFiveKey = await context.LR2Tables.importTableFromFiles([
+  { name: 'header.json', text: async () => JSON.stringify({ name: 'Imported 5-key fixture', symbol: '⑤', mode: 5, data_url: 'data.json' }) },
+  { name: 'data.json', text: async () => JSON.stringify([{ level: '1', md5: '66666666666666666666666666666666', title: 'Imported five-key chart' }]) },
+]);
+assert.equal(importedFiveKey.table.mode, 5, 'explicit imported table header mode survives manifest serialization');
+const importedRows = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv')).trim().split('\r\n');
+assert.equal(importedRows.find(row => row.startsWith('66666666666666666666666666666666\t')).split('\t')[5], '5',
+  'native placeholder export retains the imported five-key mode');
 console.log('native table placeholder export: synthetic checks passed');

@@ -499,7 +499,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     # its native root wheel independent, then tests the feature on a fresh scan.
     table_root = page.evaluate("""async ({md5}) => {
       const header = new File([JSON.stringify({
-        name:'Browser Native Smoke', symbol:'☆', data_url:'data.json'
+        name:'Browser Native Smoke', symbol:'☆', mode:5, data_url:'data.json'
       })], 'header.json', {type:'application/json'});
       const entries = [{level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture', judge:3}];
       // Preserve the original long-command case alongside a large-index regression.
@@ -515,8 +515,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const imported = await LR2Tables.importTableFromFiles([header, data]);
       if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
         throw Error('synthetic table metadata did not preserve selected MD5');
-      // Exercise the native 5-key placeholder path with a synthetic table.
-      imported.table.mode = 5;
+      // Exercise the native 5-key placeholder path from an explicit header
+      // mode, persisted through import and the next native startup.
       await LR2Tables.syncTableFolders();
       const nativeTableId = String(imported.table.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
       const additionalRoot = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL';
