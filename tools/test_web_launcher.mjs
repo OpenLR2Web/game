@@ -12,13 +12,18 @@ const launcher = context.globalThis.LR2LauncherSettings;
 const mainTemplate = `<?xml version="1.0" encoding="shift_jis"?>\n<config>\n  <system><screenmode>1</screenmode></system>\n  <jukebox><path>LR2files/BMS/</path></jukebox>\n  <play><hs>100</hs><gauge>0</gauge></play>\n  <sound><volumemaster>100</volumemaster></sound>\n  <select><key>1</key><preview>1</preview></select>\n  <skin><select>old</select><soundset></soundset></skin>\n</config>\n`;
 const openTemplate = `<?xml version="1.0" encoding="shift_jis"?>\n<config>\n  <system><resolution>0</resolution></system>\n  <play><gaugeautoshift>0</gaugeautoshift></play>\n  <skin></skin>\n</config>\n`;
 
-test('native launcher field defaults match the config readers and enum choices', () => {
+test('native launcher field defaults match LR2 enum meanings', () => {
   const defaults = Object.fromEntries(launcher.fields.main.concat(launcher.fields.openlr2).map(f => [f.section + '.' + f.tag, f.def]));
   assert.equal(defaults['play.hs'], 150);
   assert.equal(defaults['play.bga'], 3);
   assert.equal(launcher.fields.main.find(f => f.tag === 'bga').options[3][1], 'Extend');
-  assert.equal(launcher.fields.main.find(f => f.tag === 'bgasize').def, 0, 'existing profiles keep the native missing-tag default');
+  assert.equal(launcher.fields.main.find(f => f.tag === 'bgasize').options[1][1], 'Expand');
+  assert.equal(launcher.fields.main.find(f => f.tag === 'bgasize').def, 0, 'missing tags in existing profiles retain LR2 native default');
   assert.deepEqual(Array.from(launcher.fields.main.find(f => f.tag === 'bgasize').options, option => option[0]), [0, 1]);
+  assert.deepEqual(Array.from(launcher.fields.main.find(f => f.tag === 'sort').options, option => Array.from(option)), [
+    [0, 'Directory'], [1, 'Level'], [2, 'Title'], [3, 'Clear'], [4, 'Score'],
+  ]);
+  assert.equal(launcher.fields.main.find(f => f.tag === 'sort').def, 0, 'missing existing sort tags retain LR2 native default');
   assert.equal(defaults['play.hstype'], 3);
   assert.equal(defaults['play.hsmin'], 10);
   assert.equal(defaults['play.hsmax'], 900);
@@ -28,9 +33,18 @@ test('native launcher field defaults match the config readers and enum choices',
   assert.equal(defaults['sound.volumemaster'], 100);
   assert.deepEqual(Array.from(launcher.fields.openlr2.find(f => f.tag === 'resolution').options, x => x[0]), [0, 1, 2]);
   assert.deepEqual(Array.from(launcher.fields.main.find(f => f.tag === 'gauge').options, x => x[0]), [0, 1, 2, 3, 4, 5]);
+  const songmanage = fs.readFileSync(new URL('../LR2/LR2_songmanage.cpp', import.meta.url), 'utf8');
+  assert.match(songmanage, /case 0:[\s\S]*?CMP_SongDataByDirectory[\s\S]*?case 1:[\s\S]*?CMP_SongDataByDifficulty[\s\S]*?case 2:[\s\S]*?CMP_SongDataByTitle[\s\S]*?case 3:[\s\S]*?CMP_SongDataByClear[\s\S]*?case 4:[\s\S]*?CMP_SongDataByScore/,
+    'sort labels follow the native sort switch');
+  const skinobject = fs.readFileSync(new URL('../LR2/LR2_skinobject.cpp', import.meta.url), 'utf8');
+  const selectScene = fs.readFileSync(new URL('../LR2/Scene02_Songselect.cpp', import.meta.url), 'utf8');
+  const fixture = fs.readFileSync(new URL('../tools/generate_browser_fixture.py', import.meta.url), 'utf8');
+  assert.match(skinobject, /ReadOptionstr\(&arrOpStr\[8\], csv\);/);
+  assert.match(selectScene, /option_str\[8\]\.str\[g->config\.play\.bgasize\]/);
+  assert.match(fixture, /#BGASIZE,Normal,Expand/);
 });
 
-test('fresh asset install applies title sort, BGA Extend, speed defaults and keeps unrelated config fields', async () => {
+test('fresh asset install applies native title sort, BGA Expand, speed defaults and keeps unrelated config fields', async () => {
   const files = new Map([
     ['LR2files/Config/config.xml', new TextEncoder().encode(mainTemplate)],
     ['LR2files/Config/openlr2-config.xml', new TextEncoder().encode(openTemplate)],
@@ -52,7 +66,7 @@ test('fresh asset install applies title sort, BGA Extend, speed defaults and kee
   assert.equal(launcher.readTag(config, 'play', 'hs', ''), '150');
   assert.equal(launcher.readTag(config, 'play', 'bga', ''), '3');
   assert.equal(launcher.readTag(config, 'play', 'bgasize', ''), '1');
-  assert.equal(launcher.readTag(config, 'select', 'sort', ''), '1');
+  assert.equal(launcher.readTag(config, 'select', 'sort', ''), '2');
   assert.equal(launcher.readTag(open, 'play', 'hstype', ''), '3');
   assert.equal(launcher.readTag(config, 'select', 'preview', ''), '1', 'starter setup leaves the imported preview preference alone');
   assert.equal(launcher.readTag(config, 'play', 'gauge', ''), '0', 'other native settings are unchanged');

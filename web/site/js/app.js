@@ -287,7 +287,7 @@
         await fn();
         if (freshProfile && !state.profileConfigured && globalThis.LR2LauncherSettings && globalThis.LR2LauncherSettings.applyFreshDefaults) {
           await globalThis.LR2LauncherSettings.applyFreshDefaults(state.Module, globalThis.LR2Storage);
-          setStatus('Fresh profile defaults set: title sort, BGA Extend, BGA size Extend, Average hi-speed fix, speed 150.');
+          setStatus('Fresh profile defaults set: title sort, BGA Extend, BGA size Expand, Average hi-speed fix, speed 150.');
           state.profileConfigured = true;
         }
         finish();
@@ -389,8 +389,8 @@
         // Keep the loader, WASM module and data package on one release URL.
         // Some older service-worker caches contain the same unversioned paths
         // from a previous release, which can pair incompatible JS/WASM builds.
-        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.6';
-        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.6';
+        if (path.endsWith('.wasm')) return 'openlr2.wasm?v=0.9.7';
+        if (path.endsWith('.data')) return 'openlr2.data?v=0.9.7';
         return path;
       },
       print: function (t) { if (t) console.log('[openlr2] ' + t); },

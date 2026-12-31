@@ -106,8 +106,15 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 	SQL_Run("COMMIT", sql);
 	const char* file = "LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv";
 	std::ifstream input(file, std::ios::binary);
+	if (!input) {
+		SQL_Run("DELETE FROM song WHERE path LIKE 'OPENLR2_TABLE_PENDING/%'", sql);
+		return;
+	}
+	// MD5 hashes are ASCII hex. Match them case-insensitively through a partial
+	// index so a large table does not scan every installed chart for each row.
+	SQL_Run("CREATE INDEX IF NOT EXISTS openlr2_table_installed_hash_nocase_idx ON song(hash COLLATE NOCASE) WHERE path NOT LIKE 'OPENLR2_TABLE_PENDING/%'", sql);
+	SQL_Run("BEGIN", sql);
 	SQL_Run("DELETE FROM song WHERE path LIKE 'OPENLR2_TABLE_PENDING/%'", sql);
-	if (!input) return;
 	auto fields = [](const std::string& line) {
 		std::vector<std::string> values;
 		size_t begin = 0;
@@ -126,13 +133,17 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 	sqlite3_stmt* actual = nullptr;
 	sqlite3_stmt* insert = nullptr;
 	if (sqlite3_prepare_v2(sql,
-		"SELECT 1 FROM song WHERE lower(hash)=lower(?1) AND path NOT LIKE 'OPENLR2_TABLE_PENDING/%' LIMIT 1",
-		-1, &actual, nullptr) != SQLITE_OK) return;
+		"SELECT 1 FROM song WHERE hash=?1 COLLATE NOCASE AND path NOT LIKE 'OPENLR2_TABLE_PENDING/%' LIMIT 1",
+		-1, &actual, nullptr) != SQLITE_OK) {
+		SQL_Run("ROLLBACK", sql);
+		return;
+	}
 	const char* insertSql =
 		"INSERT OR REPLACE INTO song (hash,title,subtitle,genre,artist,subartist,tag,path,type,folder,stagefile,banner,backbmp,parent,level,difficulty,maxbpm,minbpm,mode,judge,longnote,bga,random,date,favorite,txt,karinotes,adddate,exlevel) "
 		"VALUES (?1,?2,'',?3,?4,'',NULL,?5,0,'','','','',?6,?7,0,0,0,?8,?9,0,0,0,0,0,0,0,0,0)";
 	if (sqlite3_prepare_v2(sql, insertSql, -1, &insert, nullptr) != SQLITE_OK) {
 		sqlite3_finalize(actual);
+		SQL_Run("ROLLBACK", sql);
 		return;
 	}
 	static const std::string utf8HeaderV1 = "#OPENLR2_TABLE_PLACEHOLDERS\t1\tUTF-8";
@@ -166,7 +177,9 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 		if (sqlite3_step(actual) == SQLITE_ROW) continue;
 		int level = 0;
 		std::from_chars(v[4].data(), v[4].data() + v[4].size(), level);
-		const int mode = v[5] == "14" ? 14 : 7;
+		int mode = 7;
+		if (v[5] == "5") mode = 5;
+		else if (v[5] == "14") mode = 14;
 		int judge = -1;
 		if (hasJudgeColumn) {
 			const auto parsed = std::from_chars(v[6].data(), v[6].data() + v[6].size(), judge);
@@ -191,6 +204,7 @@ void SyncOpenLr2TablePlaceholders(sqlite3* sql) {
 	}
 	sqlite3_finalize(actual);
 	sqlite3_finalize(insert);
+	SQL_Run("COMMIT", sql);
 }
 
 int WebInsertFolderRow(sqlite3* sql, const std::string& path, const char* title,

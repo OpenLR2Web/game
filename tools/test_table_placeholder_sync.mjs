@@ -16,6 +16,7 @@ const manifest = {
       { md5: installed, title: 'Local silent fixture', artist: 'Fixture', level: '☆1' },
       { md5: missing, title: '雨上がりの陽', artist: 'Yu-dachi (BGI:佐藤 塩)', level: '☆1' },
       { md5: '33333333333333333333333333333333', title: 'Known judge fixture', level: '☆1', judge: 3 },
+      { md5: '55555555555555555555555555555555', title: 'Zero judge fixture', level: '☆1', rank: 0 },
     ] }],
   }, {
     id: '5keys-aery', catalogId: '5keys-aery', name: '5KEYS AERY', symbol: '⑤', mode: 5,
@@ -67,7 +68,7 @@ assert.ok(largeFolder.length < 512, '13,336 hashes do not expand the command lin
 const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
 const rows = utf8Text.trim().split('\r\n');
 assert.equal(rows[0], '#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8');
-assert.equal(rows.length, 13341, 'placeholder export includes all large-level entries');
+assert.equal(rows.length, 13342, 'placeholder export includes all large-level entries');
 assert.equal(rows[1].split('\t')[0], installed, 'locally imported charts still need a native fallback row');
 const columns = rows[2].split('\t');
 assert.equal(columns[0], missing);
@@ -76,8 +77,12 @@ assert.equal(columns[2], 'Yu-dachi (BGI:佐藤 塩)');
 assert.equal(columns[3], '', 'unknown placeholder genre stays blank');
 assert.equal(columns[6], '-1', 'missing chart judge metadata is represented as unknown');
 assert.equal(rows[3].split('\t')[6], '3', 'known source judge metadata is preserved');
+assert.equal(rows[4].split('\t')[6], '0', 'rank zero metadata is preserved');
 const fiveKeyRow = rows.find(row => row.startsWith(fiveKeyMissing + '\t')).split('\t');
 assert.equal(fiveKeyRow[5], '5', '5KEYS AERY placeholder keeps native 5-key mode');
+const cpp = fs.readFileSync(new URL('../LR2/LR2_songmanage.cpp', import.meta.url), 'utf8');
+assert.match(cpp, /if \(v\[5\] == "5"\) mode = 5;[\s\S]*?else if \(v\[5\] == "14"\) mode = 14;/,
+  'native placeholder importer retains 5-key and 14-key modes');
 const membershipText = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-membership.tsv'));
 const membershipRows = membershipText.trim().split('\r\n');
 assert.equal(membershipRows[0], '#OPENLR2_TABLE_MEMBERSHIP\t1\tUTF-8');

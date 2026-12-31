@@ -73,6 +73,7 @@ parser.add_argument(
 )
 parser.add_argument("--native-table-matrix", type=Path, help="validate published metadata by opening each native wheel level")
 parser.add_argument("--table-first-import", action="store_true", help="resolve and import the first archive without a previous attempt")
+parser.add_argument("--native-sort-check", action="store_true", help="verify fresh title sorting with native Alpha level-10 and Zulu level-1 charts")
 parser.add_argument("--bga-mode", type=int, choices=(1, 3), help="test-only native BGA mode override, applied after fresh-default checks")
 parser.add_argument("--bga-size", type=int, choices=(0, 1), help="test-only native BGA size override, applied after fresh-default checks")
 args = parser.parse_args()
@@ -282,9 +283,9 @@ def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defa
     }""")
     if expect_fresh_defaults:
         result["fresh_native_defaults"] = defaults
-        require(defaults["sort"] == "1", "fresh profile did not persist native title sort")
+        require(defaults["sort"] == "2", "fresh profile did not persist native title sort")
         require(defaults["bga"] == "3", "fresh profile did not persist native BGA Extend")
-        require(defaults["bgaSize"] == "1", "fresh profile did not persist native BGA size Extend")
+        require(defaults["bgaSize"] == "1", "fresh profile did not persist native BGA size Expand")
     require(defaults["stockSkin"] and defaults["stockSound"], "synthetic default LR2 assets are missing")
 
     page.evaluate("""async () => {
@@ -402,7 +403,7 @@ def test_fresh_defaults_and_storage_cleanup(page, result, out, expect_fresh_defa
     require(not returning["cleanupFolder"] and returning["linkedOriginal"],
             "cleanup result or linked original changed after reload")
     if expect_fresh_defaults:
-        require(returning["sort"] == "1" and returning["bga"] == "3" and returning["bgaSize"] == "1",
+        require(returning["sort"] == "2" and returning["bga"] == "3" and returning["bgaSize"] == "1",
                 "fresh defaults did not survive launcher reload")
     if args.bga_mode is not None or args.bga_size is not None:
         require(expect_fresh_defaults, "BGA mode overrides are limited to isolated fresh-profile tests")
@@ -500,7 +501,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const header = new File([JSON.stringify({
         name:'Browser Native Smoke', symbol:'☆', data_url:'data.json'
       })], 'header.json', {type:'application/json'});
-      const entries = [{level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture'}];
+      const entries = [{level:'1', md5, title:'BrowserTableSilent', artist:'OpenLR2 Fixture', judge:3}];
       // Preserve the original long-command case alongside a large-index regression.
       for (let i = 0; i < 36; ++i) {
         entries.push({level:'1', md5:'f' + i.toString(16).padStart(31,'0'), title:'ZZ fixture ' + i});
@@ -514,6 +515,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
       const imported = await LR2Tables.importTableFromFiles([header, data]);
       if (!imported.table.levels.some(level => level.entries.some(entry => entry.md5 === md5)))
         throw Error('synthetic table metadata did not preserve selected MD5');
+      // Exercise the native 5-key placeholder path with a synthetic table.
+      imported.table.mode = 5;
       await LR2Tables.syncTableFolders();
       const nativeTableId = String(imported.table.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
       const additionalRoot = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL';
@@ -531,9 +534,9 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     # Keep only the synthetic table root in the native jukebox. The physical
     # BMS directory remains available for the baseline flow and later imports.
     page.locator('[data-setting="jukeboxPaths"]').fill(table_root)
-    # Native table placeholders default to 7-key mode. Select that mode
-    # explicitly so the native wheel's mode filter includes the synthetic row.
-    page.locator('[data-setting="select.key"]').select_option("2")
+    # The synthetic provider table is marked as 5-key to test the native mode
+    # filter and its generated judge field in the real wheel.
+    page.locator('[data-setting="select.key"]').select_option("3")
     # Exercise the native missing-file guard with previews enabled.
     page.locator('[data-setting="select.preview"]').select_option("1")
     page.get_by_text("Save native settings", exact=True).click()
@@ -546,8 +549,8 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     }""")
     require(result["table_test_jukebox_paths"]["paths"] == [table_root],
             "launcher did not persist only the isolated native table root")
-    require(result["table_test_jukebox_paths"]["keyFilter"] == "2",
-            "launcher did not persist the native 7-key table test mode")
+    require(result["table_test_jukebox_paths"]["keyFilter"] == "3",
+            "launcher did not persist the native 5-key table test mode")
     require(result["table_test_jukebox_paths"]["preview"] == "1",
             "launcher did not persist the explicit preview-on test preference")
     # Reset only these generated smoke charts and their generated song index,
@@ -601,10 +604,12 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     table_preview_log_start = len(logs)
     rows = db(read(page, "LR2files/Database/song.db"))
     ensure_native_score_table(rows)
-    placeholder = rows.execute("select title,path,mode from song where lower(hash)=lower(?)", (table_md5,)).fetchone()
+    placeholder = rows.execute("select title,path,mode,judge from song where lower(hash)=lower(?)", (table_md5,)).fetchone()
     result["table_placeholder_row"] = placeholder
     require(placeholder and placeholder[1].startswith("OPENLR2_TABLE_PENDING/"),
             "synthetic catalog did not create a native missing-chart placeholder")
+    require(placeholder[2] == 5 and placeholder[3] == 3,
+            f"native placeholder lost 5-key mode or rank metadata: {placeholder}")
     page.wait_for_timeout(700)
     preview_parse = f"ParseBmsFile({placeholder[1]})"
     result["missing_placeholder_preview_parse"] = any(preview_parse in line for line in logs[table_preview_log_start:])
@@ -1124,6 +1129,44 @@ def run(page, url, archive):
         result["pass"] = True
         return
     test_fresh_defaults_and_storage_cleanup(page, result, args.out, args.profile == "fresh")
+    if args.native_sort_check:
+        require(args.profile == "fresh", "native sort check requires an isolated fresh profile")
+        sort_config = page.evaluate("""() => {
+          const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          return LR2LauncherSettings.readTag(xml,'select','sort','');
+        }""")
+        require(sort_config == "2", f"fresh native config sort is not Title (expected 2): {sort_config}")
+        charts = {
+          "LR2files/BMS/ZuluPath.bms": "#PLAYER 1\\n#TITLE Alpha\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 10\\n#RANK 2\\n#00111:0100\\n",
+          "LR2files/BMS/AlphaPath.bms": "#PLAYER 1\\n#TITLE Zulu\\n#ARTIST Fixture\\n#BPM 120\\n#PLAYLEVEL 1\\n#RANK 2\\n#00111:0100\\n",
+        }
+        page.evaluate("""charts => {
+          LR2Storage.removeRecursive('LR2files/BMS');
+          for (const [path,text] of Object.entries(charts)) LR2Storage.writeFile(path,new TextEncoder().encode(text));
+          return LR2Storage.persist();
+        }""", charts)
+        result["sort_fixture"] = {titleOrder:["Alpha", "Zulu"], levels:[10, 1], reversePathOrder:true, config:sort_config}
+        wait_for_native_select(page, logs, result, "fresh title-sort fixture")
+        page.wait_for_timeout(1200)
+        start_offset = len(logs)
+        parsed = []
+        for _ in range(3):
+            page.keyboard.press("Enter", delay=450)
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                parsed = [line.split("ParseBmsFile(", 1)[1].split(")", 1)[0]
+                          for line in logs[start_offset:] if "ParseBmsFile(" in line]
+                if parsed:
+                    break
+                page.wait_for_timeout(100)
+            if parsed:
+                break
+        result["first_native_sorted_chart"] = parsed[-1] if parsed else None
+        require(parsed and parsed[-1].endswith("/ZuluPath.bms"),
+                f"native first chart was not Alpha under fresh Title sort: {parsed}")
+        result["pass"] = True
+        result["stage"] = "native title sort verified"
+        return
     install_table_provider()
     if args.table_play:
         page.evaluate("""() => {

@@ -30,7 +30,7 @@ const storage = {
   loadScanCache() { return {files:{}}; },
   async fetchText(url) {
     if (url === headerUrl) return JSON.stringify({name:'Synthetic Table',symbol:'S',data_url:newDataUrl});
-    if (url === newDataUrl && newDataAvailable) return JSON.stringify({'1':[{md5:digest,title:'Recovered new chart',level:'1'}]});
+    if (url === newDataUrl && newDataAvailable) return JSON.stringify({'1':[{md5:digest,title:'Recovered new chart',level:'1',rank:3}]});
     if (url === newDataUrl) throw new Error('synthetic offline');
     throw new Error('unexpected metadata request: ' + url);
   },
@@ -48,6 +48,19 @@ const item = {
 };
 const catalog = {schemaVersion:1,tables:[item]};
 
+test('catalog normalization retains valid judge/rank values and rejects unknown values', () => {
+  const parsed = context.LR2Tables.parseTableData({name:'Synthetic Table',symbol:'S'}, {
+    '1': [
+      {md5:'1'.repeat(32), title:'Judge zero', judge:0},
+      {md5:'2'.repeat(32), title:'Rank three', rank:3},
+      {md5:'3'.repeat(32), title:'Unknown rank', rank:4},
+      {md5:'4'.repeat(32), title:'No rank'},
+      {md5:'5'.repeat(32), title:'Boolean is not a rank', rank:true},
+    ],
+  }, {name:'Synthetic Table'});
+  assert.deepEqual(Array.from(parsed.levels[0].entries, entry => entry.judge), [0,3,undefined,undefined,undefined]);
+});
+
 test('failed catalog body refresh preserves the old URL and retries after recovery', async () => {
   const first = await context.LR2Tables.ensureCatalogTables(undefined,catalog);
   assert.equal(first.failed.length,1);
@@ -63,5 +76,6 @@ test('failed catalog body refresh preserves the old URL and retries after recove
   const refreshed = context.LR2Tables.manifest.tables.find(t => t.catalogId === 'synthetic');
   assert.equal(refreshed.catalogDataUrl,newDataUrl);
   assert.equal(refreshed.levels[0].entries[0].title,'Recovered new chart');
-  assert.equal(context.LR2Tables.manifest.catalogVersion,4);
+  assert.equal(context.LR2Tables.manifest.catalogVersion,5);
+  assert.equal(refreshed.levels[0].entries[0].judge,3,'recovered catalog rank metadata is normalized into native judge value');
 });

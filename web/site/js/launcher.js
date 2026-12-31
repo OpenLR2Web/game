@@ -7,13 +7,13 @@
     main: [
       { section: 'play', tag: 'hs', label: 'Hi speed', type: 'number', def: 150, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'bga', label: 'BGA display', type: 'select', def: 3, options: [[0, 'Off'], [1, 'On'], [2, 'Auto'], [3, 'Extend']] },
-      { section: 'play', tag: 'bgasize', label: 'BGA size', type: 'select', def: 0, options: [[0, 'Normal'], [1, 'Extend']] },
+      { section: 'play', tag: 'bgasize', label: 'BGA size', type: 'select', def: 0, options: [[0, 'Normal'], [1, 'Expand']] },
       { section: 'play', tag: 'hsmin', label: 'Minimum hi speed', type: 'number', def: 10, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'hsmax', label: 'Maximum hi speed', type: 'number', def: 900, min: 10, max: 990, step: 1 },
       { section: 'play', tag: 'hsmargin', label: 'Hi speed adjustment step', type: 'number', def: 10, min: 1, max: 100, step: 1 },
       { section: 'play', tag: 'gauge', label: 'Gauge', type: 'select', def: 0, options: [[0, 'Groove'], [1, 'Hard'], [2, 'Death'], [3, 'Easy'], [4, 'P-Attack'], [5, 'G-Attack']] },
       { section: 'play', tag: 'random', label: 'Random', type: 'select', def: 0, options: [[0, 'Off'], [1, 'Mirror'], [2, 'Random'], [3, 'S-Random'], [4, 'Scatter'], [5, 'Converge']] },
-      { section: 'select', tag: 'sort', label: 'Song sort', type: 'select', def: 0, options: [[0, 'Off'], [1, 'Title'], [2, 'Level'], [3, 'Folder'], [4, 'Clear'], [5, 'Rank']] },
+      { section: 'select', tag: 'sort', label: 'Song sort', type: 'select', def: 0, options: [[0, 'Directory'], [1, 'Level'], [2, 'Title'], [3, 'Clear'], [4, 'Score']] },
       { section: 'select', tag: 'key', label: 'Key filter', type: 'select', def: 1, options: [[0, 'All'], [1, 'Single'], [2, '7 keys'], [3, '5 keys'], [4, 'Double'], [5, '14 keys'], [6, '10 keys'], [7, '9 keys']] },
       { section: 'select', tag: 'difficulty', label: 'Difficulty filter', type: 'select', def: 0, options: [[0, 'All'], [1, 'Easy'], [2, 'Standard'], [3, 'Hard'], [4, 'Expert'], [5, 'Ultimate']] },
       { section: 'select', tag: 'preview', label: 'Song preview', type: 'select', def: 0, options: [[0, 'Off'], [1, 'On']] },
@@ -217,7 +217,7 @@
     values['play.bga'] = '3';
     values['play.bgasize'] = '1';
     values['play.hstype'] = '3';
-    values['select.sort'] = '1';
+    values['select.sort'] = '2';
     const updated = applyValues(docs.config, docs.openlr2, values);
     saveConfig(module, storage, updated);
     return storage.persist();

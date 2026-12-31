@@ -42,6 +42,7 @@ PY
 echo "[1/4] clean Emscripten 7.0.5 web build"
 tools/build_web.sh "$ROOT/build-web" "$EMSDK_ENV" 2>&1 | tee "$OUT/build.log"
 echo "[2/4] Node regression suite"
+python3 tools/test_table_hash_lookup.py 2>&1 | tee "$OUT/table-hash-lookup.log"
 mapfile -t tests < <(find tools -maxdepth 1 -type f \
   \( -name 'test_web_*.mjs' -o -name 'test_*table*.mjs' \) -print | sort)
 node --test "${tests[@]}" 2>&1 | tee "$OUT/node-tests.log"
@@ -54,4 +55,5 @@ echo "[4/4] actual sandboxed Chromium/WebGL2 native smoke"
 table_args=()
 if [[ -f tools/test_native_table_download.mjs ]]; then table_args+=(--table-play); fi
 python3 tools/smoke_web.py "$FIXTURE" --profile fresh --play 5 "${table_args[@]}" --out "$OUT/browser" 2>&1 | tee "$OUT/browser.log"
-echo "PASS: build, Node regressions, and Chromium/WebGL2 native browser smoke. Results: $OUT"
+python3 tools/smoke_web.py "$FIXTURE" --profile fresh --native-sort-check --out "$OUT/native-sort" 2>&1 | tee "$OUT/native-sort.log"
+echo "PASS: build, Node regressions, Chromium/WebGL2 native smoke and title-sort fixture. Results: $OUT"

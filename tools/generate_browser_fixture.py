@@ -42,7 +42,7 @@ def skin(kind, title):
         # Give the real song-select scene visible native bar hit targets and
         # titles. The previous flat background alone hid the wheel and made
         # pointer navigation impossible to diagnose or exercise.
-        lines.extend(["#FONT,20,0,0", "#BAR_CENTER,15"])
+        lines.extend(["#FONT,20,0,0", "#BAR_CENTER,15", "#BGASIZE,Normal,Expand"])
         for bar_type in range(9):
             lines.append(f"#SRC_BAR_BODY,{bar_type},0,0,0,2,2,1,1,0,0")
         lines.append("#SRC_BAR_TITLE,0,0,0,0,0,0,0,0,0,0")
