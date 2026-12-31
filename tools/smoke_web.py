@@ -1172,6 +1172,17 @@ def run(page, url, archive):
                     ("Alpha", 10, "LR2files/BMS/SortSmoke/ZuluPath.bms"),
                     ("Zulu", 1, "LR2files/BMS/SortSmoke/AlphaPath.bms"),
                 ], f"native sort fixture chart metadata was not parsed exactly: {sort_rows}")
+        sort_db = db(read(page, "LR2files/Database/song.db"))
+        result["native_sort_folder_rows"] = sort_db.execute(
+            "select path,parent,type,command from folder where path like 'LR2files/BMS/SortSmoke%' order by path"
+        ).fetchall()
+        result["native_sort_song_parent_rows"] = sort_db.execute(
+            "select path,parent,folder from song where path like 'LR2files/BMS/SortSmoke/%' order by title"
+        ).fetchall()
+        result["native_sort_jukebox_paths"] = page.evaluate("""() => {
+          const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
+          return LR2LauncherSettings.readPaths(xml,false);
+        }""")
         # The native diagnostic publishes its current selected song even with
         # automatic preview disabled. Open the configured synthetic root if
         # needed, then inspect native selection order without playing a chart.
@@ -1182,10 +1193,18 @@ def run(page, url, archive):
             point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
               return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")
             page.mouse.click(point["x"], point["y"], delay=100)
-            page.wait_for_timeout(500)
-            page.keyboard.press("Enter", delay=150)
-            page.wait_for_timeout(1600)
-            selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+            page.wait_for_timeout(800)
+            result["native_sort_enter_attempts"] = []
+            for _ in range(3):
+                before = selected
+                page.keyboard.press("Enter", delay=150)
+                page.wait_for_timeout(1600)
+                selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
+                state = json.loads(read(page, "nowstate.json"))
+                result["native_sort_enter_attempts"].append({"before": before, "after": selected, "state": state})
+                require(state["state"] == "select", f"native sort folder entry left song select: {state}")
+                if selected and selected["path"].endswith(("/ZuluPath.bms", "/AlphaPath.bms")):
+                    break
         result["native_sort_navigation"] = selected
         result["first_native_sorted_chart"] = selected
         require(selected and selected["path"].endswith("/ZuluPath.bms") and selected["title"] == "Alpha",
