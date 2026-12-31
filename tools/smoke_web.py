@@ -645,7 +645,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     # Explicitly focus the first chart after opening its level. The native
     # selection cursor can retain the prior screen's row index across reload,
     # so three Enter presses alone need not target the metadata's first MD5.
-    navigation_keys = ["Enter", "Enter", "Home", "Enter"]
+    navigation_keys = ["Enter", "Enter", "Home", "Enter", "Home", "Enter"]
     for attempt, key in enumerate(navigation_keys):
         before = json.loads(read(page, "nowstate.json"))
         input_serial_before = page.evaluate("globalThis.__lr2Host.previewCancelSerial")
