@@ -433,6 +433,14 @@ def db(data):
     return con
 
 
+def ensure_native_score_table(con):
+    # LR2 keeps an empty score table in a separate attached database on some
+    # web profiles. The exported song.db snapshot can therefore omit it even
+    # though the live native SELECT joins `score` while opening folders.
+    if not con.execute("select 1 from sqlite_master where type='table' and name='score'").fetchone():
+        con.execute("create table score(hash text primary key)")
+
+
 def wait_for_native_select(page, logs, result, label):
     offset = len(logs)
     page.click("#boot-start")
@@ -592,6 +600,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     wait_for_native_select(page, logs, result, "table test")
     table_preview_log_start = len(logs)
     rows = db(read(page, "LR2files/Database/song.db"))
+    ensure_native_score_table(rows)
     placeholder = rows.execute("select title,path,mode from song where lower(hash)=lower(?)", (table_md5,)).fetchone()
     result["table_placeholder_row"] = placeholder
     require(placeholder and placeholder[1].startswith("OPENLR2_TABLE_PENDING/"),
@@ -1315,6 +1324,7 @@ def run(page, url, archive):
                 len(con.execute(f"pragma table_info({name})").fetchall()) == count, name
             )
         songs = db(read(page, "LR2files/Database/song.db"))
+        ensure_native_score_table(songs)
         if args.preview_stress:
             stress_rows = songs.execute(
                 "select title,path,mode from song where path=?",
