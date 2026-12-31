@@ -61,11 +61,21 @@ assert.equal(folderFiles.length, 14);
 for (let index = 0; index < folderFiles.length; index++) {
   const text = new TextDecoder('utf-8', { fatal:true }).decode(files.get(folderFiles[index]));
   assert.match(text, new RegExp('^#TITLE ☆' + (index < 13 ? index + 1 : 'X') + '$', 'm'));
-  const quoted = Array.from(text.matchAll(/'([0-9a-f]{32})'/g), match => match[1]).sort();
+  const token = text.match(/openlr2_table_membership WHERE token='([a-zA-Z0-9_-]+)'/);
+  assert.ok(token, 'native level folder references compact membership');
+  assert.ok(text.length < 512, 'native level folder command stays compact');
   const level = index < 13 ? String(index + 1) : 'X';
   const expected = Array.from(table.levels.find(x => x.key === level).entries, x => x.md5).sort();
-  assert.deepEqual(quoted, expected, `every MD5 opens in ☆${level}`);
+  const membership = new TextDecoder('utf-8', { fatal:true }).decode(
+    files.get('LR2files/CustomFolder/TABLES/.openlr2-table-membership.tsv'));
+  const actual = membership.split('\r\n').slice(1)
+    .filter(row => row.endsWith('\t' + token[1]))
+    .map(row => row.split('\t')[0]).sort();
+  assert.deepEqual(actual, expected, `every MD5 opens in ☆${level}`);
 }
+const membershipText = new TextDecoder('utf-8', { fatal:true }).decode(
+  files.get('LR2files/CustomFolder/TABLES/.openlr2-table-membership.tsv'));
+assert.ok(membershipText.startsWith('#OPENLR2_TABLE_MEMBERSHIP\t1\tUTF-8\r\n'));
 const tsv = new TextDecoder('utf-8', { fatal:true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
 const lines = tsv.trimEnd().split('\r\n');
 assert.equal(lines[0], '#OPENLR2_TABLE_PLACEHOLDERS\t2\tUTF-8');
