@@ -1171,16 +1171,18 @@ def run(page, url, archive):
         # The native diagnostic publishes its current selected song even with
         # automatic preview disabled. Open the configured synthetic root if
         # needed, then inspect native selection order without playing a chart.
-        navigation = []
+        page.wait_for_timeout(900)
         selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-        for _ in range(3):
-            if selected and selected["path"].endswith(("/ZuluPath.bms", "/AlphaPath.bms")):
-                break
+        result["native_sort_initial_selection"] = selected
+        if not selected or not selected["path"].endswith(("/ZuluPath.bms", "/AlphaPath.bms")):
+            point = page.evaluate("""() => { const c=document.querySelector('canvas'),r=c.getBoundingClientRect(),v=globalThis.__lr2Host.view;
+              return {x:r.left+(v.x+470*v.w/640)*r.width/c.width,y:r.top+(v.y+45*v.h/480)*r.height/c.height}; }""")
+            page.mouse.click(point["x"], point["y"], delay=100)
+            page.wait_for_timeout(500)
             page.keyboard.press("Enter", delay=150)
-            page.wait_for_timeout(1200)
+            page.wait_for_timeout(1600)
             selected = page.evaluate("globalThis.__lr2Host.previewSelectedChart || null")
-            navigation.append(selected)
-        result["native_sort_navigation"] = navigation
+        result["native_sort_navigation"] = selected
         result["first_native_sorted_chart"] = selected
         require(selected and selected["path"].endswith("/ZuluPath.bms") and selected["title"] == "Alpha",
                 f"native first selection was not the Alpha-title chart under Title sort: {selected}")
