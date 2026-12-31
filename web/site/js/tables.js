@@ -806,8 +806,8 @@
 
   function buildLr2FolderText(table, title, sub, hashes, membershipToken) {
     const cmd = membershipToken
-      ? "hash IN (SELECT hash FROM openlr2_table_membership WHERE token='" + membershipToken + "')"
-      : 'hash IN (' + hashes.map(h => "'" + h + "'").join(',') + ')';
+      ? "song.hash IN (SELECT hash FROM openlr2_table_membership WHERE token='" + membershipToken + "')"
+      : 'song.hash IN (' + hashes.map(h => "'" + h + "'").join(',') + ')';
     return [
       '#COMMAND ' + cmd,
       '#MAXTRACKS 0',

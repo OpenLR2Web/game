@@ -617,7 +617,7 @@ def run_native_table_play(page, logs, result, out, table_md5, correct_zip, misma
     require(large_folder_command and len(large_folder_command) < 512,
             "native large-level folder command is missing or not compact")
     large_wheel_count = rows.execute(
-        "select count(*) from song where " + large_folder_command
+        "select count(*) from song LEFT JOIN score ON song.hash = score.hash where " + large_folder_command
     ).fetchone()[0]
     result["large_table_native_wheel_count"] = large_wheel_count
     require(large_wheel_count == large_expected,
@@ -1411,7 +1411,9 @@ def run(page, url, archive):
                 # Execute the actual native command against SQLite to catch
                 # truncation or SQL syntax errors in long hash predicates.
                 try:
-                    opened = songs.execute("select hash from song where " + command).fetchall()
+                    opened = songs.execute(
+                        "select song.hash from song LEFT JOIN score ON song.hash = score.hash where " + command
+                    ).fetchall()
                 except Exception as exc:
                     raise RuntimeError(f"native level folder {title} could not be opened: {exc}") from exc
                 require({row[0] for row in opened} == expected_hashes,

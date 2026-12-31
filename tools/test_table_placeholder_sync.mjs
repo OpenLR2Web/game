@@ -57,10 +57,12 @@ const tableDir = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL/OPEN
 const folder = new TextDecoder().decode(files.get(tableDir + '/LEVEL_000.lr2folder'));
 assert.match(new TextDecoder().decode(files.get(tableDir + '/folderinfo.txt')), /Synthetic silent fixture/);
 assert.match(folder, /openlr2_table_membership/, 'folder uses compact native membership lookup');
+assert.match(folder, /^#COMMAND song\.hash IN /m, 'membership query qualifies the native song hash against score.hash');
 assert.ok(folder.length < 512, 'folder command stays bounded for large levels');
 const largeFolderPath = 'LR2files/CustomFolder/TABLES/OPENLR2_TABLE_999_ADDITIONAL/OPENLR2_TABLE_1002_large-level/LEVEL_000.lr2folder';
 const largeFolder = new TextDecoder().decode(files.get(largeFolderPath));
 assert.match(largeFolder, /openlr2_table_membership/);
+assert.match(largeFolder, /^#COMMAND song\.hash IN /m, 'large membership query is unambiguous in native joined song query');
 assert.ok(largeFolder.length < 512, '13,336 hashes do not expand the command line');
 const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(files.get('LR2files/CustomFolder/TABLES/.openlr2-table-placeholders.tsv'));
 const rows = utf8Text.trim().split('\r\n');
