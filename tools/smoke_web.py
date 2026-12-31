@@ -1137,8 +1137,8 @@ def run(page, url, archive):
         }""")
         require(sort_config == "2", f"fresh native config sort is not Title (expected 2): {sort_config}")
         charts = {
-          "LR2files/BMS/SortSmoke/ZuluPath.bms": "#PLAYER 1\n#TITLE Alpha\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 10\n#RANK 2\n#00111:0100\n",
-          "LR2files/BMS/SortSmoke/AlphaPath.bms": "#PLAYER 1\n#TITLE Zulu\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n",
+          "LR2files/BMS/ZuluPath.bms": "#PLAYER 1\n#TITLE Alpha\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 10\n#RANK 2\n#00111:0100\n",
+          "LR2files/BMS/AlphaPath.bms": "#PLAYER 1\n#TITLE Zulu\n#ARTIST Fixture\n#BPM 120\n#PLAYLEVEL 1\n#RANK 2\n#00111:0100\n",
         }
         page.evaluate("""charts => {
           const configPath='LR2files/Config/config.xml';
@@ -1147,7 +1147,7 @@ def run(page, url, archive):
           const config=decoder.decode(LR2Storage.readFile(configPath));
           const open=LR2Storage.exists(openPath)?decoder.decode(LR2Storage.readFile(openPath)):'';
           const values=LR2LauncherSettings.readValues(config,open);
-          values.jukeboxPaths='LR2files/BMS/SortSmoke/';
+          values.jukeboxPaths='LR2files/BMS/';
           values['select.sort']='2';
           values['select.key']='0';
           values['select.preview']='0';
@@ -1169,20 +1169,22 @@ def run(page, url, archive):
         result["native_sort_database_rows"] = sort_rows
         require(len(sort_rows) == 2, f"native sort fixture indexed {len(sort_rows)} charts: {sort_rows}")
         require(sort_rows == [
-                    ("Alpha", 10, "LR2files/BMS/SortSmoke/ZuluPath.bms"),
-                    ("Zulu", 1, "LR2files/BMS/SortSmoke/AlphaPath.bms"),
+                    ("Alpha", 10, "LR2files/BMS/ZuluPath.bms"),
+                    ("Zulu", 1, "LR2files/BMS/AlphaPath.bms"),
                 ], f"native sort fixture chart metadata was not parsed exactly: {sort_rows}")
         sort_db = db(read(page, "LR2files/Database/song.db"))
         result["native_sort_folder_rows"] = sort_db.execute(
-            "select path,parent,type,command from folder where path like 'LR2files/BMS/SortSmoke%' order by path"
+            "select path,parent,type,command from folder where path like 'LR2files/BMS%' order by path"
         ).fetchall()
         result["native_sort_song_parent_rows"] = sort_db.execute(
-            "select path,parent,folder from song where path like 'LR2files/BMS/SortSmoke/%' order by title"
+            "select path,parent,folder from song where path like 'LR2files/BMS/%' order by title"
         ).fetchall()
         result["native_sort_jukebox_paths"] = page.evaluate("""() => {
           const xml=new TextDecoder('shift_jis').decode(LR2Storage.readFile('LR2files/Config/config.xml'));
           return LR2LauncherSettings.readPaths(xml,false);
         }""")
+        require(result["native_sort_jukebox_paths"] == ["LR2files/BMS/"],
+                f"native sort smoke did not configure only the BMS root: {result['native_sort_jukebox_paths']}")
         # The native diagnostic publishes its current selected song even with
         # automatic preview disabled. Open the configured synthetic root if
         # needed, then inspect native selection order without playing a chart.
