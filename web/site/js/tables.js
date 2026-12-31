@@ -14,7 +14,7 @@
   const TABLES_DIR = 'LR2files/CustomFolder/TABLES';
   const CATALOG_URL = 'https://openlr2web.github.io/tables/catalog.json';
   const CATALOG_ROOT = 'https://openlr2web.github.io';
-  const CATALOG_VERSION = 4;
+  const CATALOG_VERSION = 5;
   const DEFAULT_CATALOG_IDS = ['table-33', 'new-generation'];
   // Explicit IDs are taken from the published OpenLR2Web table catalog. Keep
   // this list curated: the rest of the catalog remains opt-in under Additional.
@@ -307,6 +307,10 @@
     let sha256 = e.sha256 || e.hash_sha256 || e.sha256sum || '';
     sha256 = String(sha256).trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha256)) sha256 = '';
+    const rawJudge = e.judge != null ? e.judge : e.rank;
+    const validJudgeInput = typeof rawJudge === 'number' || (typeof rawJudge === 'string' && /^[0-3]$/.test(rawJudge.trim()));
+    const parsedJudge = validJudgeInput ? Number(rawJudge) : NaN;
+    const judge = Number.isInteger(parsedJudge) && parsedJudge >= 0 && parsedJudge <= 3 ? parsedJudge : undefined;
     return {
       md5: md5 || undefined,
       sha256: sha256 || undefined,
@@ -316,6 +320,7 @@
       url: e.url || e.song_url || '',
       url_diff: e.url_diff || e.diff_url || e.urlDiff || '',
       level: e.level != null ? String(e.level) : (defaultLevel != null ? String(defaultLevel) : ''),
+      judge,
       id: e.id != null ? e.id : undefined,
     };
   }

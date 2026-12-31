@@ -73,12 +73,14 @@ test('fresh asset install applies native title sort, BGA Expand, speed defaults 
 });
 
 test('saving an existing profile preserves its native sort and BGA choices', () => {
-  const existing = '<config><select><sort>4</sort></select><play><bga>2</bga><bgasize>0</bgasize></play></config>';
-  const values = launcher.readValues(existing, openTemplate);
-  const saved = launcher.applyValues(existing, openTemplate, values).config;
-  assert.equal(launcher.readTag(saved, 'select', 'sort', ''), '4');
-  assert.equal(launcher.readTag(saved, 'play', 'bga', ''), '2');
-  assert.equal(launcher.readTag(saved, 'play', 'bgasize', ''), '0');
+  for (const sort of [0, 1, 2, 3, 4]) {
+    const existing = `<config><select><sort>${sort}</sort></select><play><bga>2</bga><bgasize>0</bgasize></play></config>`;
+    const values = launcher.readValues(existing, openTemplate);
+    const saved = launcher.applyValues(existing, openTemplate, values).config;
+    assert.equal(launcher.readTag(saved, 'select', 'sort', ''), String(sort));
+    assert.equal(launcher.readTag(saved, 'play', 'bga', ''), '2');
+    assert.equal(launcher.readTag(saved, 'play', 'bgasize', ''), '0');
+  }
 });
 
 test('fresh native config disables previews without replacing saved preferences', () => {
