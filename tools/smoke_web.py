@@ -1384,13 +1384,23 @@ def run(page, url, archive):
             for index, (title, path, command) in enumerate(normal1_levels):
                 level = str(index + 1) if index < 13 else "X"
                 expected_hashes = {row["md5"] for row in expected_fixture["data"] if str(row["level"]) == level}
-                command_hashes = set(re.findall(r"'([0-9a-f]{32})'", command))
-                require(command_hashes == expected_hashes,
-                        f"native {title} folder lost hashes or has an invalid long SQL command")
-                require(len(command_hashes) == {"1":14,"2":12,"3":14,"4":33,"5":26,"6":34,"7":38,
+                token_match = re.search(
+                    r"openlr2_table_membership WHERE token='([a-zA-Z0-9_-]+)'", command or ""
+                )
+                require(token_match and len(command) < 512,
+                        f"native {title} folder has no compact membership query")
+                token = token_match.group(1)
+                membership_hashes = {
+                    row[0] for row in songs.execute(
+                        "select hash from openlr2_table_membership where token = ?", (token,)
+                    ).fetchall()
+                }
+                require(membership_hashes == expected_hashes,
+                        f"native {title} folder lost hashes from its membership index")
+                require(len(membership_hashes) == {"1":14,"2":12,"3":14,"4":33,"5":26,"6":34,"7":38,
                     "8":72,"9":64,"10":101,"11":147,"12":35,"13":38,"X":6}[level],
                     f"native {title} membership count is wrong")
-                result["normal1_native_level_counts"][title] = len(command_hashes)
+                result["normal1_native_level_counts"][title] = len(membership_hashes)
                 # Execute the actual native command against SQLite to catch
                 # truncation or SQL syntax errors in long hash predicates.
                 try:
